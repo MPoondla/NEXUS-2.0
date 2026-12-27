@@ -551,3 +551,124 @@ body.nx-bg-light .g-btn{background:rgba(255,255,255,.7);color:#17304d}
 body.nx-bg-animated{animation:nx-bg-pan 18s ease-in-out infinite alternate}
 @keyframes nx-bg-pan{0%{background-position:0% 50%}100%{background-position:100% 50%}}
 @media (prefers-reduced-motion:reduce){body.nx-bg-animated{animation:none}}
+
+/* ==== President update: clean Google-style homepage ==== */
+.president-topbar{min-height:60px;padding:8px 20px;border-bottom:0;gap:14px;align-items:center}
+.president-left{display:flex;gap:6px;align-items:center}
+.president-right-links{display:flex;gap:6px;align-items:center;margin-left:auto}
+.president-link{padding:8px 10px;border:0;background:transparent;color:inherit;font-size:14px;text-decoration:none;cursor:pointer;border-radius:8px}
+.president-link:hover{text-decoration:underline}
+.president-topbar .top-actions{display:flex;align-items:center;gap:8px}
+.president-theme-btn{font-size:17px}
+.president-app-btn{border:0;background:transparent;cursor:pointer;font:inherit}
+.hero{margin-top:9vh}
+.president-greeting{margin:0;font-size:15px;font-weight:500;color:var(--muted)}
+.g-logo{font-size:clamp(72px,12vw,112px)!important;margin:8px 0 2px!important}
+.president-reg{font-size:.22em;vertical-align:super;color:#ea4335;font-weight:600}
+.g-logo-badge{font-size:12px;vertical-align:super}
+.president-tagline{margin:4px auto 22px;font-size:15px;color:var(--muted)}
+.president-quote{margin:-14px auto 18px;font-size:13px}
+.g-doodle-wrap{margin:0 auto}
+.g-doodle svg{width:min(230px,60vw)}
+.g-doodle-caption{font-size:11px;margin-bottom:4px}
+.hero .search-shell{max-width:650px;margin:0 auto;min-height:54px;border-radius:999px;padding:0 10px 0 14px;gap:6px}
+.hero .search-shell input{font-size:16px;min-width:60px}
+.hero .search-shell select{max-width:86px;min-width:70px;border-right:0;font-size:13px}
+.president-submit{display:none!important}
+.president-plus-wrap{position:relative;flex:0 0 auto}
+.president-plus{width:38px;height:38px;border:0;border-radius:50%;background:transparent;font-size:24px;line-height:1;color:var(--muted);cursor:pointer}
+.president-plus:hover{background:rgba(128,128,128,.14);color:var(--text)}
+.president-plus-menu{position:absolute;top:calc(100% + 8px);left:0;z-index:70;min-width:220px;padding:8px;border:1px solid var(--line);border-radius:16px;background:var(--panel2);box-shadow:0 16px 44px rgba(0,0,0,.28);display:grid;text-align:left}
+.president-plus-menu[hidden]{display:none!important}
+.president-plus-menu button,.president-plus-menu a{display:block;width:100%;padding:11px 14px;border:0;border-radius:10px;background:transparent;color:var(--text);font-size:14px;text-align:left;text-decoration:none;cursor:pointer}
+.president-plus-menu button:hover,.president-plus-menu a:hover{background:rgba(128,128,128,.14)}
+.president-ai-mode{flex:0 0 auto;border:0;border-radius:999px;padding:9px 15px;background:#e8f0fe;color:#1a73e8;font-size:14px;font-weight:600;cursor:pointer;white-space:nowrap}
+.president-ai-mode:hover{background:#d3e3fd}
+.president-pills{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;margin-top:26px}
+.president-pill{display:inline-flex;align-items:center;gap:8px;padding:11px 19px;border:1px solid transparent;border-radius:999px;background:#f0f4f9;color:#202124;font-size:14px;text-decoration:none;cursor:pointer;transition:border-color .15s,box-shadow .15s,background .15s}
+.president-pill:hover{border-color:#dadce0;box-shadow:0 1px 6px rgba(32,33,36,.18);background:#fff}
+.president-pill-round{padding:11px 14px}
+.president-search-buttons{margin-top:16px}
+.president-facility-link{margin:20px 0 0;font-size:14px}
+.president-facility-link a{color:#1a73e8;text-decoration:none}
+.president-facility-link a:hover{text-decoration:underline}
+.president-more{max-width:760px;margin:34px auto 0;text-align:center}
+.president-more>summary{display:inline-block;padding:9px 20px;border:1px solid var(--line);border-radius:999px;cursor:pointer;font-size:14px;color:var(--muted);list-style:none}
+.president-more>summary::-webkit-details-marker{display:none}
+.president-more>summary:hover{color:var(--text);border-color:var(--accent)}
+.president-facility-head{margin:16vh auto 14px;max-width:760px;text-align:center}
+.president-facility-head h2{margin:0 0 6px;font-size:28px;font-weight:600}
+.president-facility-head p{margin:0;color:var(--muted);font-size:14px;line-height:1.6}
+.president-footer{width:100%;margin:80px 0 0;padding:14px 30px;background:#f2f2f2;color:#70757a;font-size:14px;border-top:0;min-height:0}
+.president-footer a,.president-footer-link{color:#70757a;text-decoration:none;font-size:14px;border:0;background:transparent;cursor:pointer;padding:0;font:inherit}
+.president-footer a:hover,.president-footer-link:hover{text-decoration:underline;color:#202124}
+.president-footer-center{text-align:center}
+.president-modal .nx-modal-card{line-height:1.65;font-size:15px}
+
+/* Light (default) president theme */
+body:not(.president-dark):not(.retro-1998){background:#fff!important;color:#202124}
+body:not(.president-dark) .liquid-ambient{display:none}
+body:not(.president-dark) .ticker-strip{background:#fff;border-bottom:1px solid #e8eaed;color:#5f6368}
+body:not(.president-dark) .system-bar{color:#80868b}
+body:not(.president-dark) .hero .search-shell{background:#fff;border:1px solid #dfe1e5;box-shadow:none}
+body:not(.president-dark) .hero .search-shell:hover,body:not(.president-dark) .hero .search-shell:focus-within{box-shadow:0 1px 6px rgba(32,33,36,.28);border-color:transparent}
+body:not(.president-dark) .hero .search-shell input{color:#202124}
+body:not(.president-dark) .hero .search-shell select{color:#5f6368;background:transparent}
+body:not(.president-dark) .hero .search-shell select option{background:#fff;color:#202124}
+body:not(.president-dark) .g-btn{background:#f8f9fa;color:#3c4043;border:1px solid #f8f9fa}
+body:not(.president-dark) .g-btn:hover{border-color:#dadce0;box-shadow:0 1px 3px rgba(32,33,36,.18);background:#f8f9fa}
+body:not(.president-dark) .card,body:not(.president-dark) .network-card,body:not(.president-dark) .result,body:not(.president-dark) .g-discover-card{background:#fff;border:1px solid #dadce0;color:#202124;box-shadow:0 1px 3px rgba(32,33,36,.08)}
+body:not(.president-dark) .network-card:hover{background:#f8f9fa;border-color:#bdc1c6}
+body:not(.president-dark) input,body:not(.president-dark) textarea,body:not(.president-dark) select{background:#fff;border:1px solid #dadce0;color:#202124}
+body:not(.president-dark) .btn.ghost{background:#fff;border:1px solid #dadce0;color:#1a73e8}
+body:not(.president-dark) .btn.ghost:hover{background:#f0f4f9;border-color:#bdc1c6}
+body:not(.president-dark) .bubble.ai{background:#f0f4f9;border:1px solid #e8eaed;color:#202124}
+body:not(.president-dark) .bubble.user{background:#1a73e8;color:#fff}
+body:not(.president-dark) .g-panel{background:#f0f4f9;border:1px solid #e8eaed;box-shadow:0 8px 30px rgba(32,33,36,.22)}
+body:not(.president-dark) .g-app{color:#202124}
+body:not(.president-dark) .g-app:hover{background:#e8f0fe}
+body:not(.president-dark) .g-autocomplete,body:not(.president-dark) .instant-card,body:not(.president-dark) .nx-modal-card{background:#fff;border:1px solid #dadce0;color:#202124;box-shadow:0 12px 40px rgba(32,33,36,.25)}
+body:not(.president-dark) .g-ac-item{color:#202124}
+body:not(.president-dark) .result h3 a{color:#1a0dab}
+body:not(.president-dark) .media-stage{background:#f8f9fa;border-color:#dadce0}
+body:not(.president-dark) .media-item{background:#fff;border-color:#dadce0}
+body:not(.president-dark) .media-item .media-title{color:#202124}
+body:not(.president-dark) a{color:#1a73e8}
+body:not(.president-dark) .section-kicker,body:not(.president-dark) .eyebrow{color:#80868b}
+body:not(.president-dark) .president-plus-menu{background:#fff;border-color:#dadce0}
+body:not(.president-dark) .president-plus-menu button,body:not(.president-dark) .president-plus-menu a{color:#202124}
+
+/* Dark president theme */
+body.president-dark .president-pill{background:#303134;color:#e8eaed}
+body.president-dark .president-pill:hover{background:#3c4043;border-color:#5f6368}
+body.president-dark .president-ai-mode{background:#303134;color:#8ab4f8}
+body.president-dark .president-footer{background:#171717;color:#9aa0a6}
+body.president-dark .president-footer a,body.president-dark .president-footer-link{color:#9aa0a6}
+
+@media(max-width:640px){
+  .president-topbar{padding:8px 12px;flex-wrap:nowrap}
+  .president-right-links .president-link{padding:8px 5px;font-size:13px}
+  .president-left .president-link{padding:8px 5px;font-size:13px}
+  .local-user-label{display:none}
+  .hero{margin-top:6vh}
+  .hero .search-shell select{display:none}
+  .president-ai-mode{padding:8px 11px;font-size:13px}
+  .president-pill{padding:10px 15px;font-size:13px}
+  .president-footer{flex-direction:column;gap:10px;text-align:center;padding:16px}
+  .president-footer .g-footer-links{justify-content:center}
+}
+body:not(.president-dark) .muted{color:#5f6368}
+body:not(.president-dark) .logo{color:#202124}
+body:not(.president-dark) .side{background:#f8f9fa;border-right:1px solid #e8eaed}
+body:not(.president-dark) .nav a,body:not(.president-dark) .nav button{color:#3c4043}
+body:not(.president-dark) .nav a:hover,body:not(.president-dark) .nav a.active,body:not(.president-dark) .nav button:hover{background:#e8f0fe;color:#1a73e8}
+body:not(.president-dark) .tabs button{background:#fff;border:1px solid #dadce0;color:#3c4043}
+body:not(.president-dark) .tabs button.active{background:#1a73e8;border-color:#1a73e8;color:#fff}
+body:not(.president-dark) pre{background:#f8f9fa;border:1px solid #dadce0;color:#202124}
+body:not(.president-dark) .g-chip{border-color:#dadce0;color:#3c4043}
+body:not(.president-dark) .g-chip:hover{background:#f0f4f9;color:#202124}
+body:not(.president-dark) .bang-chip{background:#f0f4f9;color:#3c4043;border-color:#dadce0}
+body:not(.president-dark) kbd{background:#f8f9fa;border-color:#dadce0;color:#3c4043}
+body:not(.president-dark) .auto-pill{background:#fff;border-color:#dadce0;color:#3c4043}
+body:not(.president-dark) .suggestions button{background:#f8f9fa;border-color:#dadce0;color:#3c4043}
+body:not(.president-dark) .weekend-bar a,body:not(.president-dark) .weekend-bar button{background:#fff;border-color:#dadce0;color:#3c4043}

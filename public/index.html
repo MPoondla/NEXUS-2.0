@@ -3,9 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#080e19">
+<meta name="theme-color" content="#ffffff">
 <meta name="description" content="Nexus 2.0 — search, media, AI, tools and racing in one place.">
-<title>Nexus 2.0 — Public Archive</title>
+<title>Nexus</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%234285f4'/%3E%3Ctext x='32' y='44' font-family='Arial' font-size='36' font-weight='700' fill='white' text-anchor='middle'%3EN%3C/text%3E%3C/svg%3E">
+<script>/* President update: clean light homepage by default (one-time; toggle still works) */
+try{if(!localStorage.getItem("nexus2-president-v1")){localStorage.setItem("nexus2-president-v1","1");localStorage.setItem("nexus2-theme","light");var st=JSON.parse(localStorage.getItem("nexus2-settings")||"{}");st.autoTheme=false;localStorage.setItem("nexus2-settings",JSON.stringify(st));}}catch(e){}</script>
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/mega.css">
 <link rel="stylesheet" href="/ultra.css">
@@ -22,22 +25,18 @@
   <span class="liquid-orb liquid-orb-three"></span>
 </div>
 
-<header class="topbar">
-  <a class="brand" href="/" aria-label="Nexus home">
-    <span class="brand-mark" aria-hidden="true">N</span>
-    <span>NEXUS<span class="brand-dot">.</span></span>
-    <span class="brand-edition">PUBLIC ARCHIVE</span>
-    <span class="brand-badge">2.0</span>
-  </a>
-  <nav class="main-nav" aria-label="Nexus sections">
-    <a class="nav-link" href="#search">Search</a>
-    <a class="nav-link" href="#media">Media</a>
-    <a class="nav-link" href="#ai">Nexus AI®</a>
-    <a class="nav-link" href="/tools">Tools</a>
-    <a class="nav-link" href="/game">Racing</a>
+<header class="topbar president-topbar">
+  <nav class="president-left" aria-label="About Nexus">
+    <button type="button" class="president-link" data-president-dialog="aboutModal">About</button>
+    <a class="president-link" href="/tools">Tools</a>
   </nav>
-  <div class="top-actions">
+  <nav class="president-right-links" aria-label="Nexus sections">
+    <a class="president-link" href="#ai">Nexus AI®</a>
+    <a class="president-link" href="#media">Media</a>
+  </nav>
+<div class="top-actions">
     <span id="who" class="local-user-label"></span>
+    <button id="presidentThemeBtn" class="g-icon-btn president-theme-btn" type="button" aria-label="Toggle dark mode" title="Dark mode">🌙</button>
     <div class="g-menu-wrap">
       <button id="appsBtn" class="g-icon-btn" type="button" aria-label="Nexus apps" aria-haspopup="true" aria-expanded="false" title="Nexus apps">
         <span class="g-dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
@@ -54,6 +53,9 @@
         <a class="g-app" href="/tools"><span class="g-app-icon" style="--c:#5e35b1">🗂</span>Files</a>
         <a class="g-app" href="/tools"><span class="g-app-icon" style="--c:#00897b">📅</span>Calendar</a>
         <a class="g-app" href="#discover"><span class="g-app-icon" style="--c:#d81b60">📰</span>Discover</a>
+        <a class="g-app" href="#nexusFacility"><span class="g-app-icon" style="--c:#00897b">🏭</span>Facility</a>
+        <a class="g-app" href="#dashboard"><span class="g-app-icon" style="--c:#5e35b1">🧭</span>Dashboard</a>
+        <button type="button" class="g-app president-app-btn" id="presidentOsApp"><span class="g-app-icon" style="--c:#fb8c00">🧰</span>Nexus OS</button>
       </div>
     </div>
     <div class="g-menu-wrap">
@@ -74,10 +76,8 @@
 <main id="main" class="app-main">
 
   <section class="hero" id="search">
-    <div class="eyebrow"><span class="live-dot"></span> NEXUS PUBLIC RECORDS ARCHIVE</div>
-    <p id="greeting" class="g-greeting"></p>
-    <p id="dailyQuote" class="g-quote"></p>
-    <h1 class="g-logo" id="nexusLogo" aria-label="Nexus" role="button" tabindex="0" title="Click to cycle the doodle"><span class="gl-letter gl-blue">N</span><span class="gl-letter gl-red">E</span><span class="gl-letter gl-yellow">X</span><span class="gl-letter gl-blue">U</span><span class="gl-letter gl-green">S</span><span class="g-logo-badge">2.0</span></h1>
+    <p id="greeting" class="g-greeting president-greeting"></p>
+    <h1 class="g-logo" id="nexusLogo" aria-label="Nexus" role="button" tabindex="0" title="Click to cycle the doodle"><span class="gl-letter gl-blue">N</span><span class="gl-letter gl-red">E</span><span class="gl-letter gl-yellow">X</span><span class="gl-letter gl-blue">U</span><span class="gl-letter gl-green">S</span><span class="president-reg" aria-hidden="true">®</span><span class="g-logo-badge">2.0</span></h1>
     <div class="g-doodle-wrap">
       <button type="button" id="doodleBtn" class="g-doodle" title="Today's doodle" aria-label="Today's Nexus doodle"></button>
       <p class="g-doodle-caption"><span id="doodleCaption">Today&rsquo;s doodle</span>
@@ -85,27 +85,49 @@
         <button type="button" id="doodlePixel" class="g-doodle-next" title="Pixel-art style" aria-label="Toggle pixel-art doodle style" aria-pressed="false">👾 Pixel</button>
       </p>
     </div>
-    <p class="hero-copy">Search anything you want. Search the open web, play media, chat with Nexus AI®, and use your tools — one place, works with your PC off.</p>
+    <p class="hero-copy president-tagline">Search the web, create, and ask Nexus AI® — all in one place.</p><p id="dailyQuote" class="g-quote president-quote"></p>
     <form id="searchForm" class="search-shell" role="search">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg>
+      <div class="president-plus-wrap">
+        <button type="button" id="presidentPlusBtn" class="president-plus" aria-label="Add to search" aria-haspopup="true" aria-expanded="false" title="Add">+</button>
+        <div id="presidentPlusMenu" class="president-plus-menu" hidden role="menu" aria-label="Add to search">
+          <button type="button" role="menuitem" id="presidentPlusFile">📎 Ask about a file</button>
+          <button type="button" role="menuitem" id="presidentPlusImage">🖼 Search by image</button>
+          <button type="button" role="menuitem" id="presidentPlusAI">✦ Ask Nexus AI®</button>
+          <a role="menuitem" href="/tools">🎨 Create an image</a>
+        </div>
+      </div>
       <label class="sr-only" for="type">Search type</label>
       <select id="type" aria-label="Search type">
         <option value="web">Web</option>
         <option value="images">Images</option>
       </select>
-      <input id="q" type="search" autocomplete="off" placeholder="Search Nexus or type a URL" aria-label="Search query" required aria-expanded="false" aria-controls="autocomplete" role="combobox" aria-autocomplete="list">
+      <input id="q" type="search" autocomplete="off" placeholder="Search Nexus" aria-label="Search query" required aria-expanded="false" aria-controls="autocomplete" role="combobox" aria-autocomplete="list">
       <button type="button" id="searchMicBtn" class="g-search-icon-btn" title="Search by voice" aria-label="Search by voice">🎤</button>
       <button type="button" id="lensBtn" class="g-search-icon-btn" title="Search by image (Lens)" aria-label="Search by image">📷</button>
       <input id="lensFile" type="file" accept="image/*" hidden aria-label="Upload an image to search">
-      <button type="submit" class="g-search-submit">Search <span aria-hidden="true">↗</span></button>
+      <button type="button" id="presidentAiMode" class="president-ai-mode" title="Ask Nexus AI®">✦ AI Mode</button>
+      <button type="submit" class="g-search-submit president-submit" aria-label="Search">Search</button>
       <div id="autocomplete" class="g-autocomplete" hidden role="listbox" aria-label="Search suggestions"></div>
     </form>
-    <div class="g-search-buttons">
-      <button type="button" id="nexusSearchBtn" class="g-btn">Nexus Search</button>
-      <button type="button" id="luckyBtn" class="g-btn">I&rsquo;m Feeling Lucky</button>
+    <div class="president-pills" aria-label="Quick actions">
+      <button type="button" id="presidentDoodlePill" class="president-pill president-pill-round" title="Today's doodle" aria-label="Today's doodle">❄️</button>
+      <a class="president-pill" href="/tools"><span aria-hidden="true">🎨</span> Create images</a>
+      <button type="button" id="presidentAskFiles" class="president-pill"><span aria-hidden="true">📎</span> Ask about files</button>
+      <input id="presidentFile" type="file" accept=".txt,.md,.csv,.json,.html,.log,text/*" hidden aria-label="Choose a file to ask Nexus AI about">
+      <button type="button" id="presidentBrainstorm" class="president-pill"><span aria-hidden="true">💡</span> Brainstorm</button>
+      <button type="button" id="luckyBtn" class="president-pill">I&rsquo;m Feeling Lucky</button>
     </div>
+    <div class="g-search-buttons president-search-buttons">
+      <button type="button" id="nexusSearchBtn" class="g-btn">Nexus Search</button>
+    </div>
+    <p class="president-facility-link"><a href="#nexusFacility">🏭 Visit the NEXUS® Facility ↓</a></p>
     <p class="bang-hint">Try <button type="button" class="bang-chip" data-bang="!yt ">!yt</button> <button type="button" class="bang-chip" data-bang="!wiki ">!wiki</button> <button type="button" class="bang-chip" data-bang="/vault">/vault</button> <button type="button" class="bang-chip" data-bang="/help">/help</button> <span class="muted">· press <kbd>/</kbd> to search, <kbd>?</kbd> for shortcuts</span></p>
     <div id="instantCard" class="instant-card" hidden></div>
+    <div id="aiSummaryCard" class="instant-card" hidden></div>
+    <p id="searchMsg" class="results-meta"></p>
+    <div id="results" class="results"></div>
+    <details class="president-more">
+      <summary>More Nexus tools</summary>
     <div class="nx-toolbar" aria-label="Nexus workspace tools">
       <button type="button" class="g-btn" id="splitBtn" aria-pressed="false">◧ Split screen</button>
       <button type="button" class="g-btn" id="readingBtn">🔖 Reading list</button>
@@ -116,7 +138,6 @@
       <button type="button" class="g-btn" id="osBtn">🧰 Nexus OS</button>
       <button type="button" class="g-btn" id="focusBtn" aria-pressed="false">🎯 Focus</button>
     </div>
-    <div id="nexusFacility" aria-label="NEXUS facility"></div>
     <p id="lensMsg" class="results-meta" style="text-align:center"></p>
     <div id="shortcuts" class="g-shortcuts" aria-label="Shortcuts"></div>
     <div id="weekendBar" class="weekend-bar" hidden aria-label="Weekend entertainment shortcuts">
@@ -148,9 +169,9 @@
       <label><input type="checkbox" id="modReddit" style="width:auto"> Reddit</label>
     </div>
     <div class="trending-row" aria-label="Trending searches"><span>🔥 Trending:</span><span id="trendingPills"></span></div>
-    <div id="aiSummaryCard" class="instant-card" hidden></div>
-    <p id="searchMsg" class="results-meta"></p>
-    <div id="results" class="results"></div>
+    </details>
+    <div class="president-facility-head"><h2>The NEXUS® Facility</h2><p>Our animated campus — click a building to go there, tap a person to talk. Background, holiday and brightness controls are in its header.</p></div>
+    <div id="nexusFacility" aria-label="NEXUS facility"></div>
   </section>
 
   <section class="network-section" id="discover" aria-labelledby="discoverTitle">
@@ -508,20 +529,46 @@
 <div id="destroyerLayer" class="destroyer-layer" hidden><canvas id="destroyerCanvas"></canvas>
   <p class="destroyer-hint">🕹 Click targets to blast them · Esc exits</p></div>
 
-<footer class="site-footer g-footer">
+<footer class="site-footer g-footer president-footer">
   <nav class="g-footer-links" aria-label="About Nexus">
-    <a href="#discover">About</a>
-    <a href="#search">Search</a>
-    <a href="#media">Media</a>
-  </nav>
-  <span><span class="footer-mark">N</span> NEXUS · © 2026 Nexus Inc. · Search freely.</span>
-  <nav class="g-footer-links" aria-label="Settings">
-    <a href="#dashboard">Settings</a>
-    <a href="#dashboard">Customize</a>
+    <button type="button" class="president-footer-link" data-president-dialog="aboutModal">About</button>
     <a href="/tools">Tools</a>
-    <span title="Your searches, shortcuts and media links stay in this browser unless you use Nexus tools.">Privacy</span>
+    <button type="button" class="president-footer-link" data-president-dialog="howModal">How Nexus works</button>
+  </nav>
+  <span class="president-footer-center">Build, create, and do more with Nexus AI®</span>
+  <nav class="g-footer-links" aria-label="Legal and settings">
+    <button type="button" class="president-footer-link" data-president-dialog="privacyModal">Privacy</button>
+    <button type="button" class="president-footer-link" data-president-dialog="termsModal">Terms</button>
+    <a href="#dashboard">Settings</a>
   </nav>
 </footer>
+
+<div id="aboutModal" class="nx-modal president-modal" hidden role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+  <div class="nx-modal-card"><button type="button" class="nx-modal-close" data-president-close aria-label="Close">×</button>
+  <h2 id="aboutTitle">About Nexus</h2>
+  <p>Nexus 2.0 is a personal search, media, AI and tools website. Search the open web, play media, chat with Nexus AI®, create images, use the Tools suite, race, and visit the animated NEXUS® Facility — one place that works with your PC off.</p>
+  <p><a href="#search">Search</a> · <a href="#ai">Nexus AI®</a> · <a href="/tools">Tools</a> · <a href="/game">Racing</a> · <a href="#nexusFacility">Facility</a></p></div>
+</div>
+<div id="howModal" class="nx-modal president-modal" hidden role="dialog" aria-modal="true" aria-labelledby="howTitle">
+  <div class="nx-modal-card"><button type="button" class="nx-modal-close" data-president-close aria-label="Close">×</button>
+  <h2 id="howTitle">How Nexus works</h2>
+  <ul class="nx-help-list">
+    <li>Type in the search bar and press Enter — results open in a new window.</li>
+    <li>🎤 voice search, 📷 search by image, ✦ AI Mode asks Nexus AI®.</li>
+    <li>Bangs work too: <code>!yt</code>, <code>!wiki</code>, <code>!ai</code> — press <kbd>?</kbd> for all shortcuts.</li>
+    <li>The app grid (top right) opens every Nexus feature.</li>
+  </ul></div>
+</div>
+<div id="privacyModal" class="nx-modal president-modal" hidden role="dialog" aria-modal="true" aria-labelledby="privacyTitle">
+  <div class="nx-modal-card"><button type="button" class="nx-modal-close" data-president-close aria-label="Close">×</button>
+  <h2 id="privacyTitle">Privacy</h2>
+  <p>Your searches, shortcuts, media links, vault notes and settings stay in this browser (localStorage) unless you use a Nexus tool that sends a request to answer you — for example Nexus AI® chat, web search, weather and stocks. Files you add to the media player or “Ask about files” are read on your device; only the text you send to Nexus AI® leaves it. Sign-in protects this site; admin tools need a separate unlock.</p></div>
+</div>
+<div id="termsModal" class="nx-modal president-modal" hidden role="dialog" aria-modal="true" aria-labelledby="termsTitle">
+  <div class="nx-modal-card"><button type="button" class="nx-modal-close" data-president-close aria-label="Close">×</button>
+  <h2 id="termsTitle">Terms</h2>
+  <p>Nexus is provided as-is for personal use. Search results, AI answers, weather and stock data come from third-party sources and may be wrong — check important facts before acting on them. Don’t use Nexus to break the law or other services’ rules. Features may change or stop working if a free upstream service changes.</p></div>
+</div>
 
 <script src="/app.js"></script>
 <script src="/mega-core.js"></script>
@@ -533,5 +580,6 @@
 <script src="/galaxy.js"></script>
 <script src="/city.js"></script>
 <script src="/facility.js"></script>
+<script src="/president.js"></script>
 </body>
 </html>
