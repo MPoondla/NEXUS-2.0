@@ -1,0 +1,111 @@
+/* Nexus 2.0 facility scene: animated NEXUS(R) campus, clickable buildings,
+   background/holiday pickers, tap-a-person chat panel. */
+.nexus-facility{
+  margin:18px auto 6px;max-width:1120px;text-align:left;
+  border:1px solid var(--line,#22334a);border-radius:16px;overflow:hidden;
+  background:var(--panel,#0d1726);color:var(--text,#f1f6ff);
+}
+.nexus-facility-head{
+  display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:10px 14px;border-bottom:1px solid var(--line,#22334a);
+}
+.nexus-facility-title{font-weight:700;letter-spacing:.06em}
+.nexus-facility-hint{color:var(--muted,#9cabc0);font-size:12px;flex:1;min-width:140px}
+.nexus-facility-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.nexus-facility-picker{
+  display:inline-flex;align-items:center;gap:6px;
+  color:var(--muted,#9cabc0);font-size:12px;
+}
+.nexus-facility-picker select{
+  border:1px solid var(--line,#22334a);background:var(--panel2,#121f31);
+  color:var(--text,#f1f6ff);border-radius:999px;padding:5px 8px;
+  font:inherit;font-size:12px;cursor:pointer;max-width:170px;
+}
+.nexus-facility-picker select:hover,.nexus-facility-picker select:focus-visible{border-color:var(--accent,#78b2ff)}
+.nexus-facility-bg-color{
+  width:34px;height:28px;padding:2px;cursor:pointer;
+  border:1px solid var(--line,#22334a);border-radius:999px;background:var(--panel2,#121f31);
+}
+.nexus-facility-toggle,.nexus-facility-talk{
+  border:1px solid var(--line,#22334a);background:var(--panel2,#121f31);
+  color:var(--text,#f1f6ff);border-radius:999px;padding:6px 14px;cursor:pointer;font:inherit;font-size:13px;
+}
+.nexus-facility-talk{border-color:var(--accent,#78b2ff)}
+.nexus-facility-toggle:hover,.nexus-facility-talk:hover{border-color:var(--accent,#78b2ff)}
+.nexus-facility canvas{display:block;width:100%;height:auto;touch-action:manipulation}
+
+/* tap-a-person conversation panel */
+.nexus-facility-chat{
+  border-top:1px solid var(--line,#22334a);
+  background:var(--panel2,#121f31);padding:12px 14px;
+}
+.nexus-facility-chat[hidden]{display:none}
+.nfc-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.nfc-avatar{
+  width:42px;height:42px;border-radius:50%;flex:0 0 auto;
+  display:flex;align-items:center;justify-content:center;
+  font-weight:800;font-size:15px;color:#14202f;
+  border:2px solid rgba(255,255,255,.35);
+}
+.nfc-who{flex:1;min-width:0}
+.nfc-name{font-weight:700}
+.nfc-role{color:var(--muted,#9cabc0);font-size:12px}
+.nfc-close{
+  border:1px solid var(--line,#22334a);background:var(--panel,#0d1726);
+  color:var(--text,#f1f6ff);border-radius:50%;width:32px;height:32px;
+  cursor:pointer;font:inherit;line-height:1;
+}
+.nfc-close:hover{border-color:var(--accent,#78b2ff)}
+.nfc-log{
+  display:flex;flex-direction:column;gap:8px;
+  max-height:260px;overflow-y:auto;padding:2px 2px 6px;
+}
+.nfc-msg{
+  max-width:82%;padding:8px 12px;border-radius:16px;
+  font-size:14px;line-height:1.45;white-space:pre-wrap;word-break:break-word;
+}
+.nfc-them{
+  align-self:flex-start;background:var(--panel,#0d1726);
+  border:1px solid var(--line,#22334a);border-bottom-left-radius:4px;
+}
+.nfc-me{
+  align-self:flex-end;background:var(--accent,#3f8cff);color:#fff;
+  border-bottom-right-radius:4px;
+}
+.nfc-chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.nfc-chip{
+  border:1px solid var(--line,#22334a);background:var(--panel,#0d1726);
+  color:var(--text,#f1f6ff);border-radius:999px;padding:6px 12px;
+  cursor:pointer;font:inherit;font-size:12px;
+}
+.nfc-chip:hover:not(:disabled){border-color:var(--accent,#78b2ff)}
+.nfc-chip:disabled{opacity:.5;cursor:default}
+.nfc-form{display:flex;gap:8px}
+.nfc-input{
+  flex:1;min-width:0;border:1px solid var(--line,#22334a);
+  background:var(--panel,#0d1726);color:var(--text,#f1f6ff);
+  border-radius:999px;padding:9px 14px;font:inherit;font-size:14px;
+}
+.nfc-input:focus{outline:none;border-color:var(--accent,#78b2ff)}
+.nfc-send{
+  border:1px solid var(--accent,#78b2ff);background:var(--accent,#3f8cff);
+  color:#fff;border-radius:999px;padding:9px 18px;cursor:pointer;
+  font:inherit;font-size:14px;font-weight:600;
+}
+.nfc-send:disabled,.nfc-input:disabled{opacity:.55;cursor:default}
+
+.nexus-facility-zones{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px 12px}
+.nexus-facility-zones button{
+  border:1px solid var(--line,#22334a);background:var(--panel2,#121f31);
+  color:var(--text,#f1f6ff);border-radius:999px;padding:5px 12px;cursor:pointer;font:inherit;font-size:12px;
+}
+.nexus-facility-zones button:hover,.nexus-facility-zones button:focus-visible{border-color:var(--accent,#78b2ff)}
+.nexus-facility.is-hidden canvas,.nexus-facility.is-hidden .nexus-facility-zones,
+.nexus-facility.is-hidden .nexus-facility-hint,.nexus-facility.is-hidden .nexus-facility-controls,
+.nexus-facility.is-hidden .nexus-facility-chat{display:none}
+@media (max-width:640px){
+  .nexus-facility-hint{flex-basis:100%;order:3}
+  .nexus-facility-picker select{max-width:132px}
+  .nfc-msg{max-width:92%}
+}
+@media (prefers-reduced-motion:reduce){.nexus-facility *{transition:none!important}}

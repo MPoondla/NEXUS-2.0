@@ -1,0 +1,50 @@
+/* Nexus City hub + tools */
+.city-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9998;display:flex;align-items:flex-start;justify-content:center;padding:24px 12px;overflow:auto}
+.city-card{background:var(--card,#171a21);color:inherit;border:1px solid rgba(245,158,11,.45);border-radius:16px;max-width:760px;width:100%;padding:18px;box-shadow:0 18px 50px rgba(0,0,0,.45)}
+.city-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
+.city-head h3{margin:0;font-size:1.15rem}
+.city-body input,.city-body select,.city-body textarea{padding:8px 10px;border-radius:8px;border:1px solid rgba(127,127,127,.45);background:rgba(127,127,127,.08);color:inherit;font:inherit}
+.city-body textarea{width:100%;box-sizing:border-box}
+.city-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.city-row label{min-width:150px;opacity:.85}
+.city-out{margin-top:12px;line-height:1.65;word-break:break-word}
+.city-out hr{border:none;border-top:1px solid rgba(127,127,127,.35);margin:10px 0}
+.city-pre{white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:.9em}
+.city-note{opacity:.7;font-size:.88em}
+.city-big{font-size:1.5rem;font-weight:700;text-align:center;margin:14px 0;line-height:1.4}
+.city-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.city-chip.on{outline:2px solid #f59e0b}
+.city-cat{margin:16px 0 8px;color:#f59e0b}
+.city-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+.city-tool{text-align:left;padding:10px 12px;border-radius:10px;border:1px solid rgba(127,127,127,.35);background:rgba(245,158,11,.07);color:inherit;cursor:pointer;font:inherit}
+.city-tool:hover{border-color:#f59e0b;background:rgba(245,158,11,.16)}
+.city-table{border-collapse:collapse;width:100%}
+.city-table td{padding:6px 8px;border-bottom:1px solid rgba(127,127,127,.25);vertical-align:top}
+.city-check{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(127,127,127,.2)}
+.city-check span{flex:1}
+.city-opt{display:block;width:100%;text-align:left;margin:6px 0}
+.city-right{outline:2px solid #43a047}
+.city-wrong{outline:2px solid #e53935}
+.city-swatch{display:inline-block;width:52px;height:52px;border-radius:10px;margin:4px;border:1px solid rgba(127,127,127,.4)}
+.city-stage{display:flex;justify-content:center;padding:34px 0;overflow:hidden}
+.city-demo-box{background:#3b82f6;color:#fff;font-weight:700;padding:26px 34px;border-radius:12px;transition:transform .15s,filter .15s}
+.city-demo-grad{background:linear-gradient(90deg,#e53935,#fdd835,#43a047,#1e88e5,#8e24aa)}
+.city-tap{font-size:1.3rem;padding:16px 44px;border-radius:999px}
+.city-step{display:inline-block;width:30px;height:30px;line-height:30px;text-align:center;border-radius:7px;margin:2px;background:rgba(127,127,127,.15)}
+.city-step.on{background:rgba(245,158,11,.35)}
+.city-step.playing{outline:2px solid #f59e0b;transform:scale(1.15)}
+.city-grid3{display:grid;grid-template-columns:repeat(3,72px);gap:6px;justify-content:center;margin:10px 0}
+.city-grid5{display:grid;grid-template-columns:repeat(5,52px);gap:6px;justify-content:center;margin:10px 0}
+.city-grid2{display:grid;grid-template-columns:repeat(2,110px);gap:10px;justify-content:center;margin:10px 0}
+.city-cell{height:64px;font-size:1.35rem;border-radius:10px;border:1px solid rgba(127,127,127,.4);background:rgba(127,127,127,.08);color:inherit;cursor:pointer}
+.city-grid5 .city-cell{height:48px;font-size:1.05rem}
+.city-cell:hover{border-color:#f59e0b}
+.city-cell.lit-cell{background:rgba(253,216,53,.4)}
+.city-pad{height:90px;font-size:2.2rem;border-radius:14px;border:1px solid rgba(127,127,127,.4);background:rgba(127,127,127,.08);cursor:pointer}
+.city-pad.lit{background:rgba(245,158,11,.45);transform:scale(1.05)}
+.city-letter{min-width:38px;padding:6px 0}
+.city-maze{display:grid;grid-template-columns:repeat(15,26px);justify-content:center;margin:10px 0}
+.city-maze-cell{width:26px;height:26px;box-sizing:border-box;font-size:13px;display:flex;align-items:center;justify-content:center}
+.city-maze-cell.path{background:rgba(245,158,11,.45)}
+.city-fab{position:fixed;right:16px;bottom:16px;z-index:9997;background:#f59e0b;color:#111;border:none;border-radius:999px;padding:12px 20px;font-weight:700;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+@media(max-width:560px){.city-grid3{grid-template-columns:repeat(3,62px)}.city-maze{grid-template-columns:repeat(15,20px)}.city-maze-cell{width:20px;height:20px;font-size:10px}.city-row label{min-width:110px}}

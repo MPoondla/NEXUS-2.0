@@ -215,11 +215,12 @@ function cleanMessages(messages) {
   return messages.slice(-16).filter((m) => m && ["user", "assistant", "system"].includes(m.role) && typeof m.content === "string")
     .map((m) => ({ role: m.role, content: clip(m.content, 12000) }));
 }
-async function groqChat(messages, { model, maxTokens = 900 } = {}) {
+const NEXUS_AI_MODEL = () => env("GROQ_MODEL") || "openai/gpt-oss-20b";
+async function groqChat(messages, { modelOverride, maxTokens = 900 } = {}) {
   const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("GROQ_API_KEY")}` },
-    body: JSON.stringify({ model: model || env("GROQ_MODEL") || "openai/gpt-oss-20b", messages, temperature: 0.6, max_tokens: maxTokens }),
+    body: JSON.stringify({ model: modelOverride || NEXUS_AI_MODEL(), messages, temperature: 0.6, max_tokens: maxTokens }),
     signal: AbortSignal.timeout(60000),
   });
   const data = await r.json().catch(() => ({}));
@@ -237,12 +238,11 @@ async function ollamaChat(messages) {
   if (!r.ok) throw Object.assign(new Error(`Ollama HTTP ${r.status}`), { status: 502 });
   return data.message?.content || "";
 }
-async function aiOnce(messages, opts) {
-  if (env("GROQ_API_KEY")) return groqChat(messages, opts);
+async function aiOnce(messages, opts = {}) {
+  if (env("GROQ_API_KEY")) return groqChat(messages, { maxTokens: opts.maxTokens });
   if (env("OLLAMA_URL")) return ollamaChat(messages);
   throw Object.assign(new Error("Nexus AI is not configured yet. Add GROQ_API_KEY in the host environment. Search and the rest of Nexus still work."), { status: 503 });
 }
-const AI_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen/qwen3-32b", "moonshotai/kimi-k2-instruct"];
 const PERSONAS = {
   default: "",
   coder: "Persona: expert coder. Give working code first, brief explanation after.",
@@ -264,7 +264,7 @@ async function aiStream(req, res, messages, opts = {}) {
       const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("GROQ_API_KEY")}` },
-        body: JSON.stringify({ model: AI_MODELS.includes(opts.model) ? opts.model : (env("GROQ_MODEL") || "openai/gpt-oss-20b"), stream: true, temperature: 0.6, max_tokens: 900, messages: full }),
+        body: JSON.stringify({ model: NEXUS_AI_MODEL(), stream: true, temperature: 0.6, max_tokens: 900, messages: full }),
         signal: AbortSignal.timeout(90000),
       });
       if (!r.ok || !r.body) { const t = await r.text().catch(() => ""); console.error("Groq", r.status, clip(t, 300)); send({ error: "Nexus AI is temporarily unavailable. Please try again." }); return res.end(); }
@@ -383,7 +383,7 @@ function serveFile(res, file) {
 function features() {
   return {
     passwordConfigured: passwordOk(), adminConfigured: adminOk(), companionConfigured: companionOk(),
-    groqConfigured: !!env("GROQ_API_KEY"), ollamaConfigured: !!env("OLLAMA_URL"),
+    groqConfigured: !!env("GROQ_API_KEY"), localAiConfigured: !!env("OLLAMA_URL"),
     visionConfigured: !!(env("GROQ_API_KEY") && env("GROQ_VISION_MODEL")),
     companionOnline: Date.now() - companionSeen < 30000,
   };
@@ -397,7 +397,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/health" || p === "/healthz") return json(res, 200, { status: "ok", app: "Nexus 2.0", uptimeSeconds: Math.floor((Date.now() - STARTED) / 1000), ...features() });
 
     if (p === "/signin" && req.method === "GET") return serveFile(res, path.join(PUBLIC, "signin.html"));
-    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)));
+    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)));
 
     if (p === "/api/login" && req.method === "POST") {
       if (rateLimited(req, "login", 20, 60000)) return json(res, 429, { error: "Too many tries. Wait a minute." });
@@ -461,7 +461,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req, 200000);
       const messages = cleanMessages(body.messages);
       if (!messages.length) return json(res, 400, { error: "Type a message." });
-      return aiStream(req, res, messages, { model: clip(body.model || "", 80), persona: clip(body.persona || "", 30) });
+      return aiStream(req, res, messages, { persona: clip(body.persona || "", 30) }); /* client model ignored: one Nexus AI default */
     }
 
     if (p === "/api/stocks" && req.method === "GET") {
@@ -691,7 +691,7 @@ const server = http.createServer(async (req, res) => {
       const out = await groqChat([{ role: "user", content: [
         { type: "text", text: clip(body.prompt || "Describe this image clearly.", 1000) },
         { type: "image_url", image_url: { url: clip(body.image, 6 * 1024 * 1024) } },
-      ] }], { model: env("GROQ_VISION_MODEL"), maxTokens: 800 });
+      ] }], { modelOverride: env("GROQ_VISION_MODEL"), maxTokens: 800 });
       audit("vision");
       return json(res, 200, { result: out });
     }

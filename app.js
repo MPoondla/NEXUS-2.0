@@ -7,63 +7,19 @@ async function api(path, body) {
   if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
   return d;
 }
-/* ---- in-Nexus result viewer: opens pages here, not Bing/new tab ---- */
-const viewerStack = [];
-function viewerEl() {
-  let v = $("#nexusViewer");
-  if (v) return v;
-  v = document.createElement("div");
-  v.id = "nexusViewer"; v.className = "nexus-viewer"; v.hidden = true;
-  v.innerHTML = `<div class="nexus-viewer-bar">
-      <button type="button" class="btn ghost" id="viewerBack">← Back</button>
-      <div class="nexus-viewer-title"><strong id="viewerTitle"></strong><span id="viewerDomain" class="muted small"></span></div>
-      <button type="button" class="btn" id="viewerFull">Open full page</button>
-      <button type="button" class="btn ghost" id="viewerClose" aria-label="Close">✕</button>
-    </div>
-    <div class="nexus-viewer-note" id="viewerNote" hidden>This site may block being shown inside Nexus. If the page below is blank, use “Open full page”.</div>
-    <div class="nexus-viewer-stage" id="viewerStage"></div>`;
-  document.body.appendChild(v);
-  $("#viewerClose").onclick = closeViewer;
-  $("#viewerBack").onclick = () => { viewerStack.pop(); const prev = viewerStack[viewerStack.length - 1]; if (prev) renderViewer(prev, false); else closeViewer(); };
-  $("#viewerFull").onclick = () => { const cur = viewerStack[viewerStack.length - 1]; if (cur) location.href = cur.pageUrl || cur.url; };
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !v.hidden) closeViewer(); });
-  return v;
-}
-function closeViewer() { const v = $("#nexusViewer"); if (v) { v.hidden = true; $("#viewerStage").innerHTML = ""; } viewerStack.length = 0; document.body.classList.remove("viewer-open"); }
-function renderViewer(item, push = true) {
-  const v = viewerEl();
-  if (push) viewerStack.push(item);
-  v.hidden = false; document.body.classList.add("viewer-open");
-  $("#viewerTitle").textContent = item.title || item.url;
-  let domain = ""; try { domain = new URL(item.pageUrl || item.url).hostname.replace(/^www\./, ""); } catch {}
-  $("#viewerDomain").textContent = domain;
-  $("#viewerNote").hidden = true;
-  const stage = $("#viewerStage");
-  if (item.image) {
-    stage.innerHTML = `<div class="nexus-viewer-imgwrap"><img src="${esc(item.image)}" alt="${esc(item.title || "")}"><p class="muted small">${esc(domain)}</p></div>`;
-    return;
-  }
-  stage.innerHTML = `<iframe class="nexus-viewer-frame" src="${esc(item.url)}" title="${esc(item.title || domain)}" referrerpolicy="no-referrer-when-downgrade"></iframe>`;
-  const frame = stage.querySelector("iframe");
-  let loaded = false;
-  frame.addEventListener("load", () => { loaded = true; setTimeout(() => { try { const href = frame.contentWindow.location.href; if (!href || href === "about:blank") $("#viewerNote").hidden = false; } catch { /* cross-origin loaded */ } }, 600); });
-  setTimeout(() => { if (!loaded && !v.hidden) $("#viewerNote").hidden = false; }, 8000);
-  // Many sites block framing without an error we can read; always offer the escape hatch after a moment.
-  setTimeout(() => { if (!v.hidden) $("#viewerNote").hidden = false; }, 3500);
-}
-function openViewer(url, title, image, pageUrl) { if (url) renderViewer({ url, title: title || url, image: image || "", pageUrl: pageUrl || url }); }
+/* ---- search results open in a NEW window/tab (real unwrapped URL) ---- */
 document.addEventListener("click", (e) => {
   const a = e.target.closest("#results a[href], #discoverFeed a[href], #tabSearchOut a[href]");
   if (!a) return;
   e.preventDefault();
-  openViewer(a.dataset.viewUrl || a.href, a.dataset.viewTitle || a.textContent.trim(), a.dataset.viewImage || "", a.dataset.pageUrl || a.href);
+  window.open(a.dataset.pageUrl || a.href, "_blank", "noopener");
 });
 $("#logout").onclick = async () => { await api("/api/logout"); location.href = "/signin"; };
 fetch("/api/me").then((r) => r.json()).then((d) => {
   $("#who").textContent = d.name ? `Signed in as ${d.name}` : "";
   const f = d.features || {};
   const cards = [
-    ["AI", f.groqConfigured ? "Groq connected" : f.ollamaConfigured ? "Ollama connected" : "Not configured — add GROQ_API_KEY"],
+    ["AI", f.groqConfigured ? "Nexus AI® connected" : f.localAiConfigured ? "Local AI connected" : "Not configured — add GROQ_API_KEY"],
     ["Tools admin", f.adminConfigured ? "Admin password set" : "Set NEXUS_ADMIN_PASSWORD"],
     ["Computer control", f.companionOnline ? "Companion online" : f.companionConfigured ? "Companion offline" : "Set NEXUS_COMPANION_TOKEN"],
     ["Vision", f.visionConfigured ? "Configured" : "Optional: GROQ_VISION_MODEL"],
@@ -123,7 +79,7 @@ function applyLook() {
   r.setProperty("--muted", light ? "#4c637e" : "#93a9c4");
   r.setProperty("--line", light ? "#c4d4e8" : "#1d3350");
   r.setProperty("--accent", localStorage.getItem("nexus2-accent") || "#3f8cff");
-  document.body.style.background = localStorage.getItem("nexus2-wall") || "";
+  try { applySearchBg(); } catch { document.body.style.background = localStorage.getItem("nexus2-wall") || ""; }
   const hidden = JSON.parse(localStorage.getItem("nexus2-hidden-widgets") || "[]");
   document.querySelectorAll("[data-widget]").forEach((w) => { w.style.display = hidden.includes(w.dataset.widget) ? "none" : ""; });
   $("#widgetToggles").innerHTML = [...document.querySelectorAll("[data-widget]")].map((w) =>
@@ -190,15 +146,31 @@ $("#voiceBtn").onclick = () => {
   rec.onerror = () => { $("#voiceMsg").textContent = "Voice input failed."; };
   rec.start();
 };
-/* speak replies: wrap history push via observer on chat */
+/* speak replies: observer on chat. Nexus AI talks slower by default
+   (0.85x; slider in the AI bar, persisted in nexus2-ai-prefs). While a
+   reply is streaming/revealing (window.NexusAiSpeech.busy, set by
+   mega-ai.js) nothing is spoken, so a partial reveal is never read aloud;
+   a reply the user stopped is suppressed the same way. */
 let lastSpoken = "";
+function nexusAiTtsRate() {
+  if (typeof window.NexusAiTtsRate === "function") return window.NexusAiTtsRate();
+  try {
+    const v = Number(JSON.parse(localStorage.getItem("nexus2-ai-prefs") || "{}").ttsRate);
+    if (v) return Math.min(1.2, Math.max(0.6, v));
+  } catch {}
+  return 0.85;
+}
 setInterval(() => {
   if (!$("#ttsToggle")?.checked) return;
+  if (window.NexusAiSpeech?.busy) return;
   const bubbles = document.querySelectorAll("#chat .bubble.ai");
   const last = bubbles[bubbles.length - 1];
-  if (last && last.textContent && last.textContent !== "Thinking…" && last.textContent !== lastSpoken && !speechSynthesis.speaking) {
+  if (last && last.textContent && last.textContent !== "Thinking…" && last.textContent !== lastSpoken &&
+      last.textContent !== window.NexusAiSpeech?.suppress && !speechSynthesis.speaking) {
     lastSpoken = last.textContent;
-    speechSynthesis.speak(new SpeechSynthesisUtterance(lastSpoken.slice(0, 600)));
+    const utter = new SpeechSynthesisUtterance(lastSpoken.slice(0, 600));
+    utter.rate = nexusAiTtsRate();
+    speechSynthesis.speak(utter);
   }
 }, 1500);
 
@@ -499,7 +471,7 @@ $("#luckyBtn").onclick = async () => {
   try {
     const d = await api("/api/search", { q, type: "web" });
     const first = (d.results || [])[0];
-    if (first && first.url) { saveSearchHistory(q); location.href = first.url; $("#searchMsg").textContent = "Opened: " + first.title; }
+    if (first && first.url) { saveSearchHistory(q); window.open(first.url, "_blank", "noopener"); $("#searchMsg").textContent = "Opened: " + first.title; }
     else $("#searchMsg").textContent = "No lucky result found. Try Nexus Search.";
   } catch (err) { $("#searchMsg").textContent = err.message; }
 };
@@ -726,6 +698,7 @@ const DOODLES = [
     </svg>`
   }
 ];
+let doodleMode = "auto";
 let doodleIndex = (() => {
   const now = new Date();
   const dayOfYear = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
@@ -736,7 +709,7 @@ function renderDoodle() {
   $("#doodleBtn").innerHTML = d.svg;
   $("#doodleBtn").title = d.caption;
   $("#doodleBtn").setAttribute("aria-label", d.caption);
-  $("#doodleCaption").textContent = d.caption;
+  $("#doodleCaption").textContent = d.caption + " · " + (doodleMode === "manual" ? "Manual" : "Auto");
 }
 $("#doodleBtn").onclick = () => {
   const d = DOODLES[doodleIndex];
@@ -750,10 +723,7 @@ $("#doodleBtn").onclick = () => {
     $("#search").scrollIntoView({ behavior: "smooth" });
   }
 };
-$("#doodleNext").onclick = () => {
-  doodleIndex = (doodleIndex + 1) % DOODLES.length;
-  renderDoodle();
-};
+$("#doodleNext").onclick = () => nextDoodle();
 renderDoodle();
 
 /* ---- Bangs, slash commands, vault, help, keyboard shortcuts ---- */
@@ -952,27 +922,282 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-/* ---- animated logo + special-day doodles + pixel mode ---- */
-function nextDoodle() { doodleIndex = (doodleIndex + 1) % DOODLES.length; renderDoodle(); }
+/* ---- animated logo + holiday doodles + doodle/background pickers + pixel mode ---- */
+/* Regular doodles get stable ids (for the picker + persisted manual choice). */
+const REGULAR_DOODLE_COUNT = DOODLES.length;
+DOODLES.forEach((d) => { if (!d.id) d.id = d.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); d.kind = "regular"; });
+
+/* Fixed-date holiday doodles (MM-DD). Windows/movable feasts are resolved in
+   holidayDoodleFor() below: Christmas Dec 1-26, Halloween Oct 25-31,
+   Easter (computus), Thanksgiving (4th Thursday of November). */
 const SPECIAL_DOODLES = {
-  "01-01": { name: "New Year", caption: "Special doodle: Happy New Year! 🎉 Click to search New Year celebrations", action: { type: "search", q: "new year celebrations fireworks" },
-    svg: `<svg viewBox="0 0 320 120"><circle cx="70" cy="40" r="26" fill="none" stroke="#fbbc05" stroke-width="5" stroke-dasharray="4 8"/><circle cx="250" cy="36" r="20" fill="none" stroke="#ea4335" stroke-width="5" stroke-dasharray="4 7"/><circle cx="160" cy="52" r="30" fill="none" stroke="#4285f4" stroke-width="5" stroke-dasharray="4 8"/><text x="160" y="108" text-anchor="middle" font-size="22" font-weight="800" fill="#34a853">HAPPY NEW YEAR!</text></svg>` },
-  "02-14": { name: "Valentine's Day", caption: "Special doodle: Valentine's Day 💘 Click to search Valentine ideas", action: { type: "search", q: "valentine day ideas" },
-    svg: `<svg viewBox="0 0 320 120"><path d="M160 102C90 62 70 38 92 20c16-13 42-6 68 22 26-28 52-35 68-22 22 18 2 42-68 82z" fill="#ea4335"/><path d="M70 96l180-72" stroke="#fbbc05" stroke-width="6" stroke-linecap="round"/><path d="M250 24l-24 2 12 20z" fill="#fbbc05"/></svg>` },
-  "07-04": { name: "Fireworks", caption: "Special doodle: Fireworks 🎆 Click to search fireworks shows", action: { type: "search", q: "fireworks shows near me" },
-    svg: `<svg viewBox="0 0 320 120"><g stroke-width="5" stroke-linecap="round"><path d="M80 20v28M52 34l20 16M108 34L88 50M46 62h28M114 62H86" stroke="#4285f4"/><path d="M240 14v30M210 30l22 16M270 30l-22 16M204 60h30M276 60h-30" stroke="#ea4335"/></g><circle cx="80" cy="62" r="7" fill="#fbbc05"/><circle cx="240" cy="62" r="7" fill="#fbbc05"/><path d="M20 108h280" stroke="#34a853" stroke-width="6" stroke-linecap="round"/></svg>` },
-  "10-31": { name: "Halloween", caption: "Special doodle: Halloween 🎃 Click to search Halloween costumes", action: { type: "search", q: "halloween costume ideas" },
-    svg: `<svg viewBox="0 0 320 120"><ellipse cx="160" cy="70" rx="62" ry="44" fill="#fb8c00"/><path d="M160 28q4-16 20-18" fill="none" stroke="#34a853" stroke-width="8" stroke-linecap="round"/><path d="M126 58l16-12 4 20zM194 58l-16-12-4 20z" fill="#202124"/><path d="M120 88q40 22 80 0l-12 14-14-10-14 12-14-12-14 10z" fill="#202124"/><circle cx="66" cy="30" r="14" fill="#fbbc05"/></svg>` },
-  "12-25": { name: "Christmas", caption: "Special doodle: Christmas 🎄 Click to search Christmas music", action: { type: "search", q: "christmas music" },
-    svg: `<svg viewBox="0 0 320 120"><path d="M160 8l34 44H126z" fill="#34a853"/><path d="M160 34l44 52H116z" fill="#2e7d32"/><rect x="150" y="86" width="20" height="20" fill="#8d5a2b"/><circle cx="146" cy="52" r="6" fill="#ea4335"/><circle cx="176" cy="66" r="6" fill="#fbbc05"/><circle cx="158" cy="78" r="6" fill="#4285f4"/><text x="160" y="20" text-anchor="middle" font-size="20" fill="#fbbc05">★</text><path d="M40 106h240" stroke="#e8eaed" stroke-width="5" stroke-linecap="round"/></svg>` },
-  "12-31": { name: "New Year's Eve", caption: "Special doodle: New Year's Eve 🥳 Click for the countdown", action: { type: "search", q: "new year countdown" },
-    svg: `<svg viewBox="0 0 320 120"><circle cx="160" cy="58" r="42" fill="none" stroke="#fbbc05" stroke-width="7"/><path d="M160 58V32M160 58l20 12" stroke="#4285f4" stroke-width="7" stroke-linecap="round"/><circle cx="60" cy="30" r="5" fill="#ea4335"/><circle cx="262" cy="26" r="5" fill="#34a853"/><rect x="52" y="78" width="10" height="10" fill="#4285f4" transform="rotate(24 57 83)"/><rect x="258" y="80" width="10" height="10" fill="#ea4335" transform="rotate(-18 263 85)"/></svg>` }
+  "01-01": { id: "new-year-party", name: "New Year Party", caption: "Special doodle: Happy New Year! 🎉 Click to search New Year celebrations", action: { type: "search", q: "new year celebrations fireworks" },
+    svg: `<svg viewBox="0 0 320 120" role="img" aria-label="New Year party doodle"><circle cx="70" cy="40" r="26" fill="none" stroke="#fbbc05" stroke-width="5" stroke-dasharray="4 8"/><circle cx="250" cy="36" r="20" fill="none" stroke="#ea4335" stroke-width="5" stroke-dasharray="4 7"/><circle cx="160" cy="52" r="30" fill="none" stroke="#4285f4" stroke-width="5" stroke-dasharray="4 8"/><circle cx="70" cy="40" r="5" fill="#fbbc05"/><circle cx="250" cy="36" r="5" fill="#ea4335"/><circle cx="160" cy="52" r="5" fill="#34a853"/><rect x="104" y="16" width="9" height="9" fill="#ea4335" transform="rotate(24 108 20)"/><rect x="208" y="78" width="9" height="9" fill="#fbbc05" transform="rotate(-18 212 82)"/><path d="M36 84q8-8 16 0M268 84q8-8 16 0" fill="none" stroke="#34a853" stroke-width="5" stroke-linecap="round"/><text x="160" y="110" text-anchor="middle" font-size="21" font-weight="800" fill="#34a853">HAPPY NEW YEAR!</text></svg>` },
+  "02-14": { id: "valentine-heart", name: "Valentine Heart", caption: "Special doodle: Valentine's Day 💘 Click to search Valentine ideas", action: { type: "search", q: "valentine day ideas" },
+    svg: `<svg viewBox="0 0 320 120" role="img" aria-label="Valentine heart doodle"><path d="M160 102C90 62 70 38 92 20c16-13 42-6 68 22 26-28 52-35 68-22 22 18 2 42-68 82z" fill="#ea4335"/><path d="M118 34q-14 4-16 20" fill="none" stroke="#ffb3ab" stroke-width="7" stroke-linecap="round"/><path d="M70 96l180-72" stroke="#fbbc05" stroke-width="6" stroke-linecap="round"/><path d="M250 24l-24 2 12 20z" fill="#fbbc05"/><path d="M52 44c-10-14-30-6-26 8 3 11 16 16 26 24 10-8 23-13 26-24 4-14-16-22-26-8z" fill="#ff4d8d"/><path d="M272 78c-8-11-24-5-21 7 2 9 13 13 21 19 8-6 19-10 21-19 3-12-13-18-21-7z" fill="#ff8fab"/></svg>` },
+  "03-14": { id: "pi-day", name: "Pi Day π", caption: "Special doodle: Pi Day π (3.14) — click to search pi facts", action: { type: "search", q: "pi day 3.14159 facts" },
+    svg: `<svg viewBox="0 0 320 120" role="img" aria-label="Pi Day doodle"><circle cx="160" cy="58" r="46" fill="none" stroke="#4285f4" stroke-width="6"/><circle cx="160" cy="58" r="46" fill="rgba(66,133,244,.12)"/><path d="M160 58L196 30" stroke="#fbbc05" stroke-width="5" stroke-linecap="round"/><text x="160" y="82" text-anchor="middle" font-size="58" font-weight="800" fill="#ea4335">π</text><text x="58" y="46" font-size="17" font-weight="700" fill="#34a853">3.14</text><text x="232" y="92" font-size="15" font-weight="700" fill="#fbbc05">15926…</text><path d="M40 96l30-16 8 20z" fill="#fb8c00"/><path d="M40 96l38 4" stroke="#8d5a2b" stroke-width="5" stroke-linecap="round"/><circle cx="262" cy="34" r="5" fill="#34a853"/><circle cx="46" cy="66" r="4" fill="#4285f4"/></svg>` },
+  "03-17": { id: "st-patrick-clover", name: "St. Patrick's Clover", caption: "Special doodle: St. Patrick's Day ☘️ Click to search St. Patrick's Day", action: { type: "search", q: "st patricks day parade" },
+    svg: `<svg viewBox="0 0 320 120" role="img" aria-label="St Patrick clover doodle"><path d="M36 104a70 70 0 0 1 140 0" fill="none" stroke="#ea4335" stroke-width="7"/><path d="M48 104a58 58 0 0 1 116 0" fill="none" stroke="#fbbc05" stroke-width="7"/><path d="M60 104a46 46 0 0 1 92 0" fill="none" stroke="#34a853" stroke-width="7"/><g fill="#2e9e4f"><circle cx="196" cy="34" r="20"/><circle cx="228" cy="52" r="20"/><circle cx="196" cy="70" r="20"/><circle cx="164" cy="52" r="20"/></g><circle cx="196" cy="52" r="9" fill="#34a853"/><path d="M196 66q4 26-14 38" fill="none" stroke="#2e7d32" stroke-width="7" stroke-linecap="round"/><path d="M252 92h44l-6 20h-32z" fill="#3c4043"/><circle cx="262" cy="90" r="8" fill="#fbbc05"/><circle cx="278" cy="86" r="9" fill="#f9ab00"/><circle cx="292" cy="90" r="8" fill="#fbbc05"/><path d="M20 110h280" stroke="#34a853" stroke-width="5" stroke-linecap="round"/></svg>` },
+  "05-04": { id: "may-the-4th-rocket", name: "May the 4th Rocket", caption: "Special doodle: May the 4th 🚀 Click to search May the 4th", action: { type: "search", q: "may the 4th star wars day" },
+    svg: `<svg viewBox="0 0 320 120" role="img" aria-label="May the fourth rocket doodle"><circle cx="40" cy="24" r="3" fill="#fbbc05"/><circle cx="92" cy="14" r="2.4" fill="#fff"/><circle cx="282" cy="20" r="3" fill="#8fc2ff"/><circle cx="300" cy="58" r="2.4" fill="#fff"/><circle cx="30" cy="72" r="2.4" fill="#fff"/><circle cx="272" cy="92" r="17" fill="#7c5cff"/><path d="M248 86q24-8 48 4" fill="none" stroke="#fbbc05" stroke-width="5" stroke-linecap="round"/><g transform="rotate(34 140 56)"><path d="M140 4q24 28 22 64l-44 0q-2-36 22-64z" fill="#e8eaed"/><path d="M140 4q13 15 18 32h-36q5-17 18-32z" fill="#4285f4"/><circle cx="140" cy="50" r="10" fill="#0b1524"/><circle cx="140" cy="50" r="5.5" fill="#8fc2ff"/><path d="M118 62l-18 24 20-4zM162 62l18 24-20-4z" fill="#ea4335"/><path d="M129 70q11 28 11 32q0-4 11-32z" fill="#fb8c00"/></g><path d="M196 92l62-40" stroke="#34e0a1" stroke-width="7" stroke-linecap="round"/><path d="M196 92l62-40" stroke="#e6fff5" stroke-width="2.6" stroke-linecap="round"/><rect x="182" y="90" width="18" height="8" rx="3" fill="#9aa0a6" transform="rotate(-33 191 94)"/><text x="86" y="112" text-anchor="middle" font-size="14" font-weight="800" fill="#fbbc05" letter-spacing="2">MAY THE 4TH</text></svg>` },
+  "07-04": { id: "july-4-fireworks", name: "July 4th Fireworks", caption: "Special doodle: July 4th 🎆 Click to search fireworks shows", action: { type: "search", q: "july 4 fireworks shows near me" },
+    svg: `<svg viewBox="0 0 320 120" role="img" aria-label="July fourth fireworks doodle"><g stroke-width="5" stroke-linecap="round"><path d="M80 16v30M50 30l22 18M110 30L88 48M42 62h30M118 62H88M58 86l14-16M102 86L88 70" stroke="#4285f4"/><path d="M240 10v32M208 26l24 18M272 26l-24 18M200 62h32M280 62h-32M218 88l14-18M262 88l-14-18" stroke="#ea4335"/><path d="M160 30v22M138 40l16 12M182 40l-16 12" stroke="#fbbc05"/></g><circle cx="80" cy="62" r="7" fill="#fbbc05"/><circle cx="240" cy="62" r="7" fill="#fbbc05"/><circle cx="160" cy="58" r="6" fill="#fff"/><path d="M118 104h84" stroke="#ea4335" stroke-width="6" stroke-linecap="round"/><path d="M128 112h64" stroke="#e8eaed" stroke-width="6" stroke-linecap="round"/><rect x="146" y="86" width="28" height="14" fill="#4285f4"/><circle cx="153" cy="93" r="2.4" fill="#fff"/><circle cx="160" cy="93" r="2.4" fill="#fff"/><circle cx="167" cy="93" r="2.4" fill="#fff"/><path d="M20 112h70M230 112h70" stroke="#34a853" stroke-width="6" stroke-linecap="round"/></svg>` },
+  "10-31": { id: "halloween-pumpkin", name: "Halloween Pumpkin", caption: "Special doodle: Halloween 🎃 Click to search Halloween costumes", action: { type: "search", q: "halloween costume ideas" },
+    svg: `<svg viewBox="0 0 320 120" role="img" aria-label="Halloween pumpkin doodle"><circle cx="272" cy="30" r="18" fill="#fbbc05"/><circle cx="264" cy="25" r="15" fill="#0b1524" opacity=".28"/><path d="M44 30q8-10 16 0 8-10 16 0M212 18q7-9 14 0 7-9 14 0" fill="none" stroke="#9aa0a6" stroke-width="4" stroke-linecap="round"/><ellipse cx="160" cy="72" rx="64" ry="44" fill="#fb8c00"/><path d="M128 34q-14 38 0 76M192 34q14 38 0 76" fill="none" stroke="#e65100" stroke-width="4" opacity=".55"/><path d="M160 30q4-16 20-18" fill="none" stroke="#34a853" stroke-width="8" stroke-linecap="round"/><path d="M124 60l17-13 5 21zM196 60l-17-13-5 21z" fill="#202124"/><path d="M160 72l9 12h-18z" fill="#202124"/><path d="M118 92q42 24 84 0l-13 15-15-11-14 13-14-13-15 11z" fill="#202124"/><ellipse cx="72" cy="96" rx="26" ry="19" fill="#f9ab00"/><path d="M60 92l8-6 3 10zM84 92l-8-6-3 10z" fill="#202124"/><path d="M58 104q14 8 28 0" fill="none" stroke="#202124" stroke-width="4" stroke-linecap="round"/><path d="M16 114h288" stroke="#5f6368" stroke-width="5" stroke-linecap="round"/></svg>` },
+  "12-25": { id: "christmas-tree-snowman", name: "Christmas Tree & Snowman", caption: "Special doodle: Christmas 🎄 Click to search Christmas music", action: { type: "search", q: "christmas music" },
+    svg: `<svg viewBox="0 0 320 120" role="img" aria-label="Christmas tree and snowman doodle"><circle cx="36" cy="20" r="3" fill="#fff"/><circle cx="92" cy="12" r="2.4" fill="#fff"/><circle cx="238" cy="16" r="3" fill="#fff"/><circle cx="296" cy="36" r="2.4" fill="#fff"/><path d="M118 6l32 40H86z" fill="#34a853"/><path d="M118 30l42 48H76z" fill="#2e7d32"/><path d="M118 52l50 52H68z" fill="#1b5e20"/><rect x="108" y="102" width="20" height="12" fill="#8d5a2b"/><text x="118" y="18" text-anchor="middle" font-size="20" fill="#fbbc05">★</text><circle cx="104" cy="48" r="6" fill="#ea4335"/><circle cx="134" cy="62" r="6" fill="#fbbc05"/><circle cx="112" cy="80" r="6" fill="#4285f4"/><circle cx="140" cy="92" r="6" fill="#ff4d8d"/><circle cx="92" cy="94" r="5" fill="#fbbc05"/><path d="M84 66q34 16 68 0" fill="none" stroke="#fbbc05" stroke-width="3.4" stroke-dasharray="1 7" stroke-linecap="round"/><circle cx="228" cy="88" r="26" fill="#f4f9ff"/><circle cx="228" cy="52" r="18" fill="#f4f9ff"/><circle cx="221" cy="48" r="2.8" fill="#202124"/><circle cx="235" cy="48" r="2.8" fill="#202124"/><path d="M228 54l18 4-18 5z" fill="#fb8c00"/><path d="M218 64q10 7 20 0" fill="none" stroke="#202124" stroke-width="3.4" stroke-linecap="round"/><rect x="210" y="30" width="36" height="7" rx="3" fill="#202124"/><rect x="217" y="12" width="22" height="20" rx="3" fill="#202124"/><rect x="217" y="26" width="22" height="6" fill="#ea4335"/><path d="M206 82l-30-16M250 82l28-20" stroke="#8d5a2b" stroke-width="6" stroke-linecap="round"/><circle cx="228" cy="80" r="3.4" fill="#202124"/><circle cx="228" cy="94" r="3.4" fill="#202124"/><rect x="42" y="96" width="26" height="18" fill="#ea4335"/><path d="M55 96v18M42 105h26" stroke="#fbbc05" stroke-width="4"/><path d="M14 114h292" stroke="#e8f2fa" stroke-width="6" stroke-linecap="round"/></svg>` },
+  "12-31": { id: "new-years-eve-party", name: "New Year's Eve Party", caption: "Special doodle: New Year's Eve 🥳 Click for the countdown", action: { type: "search", q: "new year countdown" },
+    svg: `<svg viewBox="0 0 320 120" role="img" aria-label="New Years Eve party doodle"><circle cx="160" cy="56" r="42" fill="#0b1524"/><circle cx="160" cy="56" r="42" fill="none" stroke="#fbbc05" stroke-width="7"/><path d="M160 56V30M160 56l20 12" stroke="#4285f4" stroke-width="7" stroke-linecap="round"/><circle cx="160" cy="56" r="5" fill="#ea4335"/><path d="M160 20v8M196 56h-8M160 92v-8M124 56h8" stroke="#e8eaed" stroke-width="5" stroke-linecap="round"/><circle cx="58" cy="28" r="5" fill="#ea4335"/><circle cx="264" cy="24" r="5" fill="#34a853"/><rect x="48" y="76" width="10" height="10" fill="#4285f4" transform="rotate(24 53 81)"/><rect x="260" y="78" width="10" height="10" fill="#ea4335" transform="rotate(-18 265 83)"/><path d="M84 96q10-16 24-18M236 96q-10-16-24-18" fill="none" stroke="#ff4d8d" stroke-width="5" stroke-linecap="round"/><text x="160" y="114" text-anchor="middle" font-size="15" font-weight="800" fill="#fbbc05" letter-spacing="2">COUNTDOWN!</text></svg>` }
 };
-(function applySpecialDoodle() {
-  const now = new Date();
-  const key = String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
-  if (SPECIAL_DOODLES[key]) { DOODLES.unshift(SPECIAL_DOODLES[key]); doodleIndex = 0; renderDoodle(); }
-})();
+const EASTER_DOODLE = { id: "easter-egg", name: "Easter Egg", caption: "Special doodle: Easter 🐣 Click to search Easter ideas", action: { type: "search", q: "easter egg hunt ideas" },
+  svg: `<svg viewBox="0 0 320 120" role="img" aria-label="Easter egg doodle"><ellipse cx="138" cy="26" rx="11" ry="24" fill="#f4f9ff" transform="rotate(-14 138 26)"/><ellipse cx="182" cy="26" rx="11" ry="24" fill="#f4f9ff" transform="rotate(14 182 26)"/><ellipse cx="138" cy="28" rx="5" ry="15" fill="#ff8fab" transform="rotate(-14 138 28)"/><ellipse cx="182" cy="28" rx="5" ry="15" fill="#ff8fab" transform="rotate(14 182 28)"/><path d="M160 34q38 34 38 58a38 24 0 1 1-76 0q0-24 38-58z" fill="#7c5cff"/><path d="M126 66q12-10 24 0t24 0 24 0" fill="none" stroke="#fbbc05" stroke-width="6"/><path d="M124 86q12-10 24 0t24 0 24 0" fill="none" stroke="#34e0a1" stroke-width="6"/><circle cx="146" cy="52" r="5" fill="#ff4d8d"/><circle cx="174" cy="52" r="5" fill="#fbbc05"/><path d="M66 62q20 18 20 32a20 14 0 1 1-40 0q0-14 20-32z" fill="#4285f4"/><path d="M48 84q9-8 18 0t18 0" fill="none" stroke="#fff" stroke-width="5"/><path d="M254 62q20 18 20 32a20 14 0 1 1-40 0q0-14 20-32z" fill="#ea4335"/><circle cx="246" cy="86" r="4" fill="#fbbc05"/><circle cx="262" cy="96" r="4" fill="#fff"/><path d="M14 112q14-14 26 0t26 0 26 0 26 0 26 0 26 0 26 0 26 0 26 0 26 0 26 0" fill="none" stroke="#34a853" stroke-width="6" stroke-linecap="round"/><circle cx="104" cy="102" r="5" fill="#ff4d8d"/><circle cx="216" cy="102" r="5" fill="#fbbc05"/></svg>` };
+const THANKSGIVING_DOODLE = { id: "thanksgiving-turkey", name: "Thanksgiving Turkey", caption: "Special doodle: Thanksgiving 🦃 Click to search Thanksgiving recipes", action: { type: "search", q: "thanksgiving recipes" },
+  svg: `<svg viewBox="0 0 320 120" role="img" aria-label="Thanksgiving turkey doodle"><g><ellipse cx="160" cy="30" rx="15" ry="28" fill="#ea4335"/><ellipse cx="112" cy="42" rx="15" ry="28" fill="#fb8c00" transform="rotate(-42 112 42)"/><ellipse cx="208" cy="42" rx="15" ry="28" fill="#fb8c00" transform="rotate(42 208 42)"/><ellipse cx="84" cy="70" rx="14" ry="26" fill="#fbbc05" transform="rotate(-72 84 70)"/><ellipse cx="236" cy="70" rx="14" ry="26" fill="#fbbc05" transform="rotate(72 236 70)"/><ellipse cx="134" cy="32" rx="13" ry="25" fill="#8d5a2b" transform="rotate(-20 134 32)"/><ellipse cx="186" cy="32" rx="13" ry="25" fill="#8d5a2b" transform="rotate(20 186 32)"/></g><ellipse cx="160" cy="84" rx="46" ry="30" fill="#a9713a"/><ellipse cx="160" cy="90" rx="30" ry="19" fill="#c98a4b"/><circle cx="160" cy="56" r="19" fill="#a9713a"/><circle cx="153" cy="52" r="3.2" fill="#202124"/><circle cx="167" cy="52" r="3.2" fill="#202124"/><path d="M160 58l10 6-10 6-10-6z" fill="#fb8c00"/><path d="M166 68q6 10-2 14q-8-4-4-14z" fill="#ea4335"/><rect x="140" y="30" width="40" height="7" rx="3" fill="#3c4043"/><rect x="148" y="10" width="24" height="22" rx="3" fill="#3c4043"/><rect x="148" y="25" width="24" height="7" fill="#fbbc05"/><ellipse cx="64" cy="100" rx="24" ry="15" fill="#fb8c00"/><path d="M64 86q2-8 10-9" fill="none" stroke="#34a853" stroke-width="5" stroke-linecap="round"/><ellipse cx="258" cy="100" rx="20" ry="13" fill="#e65100"/><path d="M16 114h288" stroke="#8d5a2b" stroke-width="5" stroke-linecap="round"/></svg>` };
+/* Chronological holiday list for the picker; appended to DOODLES so the
+   existing render/click/Next cycling covers regular + holiday doodles. */
+const HOLIDAY_DOODLES = [SPECIAL_DOODLES["01-01"], SPECIAL_DOODLES["02-14"], SPECIAL_DOODLES["03-14"],
+  SPECIAL_DOODLES["03-17"], EASTER_DOODLE, SPECIAL_DOODLES["05-04"], SPECIAL_DOODLES["07-04"],
+  SPECIAL_DOODLES["10-31"], THANKSGIVING_DOODLE, SPECIAL_DOODLES["12-25"], SPECIAL_DOODLES["12-31"]];
+HOLIDAY_DOODLES.forEach((d) => { d.kind = "holiday"; });
+DOODLES.push(...HOLIDAY_DOODLES);
+
+function easterSundayDate(year) { /* Anonymous Gregorian computus */
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(year, month - 1, day);
+}
+function thanksgivingDate(year) { /* 4th Thursday of November */
+  const first = new Date(year, 10, 1);
+  return new Date(year, 10, 1 + ((4 - first.getDay() + 7) % 7) + 21);
+}
+function holidayDoodleFor(date) {
+  const d = date || new Date(), month = d.getMonth() + 1, day = d.getDate();
+  if (month === 12 && day >= 1 && day <= 26) return SPECIAL_DOODLES["12-25"];
+  if (month === 10 && day >= 25 && day <= 31) return SPECIAL_DOODLES["10-31"];
+  const easter = easterSundayDate(d.getFullYear());
+  if (month === easter.getMonth() + 1 && day === easter.getDate()) return EASTER_DOODLE;
+  const thanks = thanksgivingDate(d.getFullYear());
+  if (month === 11 && day === thanks.getDate()) return THANKSGIVING_DOODLE;
+  const key = String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+  return SPECIAL_DOODLES[key] || null;
+}
+function doodleChoice() { try { return localStorage.getItem("nexus2-doodle-choice") || "auto"; } catch { return "auto"; } }
+function applyDoodleChoice() {
+  const choice = doodleChoice();
+  const manual = choice !== "auto" ? DOODLES.find((d) => d.id === choice) : null;
+  if (manual) { doodleMode = "manual"; doodleIndex = DOODLES.indexOf(manual); }
+  else {
+    doodleMode = "auto";
+    const holiday = holidayDoodleFor();
+    if (holiday) doodleIndex = DOODLES.indexOf(holiday);
+    else { const now = new Date(); doodleIndex = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000) % REGULAR_DOODLE_COUNT; }
+  }
+  renderDoodle();
+  refreshDoodlePicker();
+}
+function nextDoodle() {
+  doodleIndex = (doodleIndex + 1) % DOODLES.length;
+  doodleMode = "manual";
+  try { localStorage.setItem("nexus2-doodle-choice", DOODLES[doodleIndex].id); } catch {}
+  renderDoodle();
+  refreshDoodlePicker();
+}
+
+/* ---- Nexus search background (separate from Customize wallpaper + facility) ---- */
+const SEARCH_BG_PRESETS = [
+  { id: "default", name: "Default", swatch: "linear-gradient(135deg,#0b1421,#1d3350)" },
+  { id: "nebula", name: "Nebula", swatch: "linear-gradient(135deg,#1b0533,#5b21b6,#0ea5e9)",
+    css: "radial-gradient(ellipse at 22% 18%,rgba(167,139,250,.5),transparent 42rem),radial-gradient(ellipse at 82% 8%,rgba(56,189,248,.4),transparent 36rem),radial-gradient(ellipse at 65% 85%,rgba(236,72,153,.32),transparent 40rem),linear-gradient(150deg,#12042b 0%,#2b0a54 48%,#071a3a 100%)" },
+  { id: "ocean", name: "Ocean", swatch: "linear-gradient(135deg,#042f3e,#0e7490,#22d3ee)",
+    css: "radial-gradient(ellipse at 50% -10%,rgba(103,232,249,.45),transparent 40rem),linear-gradient(180deg,#073b57 0%,#065a7a 42%,#04283f 78%,#031a2c 100%)" },
+  { id: "sunset", name: "Sunset", swatch: "linear-gradient(180deg,#3b0764,#db2777,#f59e0b)",
+    css: "radial-gradient(circle at 50% 78%,rgba(251,191,36,.75),rgba(249,115,22,.35) 22rem,transparent 34rem),linear-gradient(180deg,#2a0a4a 0%,#7e1e63 45%,#c2410c 78%,#431407 100%)" },
+  { id: "forest", name: "Forest", swatch: "linear-gradient(180deg,#052e16,#166534,#052e16)",
+    css: "radial-gradient(ellipse at 50% -8%,rgba(134,239,172,.35),transparent 38rem),linear-gradient(180deg,#041f10 0%,#0a3d22 48%,#03170b 100%)" },
+  { id: "candy", name: "Candy", swatch: "linear-gradient(135deg,#ff9ecb,#c084fc,#7dd3fc)",
+    css: "linear-gradient(rgba(46,8,64,.34),rgba(46,8,64,.42)),radial-gradient(circle at 18% 22%,rgba(255,158,203,.85),transparent 30rem),radial-gradient(circle at 84% 16%,rgba(125,211,252,.8),transparent 30rem),linear-gradient(140deg,#f472b6 0%,#a855f7 52%,#38bdf8 100%)" },
+  { id: "midnight", name: "Midnight", swatch: "linear-gradient(180deg,#000,#0a1128)",
+    css: "radial-gradient(ellipse at 50% 0%,rgba(59,90,246,.22),transparent 36rem),linear-gradient(180deg,#02040c 0%,#050914 55%,#000000 100%)" },
+  { id: "animated", name: "Animated gradient", animated: true, size: "300% 300%",
+    swatch: "linear-gradient(120deg,#2563eb,#7c3aed,#db2777,#f59e0b)",
+    css: "linear-gradient(rgba(4,10,20,.28),rgba(4,10,20,.36)),linear-gradient(120deg,#0b2a5b,#7c3aed,#db2777,#f59e0b,#0ea5e9,#0b2a5b)" },
+  { id: "facility-day", name: "Facility Day", swatch: "linear-gradient(180deg,#7ec8f7,#dff3ff 70%,#33506b 70%)",
+    css: "linear-gradient(rgba(8,30,55,.26),rgba(8,30,55,.38)),radial-gradient(circle at 84% 12%,rgba(255,236,170,.95),rgba(255,214,90,.35) 12rem,transparent 22rem),radial-gradient(ellipse at 22% 16%,rgba(255,255,255,.75),transparent 18rem),linear-gradient(180deg,#5db2f0 0%,#a8dcff 46%,#e6f5ff 72%,#33506b 72.2%,#22384e 100%)" },
+  { id: "facility-night", name: "Facility Night", size: "46px 62px,46px 62px,cover,cover", repeat: "repeat,repeat,no-repeat,no-repeat", position: "0 100%,23px 100%,center,center",
+    swatch: "linear-gradient(180deg,#050a1e,#101d3d 70%,#0a1428 70%)",
+    css: "radial-gradient(rgba(251,191,36,.9) 2.2px,transparent 3px),radial-gradient(rgba(147,197,253,.75) 2px,transparent 2.8px),radial-gradient(circle at 86% 10%,rgba(226,240,255,.95),rgba(180,205,240,.3) 7rem,transparent 15rem),linear-gradient(180deg,#03061a 0%,#0a1736 52%,#0d1e3d 74%,#060f22 74.2%,#040a18 100%)" },
+  { id: "snow", name: "Snow", size: "130px 130px,210px 210px,cover,cover", repeat: "repeat,repeat,no-repeat,no-repeat", position: "0 0,64px 92px,center,center",
+    swatch: "linear-gradient(180deg,#b8d4ea,#eef6fd)",
+    css: "radial-gradient(rgba(255,255,255,.95) 2.6px,transparent 3.6px),radial-gradient(rgba(255,255,255,.7) 1.8px,transparent 2.8px),linear-gradient(rgba(16,42,72,.3),rgba(16,42,72,.42)),linear-gradient(180deg,#8fb8d9 0%,#c4ddef 48%,#eef6fd 100%)" }
+];
+function searchBgChoice() { try { return localStorage.getItem("nexus2-search-bg") || "default"; } catch { return "default"; } }
+function isLightColor(hex) {
+  const m = String(hex || "").match(/^#([0-9a-f]{6})$/i); if (!m) return false;
+  const n = parseInt(m[1], 16);
+  return (0.299 * (n >> 16 & 255) + 0.587 * (n >> 8 & 255) + 0.114 * (n & 255)) > 165;
+}
+function applySearchBg() {
+  const id = searchBgChoice(), body = document.body;
+  let css = "", size = "cover", position = "center", repeat = "no-repeat", light = false, animated = false;
+  if (id === "custom") {
+    const color = (() => { try { return localStorage.getItem("nexus2-search-bg-color") || "#123a6d"; } catch { return "#123a6d"; } })();
+    css = color; light = isLightColor(color);
+  } else if (id === "image") {
+    const url = (() => { try { return localStorage.getItem("nexus2-search-bg-image") || ""; } catch { return ""; } })();
+    if (url) css = `linear-gradient(rgba(4,10,20,.45),rgba(4,10,20,.58)),url("${url.replace(/["\\]/g, "")}")`;
+  } else {
+    const preset = SEARCH_BG_PRESETS.find((p) => p.id === id);
+    if (preset && preset.css) { css = preset.css; size = preset.size || size; position = preset.position || position; repeat = preset.repeat || repeat; light = !!preset.light; animated = !!preset.animated; }
+  }
+  body.classList.remove("nx-bg-animated", "nx-bg-light");
+  if (!css) { /* Default: clear search bg, Customize wallpaper (nexus2-wall) shows again */
+    body.classList.remove("nx-search-bg");
+    body.style.background = (() => { try { return localStorage.getItem("nexus2-wall") || ""; } catch { return ""; } })();
+    body.style.backgroundSize = ""; body.style.backgroundPosition = ""; body.style.backgroundRepeat = ""; body.style.backgroundAttachment = "";
+    document.documentElement.style.removeProperty("--nx-search-bg");
+  } else { /* chosen search bg takes precedence over the Customize wallpaper */
+    body.classList.add("nx-search-bg");
+    body.classList.toggle("nx-bg-animated", animated);
+    body.classList.toggle("nx-bg-light", light);
+    body.style.background = css;
+    body.style.backgroundSize = size;
+    body.style.backgroundPosition = position;
+    body.style.backgroundRepeat = repeat;
+    body.style.backgroundAttachment = "fixed";
+    document.documentElement.style.setProperty("--nx-search-bg", css);
+    if (!light) { /* keep text readable over a dark search bg even in ambient midday/light theme */
+      document.documentElement.style.setProperty("--text", "#e8f0fa");
+      document.documentElement.style.setProperty("--muted", "#a9bed6");
+    }
+  }
+  refreshBgPicker();
+}
+function setSearchBg(id) {
+  try { localStorage.setItem("nexus2-search-bg", id); } catch {}
+  try { applyLook(); } catch { applySearchBg(); } /* applyLook resets theme vars, then re-applies search bg */
+}
+
+/* ---- picker UI injected by the doodle caption (least invasive spot) ---- */
+const doodleCaptionEl = document.querySelector(".g-doodle-caption");
+const bgPickBtn = document.createElement("button");
+bgPickBtn.type = "button"; bgPickBtn.id = "bgPickBtn"; bgPickBtn.className = "g-doodle-next";
+bgPickBtn.textContent = "🎨 Background"; bgPickBtn.title = "Change the Nexus search background";
+bgPickBtn.setAttribute("aria-haspopup", "true"); bgPickBtn.setAttribute("aria-expanded", "false");
+const doodlePickBtn = document.createElement("button");
+doodlePickBtn.type = "button"; doodlePickBtn.id = "doodlePickBtn"; doodlePickBtn.className = "g-doodle-next";
+doodlePickBtn.textContent = "🖼 Doodles"; doodlePickBtn.title = "Pick a doodle";
+doodlePickBtn.setAttribute("aria-haspopup", "true"); doodlePickBtn.setAttribute("aria-expanded", "false");
+doodleCaptionEl.append(bgPickBtn, doodlePickBtn);
+
+const bgPanel = document.createElement("div");
+bgPanel.id = "bgPickerPanel"; bgPanel.className = "nx-picker-panel"; bgPanel.hidden = true;
+bgPanel.setAttribute("role", "dialog"); bgPanel.setAttribute("aria-label", "Search background picker");
+bgPanel.innerHTML = `<div class="nx-picker-head"><strong>🎨 Search background</strong>
+    <button type="button" class="nx-picker-close" data-close-picker aria-label="Close background picker">×</button></div>
+  <div class="nx-picker-grid">${SEARCH_BG_PRESETS.map((p) =>
+    `<button type="button" class="nx-picker-item" data-bg="${p.id}" aria-pressed="false">
+       <span class="nx-picker-swatch" style="background:${p.swatch}"></span><span>${esc(p.name)}</span></button>`).join("")}
+  </div>
+  <div class="nx-picker-row">
+    <label>Custom color <input type="color" id="nxBgColor" value="${esc((() => { try { return localStorage.getItem("nexus2-search-bg-color") || "#123a6d"; } catch { return "#123a6d"; } })())}" aria-label="Custom background color"></label>
+    <input type="url" id="nxBgImage" placeholder="Image URL — https://…" aria-label="Background image URL"
+      value="${esc((() => { try { return localStorage.getItem("nexus2-search-bg-image") || ""; } catch { return ""; } })())}">
+    <button type="button" class="g-doodle-next" id="nxBgImageApply">Use image</button>
+  </div>
+  <p class="small muted" id="nxBgMsg">Applies to the homepage / search area and overrides the Customize wallpaper. Choose Default to go back to it.</p>`;
+const doodlePanel = document.createElement("div");
+doodlePanel.id = "doodlePickerPanel"; doodlePanel.className = "nx-picker-panel"; doodlePanel.hidden = true;
+doodlePanel.setAttribute("role", "dialog"); doodlePanel.setAttribute("aria-label", "Doodle picker");
+doodlePanel.innerHTML = `<div class="nx-picker-head"><strong>🖼 Doodles</strong>
+    <button type="button" class="nx-picker-close" data-close-picker aria-label="Close doodle picker">×</button></div>
+  <div class="nx-picker-grid">
+    <button type="button" class="nx-picker-item nx-doodle-item" data-doodle="auto" aria-pressed="false">
+      <span class="nx-doodle-thumb nx-doodle-auto">✨</span><span>Auto</span><span class="small muted">holiday / daily</span></button>
+  </div>
+  <p class="nx-picker-sub">Everyday</p>
+  <div class="nx-picker-grid">${DOODLES.filter((d) => d.kind === "regular").map((d) =>
+    `<button type="button" class="nx-picker-item nx-doodle-item" data-doodle="${d.id}" aria-pressed="false">
+       <span class="nx-doodle-thumb">${d.svg}</span><span>${esc(d.name)}</span></button>`).join("")}
+  </div>
+  <p class="nx-picker-sub">Holidays (auto on their dates)</p>
+  <div class="nx-picker-grid">${HOLIDAY_DOODLES.map((d) =>
+    `<button type="button" class="nx-picker-item nx-doodle-item" data-doodle="${d.id}" aria-pressed="false">
+       <span class="nx-doodle-thumb">${d.svg}</span><span>${esc(d.name)}</span></button>`).join("")}
+  </div>`;
+document.querySelector(".g-doodle-wrap").after(bgPanel, doodlePanel);
+
+function refreshBgPicker() {
+  try {
+    if (!bgPanel) return;
+    const id = searchBgChoice();
+    bgPanel.querySelectorAll("[data-bg]").forEach((b) => {
+      const on = b.dataset.bg === id;
+      b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+    });
+    bgPanel.querySelector("#nxBgColor").classList.toggle("active", id === "custom");
+    bgPanel.querySelector("#nxBgImageApply").classList.toggle("active", id === "image");
+  } catch {}
+}
+function refreshDoodlePicker() {
+  try {
+    if (!doodlePanel) return;
+    const choice = doodleChoice();
+    doodlePanel.querySelectorAll("[data-doodle]").forEach((b) => {
+      const on = b.dataset.doodle === choice;
+      b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+    });
+  } catch {}
+}
+function togglePicker(panel, btn, show) {
+  const open = show !== undefined ? show : panel.hidden;
+  [ [bgPanel, bgPickBtn], [doodlePanel, doodlePickBtn] ].forEach(([p, b]) => {
+    const on = open && p === panel;
+    p.hidden = !on; b.setAttribute("aria-expanded", String(on));
+  });
+}
+bgPickBtn.onclick = () => { refreshBgPicker(); togglePicker(bgPanel, bgPickBtn); };
+doodlePickBtn.onclick = () => { refreshDoodlePicker(); togglePicker(doodlePanel, doodlePickBtn); };
+[bgPanel, doodlePanel].forEach((panel) => panel.addEventListener("click", (e) => {
+  if (e.target.closest("[data-close-picker]")) togglePicker(panel, null, false);
+}));
+document.addEventListener("click", (e) => {
+  if (!bgPanel.hidden && !bgPanel.contains(e.target) && e.target !== bgPickBtn) togglePicker(bgPanel, bgPickBtn, false);
+  if (!doodlePanel.hidden && !doodlePanel.contains(e.target) && e.target !== doodlePickBtn) togglePicker(doodlePanel, doodlePickBtn, false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { togglePicker(bgPanel, bgPickBtn, false); togglePicker(doodlePanel, doodlePickBtn, false); }
+});
+bgPanel.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-bg]");
+  if (b) setSearchBg(b.dataset.bg);
+});
+bgPanel.querySelector("#nxBgColor").addEventListener("input", (e) => {
+  try { localStorage.setItem("nexus2-search-bg-color", e.target.value); } catch {}
+  setSearchBg("custom");
+});
+function applyBgImage() {
+  const input = bgPanel.querySelector("#nxBgImage"), msg = bgPanel.querySelector("#nxBgMsg");
+  const url = input.value.trim();
+  if (!/^(https?:\/\/|data:image\/)/i.test(url)) { msg.textContent = "Enter an image URL starting with https:// (or a data:image link)."; input.focus(); return; }
+  try { localStorage.setItem("nexus2-search-bg-image", url); } catch {}
+  msg.textContent = "Image background on. Choose Default above to go back to the Customize wallpaper.";
+  setSearchBg("image");
+}
+bgPanel.querySelector("#nxBgImageApply").onclick = applyBgImage;
+bgPanel.querySelector("#nxBgImage").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); applyBgImage(); } });
+doodlePanel.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-doodle]");
+  if (!b) return;
+  try { localStorage.setItem("nexus2-doodle-choice", b.dataset.doodle); } catch {}
+  applyDoodleChoice();
+});
+applySearchBg();
+applyDoodleChoice();
+
 const logoEl = $("#nexusLogo");
 logoEl.addEventListener("click", () => { logoEl.classList.remove("logo-party"); void logoEl.offsetWidth; logoEl.classList.add("logo-party"); nextDoodle(); });
 logoEl.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); logoEl.click(); } });
@@ -2668,7 +2893,10 @@ document.addEventListener("keydown", (e) => {
 });
 applyCloaker();
 function applyAutoTheme() {
-  if (typeof applyAmbientTheme === "function") applyAmbientTheme();
+  /* applyAmbientTheme is hoisted but AMBIENT_PALETTES (const, below) is not
+     initialized yet on this first call — guard so the rest of app.js runs;
+     refreshAutoFeatures() re-applies the ambient theme at the end of load. */
+  try { if (typeof applyAmbientTheme === "function") applyAmbientTheme(); } catch {}
 }
 applyAutoTheme();
 function applyLogoAnim() {
@@ -3067,7 +3295,7 @@ function isWeekendDate(date = new Date()) { return date.getDay() === 0 || date.g
 /* ---- ambient theme ---- */
 const AMBIENT_PALETTES = {
   morning: { theme: "dark", bg: "#171006", panel: "#241708", panel2: "#2e1e0b", text: "#fff4e0", muted: "#cbb28a", line: "#4a3418", accent: "#f5a623",
-    gradient: "radial-gradient(ellipse at 50% 0%,rgba(245,166,35,.28),transparent 42rem),linear-gradient(180deg,#1d1206,#120b04)" },
+    gradient: "radial-gradient(ellipse at 50% 0%,rgba(245,166,35,.28),transparent 42rem),linear-gradient(180deg,#1d1206,#120c04)" },
   midday: { theme: "light", bg: "#eef3fa", panel: "#ffffff", panel2: "#f4f8fd", text: "#12233a", muted: "#4c637e", line: "#c4d4e8", accent: "#1a73e8",
     gradient: "radial-gradient(ellipse at 50% 0%,rgba(66,133,244,.16),transparent 42rem),linear-gradient(180deg,#f7faff,#eaf1fa)" },
   dusk: { theme: "dark", bg: "#0d1220", panel: "#141b2e", panel2: "#1a2338", text: "#e8ecf6", muted: "#98a4bd", line: "#2b3852", accent: "#8b7cf6",
@@ -3094,7 +3322,8 @@ function applyAmbientTheme() {
   r.setProperty("--panel2", pal.panel2); r.setProperty("--surface-raised", pal.panel2);
   r.setProperty("--text", pal.text); r.setProperty("--muted", pal.muted); r.setProperty("--line", pal.line);
   if (!localStorage.getItem("nexus2-accent")) r.setProperty("--accent", pal.accent);
-  if (!localStorage.getItem("nexus2-wall")) document.body.style.background = pal.gradient;
+  if (![null, "", "default"].includes(localStorage.getItem("nexus2-search-bg"))) applySearchBg(); /* chosen search bg wins over ambient */
+  else if (!localStorage.getItem("nexus2-wall")) document.body.style.background = pal.gradient;
   document.documentElement.style.colorScheme = pal.theme;
 }
 

@@ -276,9 +276,9 @@
       <div class="mega-row"><label>Auto-lock after <select id="secAutoLock"><option value="0">Never</option><option value="1">1 min</option><option value="5">5 min</option><option value="15">15 min</option></select></label></div>
       <h4>Tracker-free link cleaner</h4><div class="mega-row"><input id="secCleanIn" placeholder="Paste a URL with utm_…"><button class="btn ghost" id="secCleanBtn">Clean</button></div><p id="secCleanOut" class="mega-pre" hidden></p>
       <h4>Password strength</h4><input id="secPw" type="password" placeholder="Type a password to test (local only)" style="width:100%"><p id="secPwOut" class="muted small"></p>
-      <h4>Local-only AI (Ollama)</h4>
-      <label class="mega-row"><input type="checkbox" id="secLocalAi" style="width:auto"> Use my local Ollama instead of cloud AI</label>
-      <div class="mega-row"><input id="secOllamaUrl" placeholder="http://localhost:11434"><input id="secOllamaModel" placeholder="llama3.2:3b"></div>
+      <h4>Local-only AI</h4>
+      <label class="mega-row"><input type="checkbox" id="secLocalAi" style="width:auto"> Use my local AI instead of cloud AI</label>
+      <div class="mega-row"><input id="secLocalUrl" placeholder="http://localhost:11434"><input id="secLocalModel" placeholder="Local model name"></div>
       <button class="btn ghost" id="secLocalSave">Save local AI settings</button>
       <h4>Inspector & permissions</h4><div id="secInspect" class="mega-pre">Loading…</div>`);
     $m("#secLock", body).onclick = () => { closeModal(); lockScreen(); };
@@ -289,8 +289,8 @@
     $m("#secCleanBtn", body).onclick = () => { const out = $m("#secCleanOut", body); out.hidden = false; out.textContent = cleanUrl($m("#secCleanIn", body).value.trim()); };
     $m("#secPw", body).addEventListener("input", (e) => { const r = pwStrength(e.target.value); $m("#secPwOut", body).textContent = e.target.value ? `${r.label} · ${r.entropy} bits entropy · crack time ~${r.crack}` : ""; });
     const la = store("nexus2-localai", {});
-    $m("#secLocalAi", body).checked = !!la.enabled; $m("#secOllamaUrl", body).value = la.url || "http://localhost:11434"; $m("#secOllamaModel", body).value = la.model || "llama3.2:3b";
-    $m("#secLocalSave", body).onclick = () => { setStore("nexus2-localai", { enabled: $m("#secLocalAi", body).checked, url: $m("#secOllamaUrl", body).value.trim(), model: $m("#secOllamaModel", body).value.trim() }); toast("Local AI settings saved"); };
+    $m("#secLocalAi", body).checked = !!la.enabled; $m("#secLocalUrl", body).value = la.url || "http://localhost:11434"; $m("#secLocalModel", body).value = la.model || "";
+    $m("#secLocalSave", body).onclick = () => { setStore("nexus2-localai", { enabled: $m("#secLocalAi", body).checked, url: $m("#secLocalUrl", body).value.trim(), model: $m("#secLocalModel", body).value.trim() }); toast("Local AI settings saved"); };
     (async () => {
       let ip = "unknown"; try { ip = (await (await fetch("https://api.ipify.org?format=json")).json()).ip; } catch {}
       const perms = {};
