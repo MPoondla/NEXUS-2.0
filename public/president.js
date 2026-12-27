@@ -117,6 +117,7 @@
     themeBtn.textContent = dark ? "☀️" : "🌙";
     themeBtn.title = dark ? "Light mode" : "Dark mode";
     document.body.classList.toggle("president-dark", dark);
+    document.body.classList.toggle("president-light", !dark);
   }
   if (themeBtn) themeBtn.addEventListener("click", function () {
     var dash = $("#dashTheme");

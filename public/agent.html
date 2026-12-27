@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#202124">
+<title>Autonomous Agent — Nexus</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%234285f4'/%3E%3Ctext x='32' y='44' font-family='Arial' font-size='36' font-weight='700' fill='white' text-anchor='middle'%3EN%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="/edge.css">
+<link rel="stylesheet" href="/chameleon.css">
+</head>
+<body class="edge-page">
+<header class="edge-top">
+  <a class="edge-logo" href="/" aria-label="Nexus home"><span class="b">N</span><span class="r">E</span><span class="y">X</span><span class="b">U</span><span class="g">S</span></a>
+  <nav class="edge-nav" aria-label="Nexus sections">
+    <a href="/">Search</a><a href="/#ai">Nexus AI®</a><a href="/agent" class="on">🤖 Agent</a>
+    <a href="/memory">🧠 Memory</a><a href="/developers">🔑 API</a><a href="/tools">Tools</a>
+  </nav>
+</header>
+<main class="edge-wrap">
+  <div class="edge-hero">
+    <h1>🤖 Autonomous Agent Mode</h1>
+    <p>Give Nexus a goal. It makes a visible plan, then executes each step live — live web search, weather, stocks, calculations and AI reasoning — and writes the final answer with sources.</p>
+  </div>
+
+  <section class="edge-card">
+    <label for="goal" class="edge-muted">Your goal</label>
+    <textarea id="goal" class="edge-textarea" placeholder="e.g. Research NVDA vs KLAC this week and tell me what moved them, with sources"></textarea>
+    <div class="edge-row" style="margin-top:12px">
+      <button id="run" class="edge-btn" type="button">▶ Run agent</button>
+      <button id="stop" class="edge-btn danger" type="button" hidden>⏹ Stop</button>
+      <span id="status" class="edge-muted" role="status"></span>
+    </div>
+    <div class="edge-row" style="margin-top:14px" aria-label="Example goals">
+      <button type="button" class="edge-btn ghost example">Morning briefing: top news + NVDA/KLAC</button>
+      <button type="button" class="edge-btn ghost example">Compare NVDA and KLAC this week with sources</button>
+      <button type="button" class="edge-btn ghost example">Plan a 3-day trip to Tokyo on a budget</button>
+      <button type="button" class="edge-btn ghost example">Weather in New York this weekend + what to wear</button>
+    </div>
+    <p class="edge-muted" style="margin-top:14px">🛡 Safe by design: the agent only uses web search, weather, stocks, a calculator and AI thinking (max 6 steps). It cannot touch your PC, run code, or send messages — those stay behind the admin password in Tools.</p>
+  </section>
+
+  <section id="planCard" class="edge-card" hidden>
+    <h2>Plan</h2>
+    <div id="steps"></div>
+  </section>
+
+  <section id="answerCard" class="edge-card" hidden>
+    <h2>Final answer <span id="modelTag" class="edge-pill"></span></h2>
+    <div id="answer" class="edge-answer"></div>
+    <div id="sources" class="edge-sources"></div>
+  </section>
+</main>
+<script src="/edge.js"></script>
+<script>
+(function () {
+  const { esc } = window.NexusEdge;
+  const goalEl = document.querySelector("#goal"), runBtn = document.querySelector("#run"),
+    stopBtn = document.querySelector("#stop"), statusEl = document.querySelector("#status"),
+    planCard = document.querySelector("#planCard"), stepsEl = document.querySelector("#steps"),
+    answerCard = document.querySelector("#answerCard"), answerEl = document.querySelector("#answer"),
+    sourcesEl = document.querySelector("#sources"), modelTag = document.querySelector("#modelTag");
+  let controller = null;
+  const params = new URLSearchParams(location.search);
+  if (params.get("goal")) goalEl.value = params.get("goal");
+  document.querySelectorAll(".example").forEach((b) => b.onclick = () => { goalEl.value = b.textContent.trim(); goalEl.focus(); });
+  stopBtn.onclick = () => { if (controller) controller.abort(); };
+
+  function stepEl(i, title, tool) {
+    let el = stepsEl.querySelector(`[data-step="${i}"]`);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "edge-step"; el.dataset.step = i;
+      el.innerHTML = `<div class="st-head"><strong></strong><span class="edge-pill"></span><span class="st-status"></span></div><pre hidden></pre>`;
+      stepsEl.appendChild(el);
+    }
+    el.querySelector("strong").textContent = `${i + 1}. ${title}`;
+    el.querySelector(".edge-pill").textContent = tool;
+    return el;
+  }
+
+  async function run() {
+    const goal = goalEl.value.trim();
+    if (!goal) { statusEl.textContent = "Type a goal first."; goalEl.focus(); return; }
+    runBtn.disabled = true; stopBtn.hidden = false;
+    planCard.hidden = true; answerCard.hidden = true;
+    stepsEl.innerHTML = ""; answerEl.textContent = ""; sourcesEl.innerHTML = ""; modelTag.textContent = "";
+    statusEl.textContent = "Planning…";
+    controller = new AbortController();
+    try {
+      const res = await fetch("/api/agent", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ goal }), signal: controller.signal,
+      });
+      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Agent failed (HTTP ${res.status}).`); }
+      const reader = res.body.getReader(), dec = new TextDecoder();
+      let buf = "";
+      const handle = (line) => {
+        if (!line.trim()) return;
+        let o; try { o = JSON.parse(line); } catch { return; }
+        if (o.type === "status") statusEl.textContent = o.text;
+        else if (o.type === "plan") {
+          planCard.hidden = false;
+          o.steps.forEach((s, i) => { const el = stepEl(i, s.title, s.tool); el.querySelector(".st-status").textContent = "waiting"; });
+          statusEl.textContent = `Plan ready — ${o.steps.length} steps. Executing…`;
+        } else if (o.type === "step") {
+          const el = stepEl(o.index, o.title, o.tool);
+          el.className = "edge-step " + o.status;
+          el.querySelector(".st-status").textContent = o.status === "running" ? "⏳ running…" : "✅ done";
+          if (o.result) { const pre = el.querySelector("pre"); pre.hidden = false; pre.textContent = o.result; }
+          el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        } else if (o.type === "sources") {
+          sourcesEl.innerHTML = "<h3>Sources</h3>" + o.sources.map((s, i) =>
+            `<div>[${i + 1}] <a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a> <span>(${esc(s.domain)})</span></div>`).join("");
+        } else if (o.type === "model") modelTag.textContent = o.model;
+        else if (o.type === "token") { answerCard.hidden = false; answerEl.textContent += o.content; }
+        else if (o.type === "done") statusEl.textContent = `✅ Done — ${o.steps} steps, model ${o.model}.`;
+        else if (o.type === "stopped") statusEl.textContent = "⏹ Stopped.";
+        else if (o.type === "error") statusEl.textContent = "⚠ " + o.error;
+      };
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split("\n"); buf = lines.pop() || "";
+        lines.forEach(handle);
+      }
+      handle(buf);
+    } catch (e) {
+      statusEl.textContent = e.name === "AbortError" ? "⏹ Stopped." : "⚠ " + e.message;
+    } finally {
+      runBtn.disabled = false; stopBtn.hidden = true; controller = null;
+    }
+  }
+  runBtn.onclick = run;
+  goalEl.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) run(); });
+  if (params.get("goal")) run();
+})();
+</script>
+<script src="/chameleon.js"></script>
+</body>
+</html>

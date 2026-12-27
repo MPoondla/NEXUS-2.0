@@ -232,6 +232,8 @@
     var HOL_OPTIONS = ["auto", "none"].concat(Object.keys(HOLIDAYS));
     var holChoice = read("nexus2-facility-holiday");
     if (HOL_OPTIONS.indexOf(holChoice) < 0) holChoice = "auto";
+    var bright = parseInt(read("nexus2-facility-bright"), 10);
+    if (!(bright >= 40 && bright <= 160)) bright = 100;
     function effHoliday() {
       if (holChoice === "none") return null;
       if (holChoice === "auto") return autoHoliday(new Date());
@@ -254,6 +256,7 @@
       '<option value="auto">🎉 Auto holiday</option><option value="none">None</option>' +
       Object.keys(HOLIDAYS).map(function (k) { return '<option value="' + k + '">' + HOLIDAYS[k] + "</option>"; }).join("") +
       "</select></label>" +
+      '<label class="nexus-facility-picker">☀️ Brightness <input type="range" class="nexus-facility-bright" min="40" max="160" step="5" aria-label="Facility brightness" title="Facility brightness — double-click to reset"> <span class="nexus-facility-bright-val"></span></label>' +
       '<button type="button" class="nexus-facility-talk">💬 Talk to someone</button>' +
       "</span>" +
       '<button type="button" class="nexus-facility-toggle" aria-expanded="true"></button></div>' +
@@ -277,8 +280,16 @@
     var bgSel = host.querySelector(".nexus-facility-bg");
     var bgColor = host.querySelector(".nexus-facility-bg-color");
     var holSel = host.querySelector(".nexus-facility-holiday");
+    var brightSel = host.querySelector(".nexus-facility-bright");
+    var brightVal = host.querySelector(".nexus-facility-bright-val");
     var talkBtn = host.querySelector(".nexus-facility-talk");
     bgSel.value = bgChoice; bgColor.value = customColor; holSel.value = holChoice;
+    function applyBright() {
+      brightSel.value = bright;
+      brightVal.textContent = bright + "%";
+      canvas.style.filter = bright === 100 ? "" : "brightness(" + bright + "%)";
+    }
+    applyBright();
 
     /* ---- scene actors ---- */
     function randDoor() { return ZONES[Math.floor(Math.random() * ZONES.length)].doorX; }
@@ -985,6 +996,16 @@
     bgSel.addEventListener("change", function () { setBackground(bgSel.value); });
     bgColor.addEventListener("input", function () { setBackground("custom", bgColor.value); });
     holSel.addEventListener("change", function () { setHoliday(holSel.value); });
+    brightSel.addEventListener("input", function () {
+      bright = Math.max(40, Math.min(160, parseInt(brightSel.value, 10) || 100));
+      store("nexus2-facility-bright", String(bright));
+      applyBright();
+    });
+    brightSel.addEventListener("dblclick", function () {
+      bright = 100;
+      store("nexus2-facility-bright", "100");
+      applyBright();
+    });
 
     /* ---- talking to people ---- */
     var chat = host.querySelector(".nexus-facility-chat");

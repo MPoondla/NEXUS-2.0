@@ -3,18 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#202124">
 <meta name="description" content="Nexus 2.0 — search, media, AI, tools and racing in one place.">
 <title>Nexus</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%234285f4'/%3E%3Ctext x='32' y='44' font-family='Arial' font-size='36' font-weight='700' fill='white' text-anchor='middle'%3EN%3C/text%3E%3C/svg%3E">
-<script>/* President update: clean light homepage by default (one-time; toggle still works) */
-try{if(!localStorage.getItem("nexus2-president-v1")){localStorage.setItem("nexus2-president-v1","1");localStorage.setItem("nexus2-theme","light");var st=JSON.parse(localStorage.getItem("nexus2-settings")||"{}");st.autoTheme=false;localStorage.setItem("nexus2-settings",JSON.stringify(st));}}catch(e){}</script>
+<script>/* President dark fix: dark homepage by default everywhere (one-time switch back; toggle still works after) */
+try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus2-president-v2","1");localStorage.setItem("nexus2-theme","dark");var st=JSON.parse(localStorage.getItem("nexus2-settings")||"{}");st.autoTheme=false;localStorage.setItem("nexus2-settings",JSON.stringify(st));}}catch(e){}</script>
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/mega.css">
 <link rel="stylesheet" href="/ultra.css">
 <link rel="stylesheet" href="/galaxy.css">
 <link rel="stylesheet" href="/city.css">
 <link rel="stylesheet" href="/facility.css">
+<link rel="stylesheet" href="/edge.css">
+<link rel="stylesheet" href="/chameleon.css">
 </head>
 <body>
 <canvas id="seasonalCanvas" class="seasonal-canvas" aria-hidden="true"></canvas>
@@ -33,6 +35,9 @@ try{if(!localStorage.getItem("nexus2-president-v1")){localStorage.setItem("nexus
   <nav class="president-right-links" aria-label="Nexus sections">
     <a class="president-link" href="#ai">Nexus AI®</a>
     <a class="president-link" href="#media">Media</a>
+    <a class="president-link" href="/agent">🤖 Agent</a>
+    <a class="president-link" href="/thoughtmap">🧠 Thought-Map</a>
+    <a class="president-link" href="/developers">API</a>
   </nav>
 <div class="top-actions">
     <span id="who" class="local-user-label"></span>
@@ -55,6 +60,10 @@ try{if(!localStorage.getItem("nexus2-president-v1")){localStorage.setItem("nexus
         <a class="g-app" href="#discover"><span class="g-app-icon" style="--c:#d81b60">📰</span>Discover</a>
         <a class="g-app" href="#nexusFacility"><span class="g-app-icon" style="--c:#00897b">🏭</span>Facility</a>
         <a class="g-app" href="#dashboard"><span class="g-app-icon" style="--c:#5e35b1">🧭</span>Dashboard</a>
+        <a class="g-app" href="/agent"><span class="g-app-icon" style="--c:#7c5cff">🤖</span>Agent</a>
+        <a class="g-app" href="/memory"><span class="g-app-icon" style="--c:#00acc1">🧠</span>Twin Memory</a>
+        <a class="g-app" href="/developers"><span class="g-app-icon" style="--c:#fbbc05">🔑</span>API</a>
+        <a class="g-app" href="/thoughtmap"><span class="g-app-icon" style="--c:#c084fc">🧠</span>4D Thought-Map</a>
         <button type="button" class="g-app president-app-btn" id="presidentOsApp"><span class="g-app-icon" style="--c:#fb8c00">🧰</span>Nexus OS</button>
       </div>
     </div>
@@ -116,6 +125,7 @@ try{if(!localStorage.getItem("nexus2-president-v1")){localStorage.setItem("nexus
       <input id="presidentFile" type="file" accept=".txt,.md,.csv,.json,.html,.log,text/*" hidden aria-label="Choose a file to ask Nexus AI about">
       <button type="button" id="presidentBrainstorm" class="president-pill"><span aria-hidden="true">💡</span> Brainstorm</button>
       <button type="button" id="luckyBtn" class="president-pill">I&rsquo;m Feeling Lucky</button>
+      <a class="president-pill" href="/thoughtmap"><span aria-hidden="true">🧠</span> 4D Thought-Map</a>
     </div>
     <div class="g-search-buttons president-search-buttons">
       <button type="button" id="nexusSearchBtn" class="g-btn">Nexus Search</button>
@@ -581,5 +591,7 @@ try{if(!localStorage.getItem("nexus2-president-v1")){localStorage.setItem("nexus
 <script src="/city.js"></script>
 <script src="/facility.js"></script>
 <script src="/president.js"></script>
+<script src="/edge.js"></script>
+<script src="/chameleon.js"></script>
 </body>
 </html>

@@ -11,7 +11,9 @@
 }
 .nexus-facility-title{font-weight:700;letter-spacing:.06em}
 .nexus-facility-hint{color:var(--muted,#9cabc0);font-size:12px;flex:1;min-width:140px}
-.nexus-facility-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.nexus-facility-controls{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;flex:1 1 auto;justify-content:flex-end}
+.nexus-facility-bright{width:110px;min-width:80px;accent-color:var(--accent,#78b2ff);cursor:pointer;vertical-align:middle}
+.nexus-facility-bright-val{min-width:38px;font-variant-numeric:tabular-nums;color:var(--text,#f1f6ff)}
 .nexus-facility-picker{
   display:inline-flex;align-items:center;gap:6px;
   color:var(--muted,#9cabc0);font-size:12px;
@@ -105,6 +107,8 @@
 .nexus-facility.is-hidden .nexus-facility-chat{display:none}
 @media (max-width:640px){
   .nexus-facility-hint{flex-basis:100%;order:3}
+  .nexus-facility-controls{justify-content:flex-start}
+  .nexus-facility-bright{width:90px}
   .nexus-facility-picker select{max-width:132px}
   .nfc-msg{max-width:92%}
 }
