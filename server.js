@@ -242,9 +242,18 @@ async function aiOnce(messages, opts) {
   if (env("OLLAMA_URL")) return ollamaChat(messages);
   throw Object.assign(new Error("Nexus AI is not configured yet. Add GROQ_API_KEY in the host environment. Search and the rest of Nexus still work."), { status: 503 });
 }
-async function aiStream(req, res, messages) {
+const AI_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen/qwen3-32b", "moonshotai/kimi-k2-instruct"];
+const PERSONAS = {
+  default: "",
+  coder: "Persona: expert coder. Give working code first, brief explanation after.",
+  summarizer: "Persona: summarizer. Be brief, bullet points, key facts only.",
+  tutor: "Persona: Socratic tutor. Ask guiding questions and help the user discover the answer; do not just hand over solutions.",
+  hacker: "Persona: sarcastic hacker. Witty, a little snarky, but still accurate and helpful. Keep it friendly.",
+};
+async function aiStream(req, res, messages, opts = {}) {
   const started = Date.now();
-  const full = [{ role: "system", content: SYSTEM }, ...messages];
+  const persona = PERSONAS[opts.persona] || "";
+  const full = [{ role: "system", content: SYSTEM + (persona ? " " + persona : "") }, ...messages];
   if (!env("GROQ_API_KEY") && !env("OLLAMA_URL")) {
     return json(res, 503, { error: "Nexus AI is not configured yet. Add GROQ_API_KEY in the host environment. Search and the rest of Nexus still work." });
   }
@@ -255,7 +264,7 @@ async function aiStream(req, res, messages) {
       const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("GROQ_API_KEY")}` },
-        body: JSON.stringify({ model: env("GROQ_MODEL") || "openai/gpt-oss-20b", stream: true, temperature: 0.6, max_tokens: 900, messages: full }),
+        body: JSON.stringify({ model: AI_MODELS.includes(opts.model) ? opts.model : (env("GROQ_MODEL") || "openai/gpt-oss-20b"), stream: true, temperature: 0.6, max_tokens: 900, messages: full }),
         signal: AbortSignal.timeout(90000),
       });
       if (!r.ok || !r.body) { const t = await r.text().catch(() => ""); console.error("Groq", r.status, clip(t, 300)); send({ error: "Nexus AI is temporarily unavailable. Please try again." }); return res.end(); }
@@ -388,7 +397,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/health" || p === "/healthz") return json(res, 200, { status: "ok", app: "Nexus 2.0", uptimeSeconds: Math.floor((Date.now() - STARTED) / 1000), ...features() });
 
     if (p === "/signin" && req.method === "GET") return serveFile(res, path.join(PUBLIC, "signin.html"));
-    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)));
+    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)));
 
     if (p === "/api/login" && req.method === "POST") {
       if (rateLimited(req, "login", 20, 60000)) return json(res, 429, { error: "Too many tries. Wait a minute." });
@@ -452,7 +461,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req, 200000);
       const messages = cleanMessages(body.messages);
       if (!messages.length) return json(res, 400, { error: "Type a message." });
-      return aiStream(req, res, messages);
+      return aiStream(req, res, messages, { model: clip(body.model || "", 80), persona: clip(body.persona || "", 30) });
     }
 
     if (p === "/api/stocks" && req.method === "GET") {
@@ -513,6 +522,29 @@ const server = http.createServer(async (req, res) => {
           }
         });
       } catch (e) { return json(res, 502, { error: "Weather service failed. Try again." }); }
+    }
+
+    if (p === "/api/proxy" && req.method === "POST") {
+      if (rateLimited(req, "proxy", 60, 60000)) return json(res, 429, { error: "Proxy rate limit." });
+      const body = await readJson(req, 200000);
+      const method = ["GET", "POST", "PUT", "DELETE"].includes(String(body.method || "GET").toUpperCase()) ? String(body.method).toUpperCase() : "GET";
+      let target;
+      try { target = await assertPublicUrl(clip(body.url || "", 2000)); }
+      catch (e) { return json(res, 400, { error: e.message || "Bad or blocked URL." }); }
+      const fwdHeaders = {};
+      if (body.headers && typeof body.headers === "object") {
+        for (const [k, v] of Object.entries(body.headers).slice(0, 20)) {
+          if (!/^(host|cookie|authorization|content-length|connection)$/i.test(k)) fwdHeaders[clip(k, 80)] = clip(String(v), 500);
+        }
+      }
+      const started = Date.now();
+      try {
+        const r = await fetch(target, { method, headers: fwdHeaders, body: method === "GET" ? undefined : clip(body.body || "", 100000) || undefined, redirect: "follow", signal: AbortSignal.timeout(20000) });
+        const text = clip(await r.text(), 300000);
+        const respHeaders = {}; r.headers.forEach((v, k) => { if (!/set-cookie/i.test(k)) respHeaders[k] = v; });
+        audit("proxy", method + " " + target.hostname);
+        return json(res, 200, { status: r.status, headers: respHeaders, body: text, elapsedMs: Date.now() - started, finalUrl: r.url });
+      } catch (e) { return json(res, 502, { error: "Request failed: " + e.message, elapsedMs: Date.now() - started }); }
     }
 
     /* ---- admin gate ---- */

@@ -502,3 +502,16 @@ body.sci-fi-font .g-logo{text-shadow:0 0 18px rgba(120,178,255,.8),0 0 42px rgba
   .seasonal-canvas,.bat-layer{display:none}
   .liquid-orb{animation:none}
 }
+
+/* In-Nexus result viewer */
+body.viewer-open{overflow:hidden}
+.nexus-viewer{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;background:#0a1220}
+.nexus-viewer[hidden]{display:none}
+.nexus-viewer-bar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:rgba(13,24,42,.97);border-bottom:1px solid var(--line,#24344d)}
+.nexus-viewer-title{flex:1;min-width:0;display:flex;flex-direction:column}
+.nexus-viewer-title strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nexus-viewer-note{padding:8px 14px;background:rgba(251,188,5,.14);border-bottom:1px solid rgba(251,188,5,.45);font-size:13px;text-align:center}
+.nexus-viewer-stage{flex:1;min-height:0;background:#fff}
+.nexus-viewer-frame{width:100%;height:100%;border:0;display:block;background:#fff}
+.nexus-viewer-imgwrap{height:100%;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#0a1220;padding:18px}
+.nexus-viewer-imgwrap img{max-width:100%;max-height:calc(100vh - 170px);border-radius:12px}

@@ -1,0 +1,13 @@
+/* Galaxy update: 99 new tools hub */
+.galaxy-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:8px}
+.galaxy-cat{grid-column:1/-1;margin:14px 0 2px;font-size:13px;letter-spacing:.08em;text-transform:uppercase;opacity:.75}
+.galaxy-tool{text-align:left;padding:10px 12px;border-radius:12px;border:1px solid var(--border,#334);background:var(--surface,#1b2130);color:inherit;cursor:pointer;font:inherit}
+.galaxy-tool:hover{border-color:#8b7cff;transform:translateY(-1px)}
+.galaxy-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.galaxy-row input,.galaxy-row select,.galaxy-row textarea{flex:1;min-width:110px}
+.galaxy-out{white-space:pre-wrap;background:rgba(127,127,127,.12);border-radius:12px;padding:12px;margin-top:10px;min-height:24px;word-break:break-word;font-family:ui-monospace,monospace;font-size:13px}
+.galaxy-big{font-size:26px;font-weight:800;text-align:center;margin:12px 0}
+.galaxy-check{display:flex;gap:8px;align-items:center;padding:5px 0}
+.galaxy-check input{width:auto}
+.galaxy-table{width:100%;border-collapse:collapse}.galaxy-table td,.galaxy-table th{padding:6px;border-bottom:1px solid rgba(127,127,127,.25);text-align:left}
+canvas.galaxy-canvas{max-width:100%;border-radius:12px;background:#0b0f1a;display:block;margin:8px auto}

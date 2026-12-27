@@ -7,6 +7,13 @@ async function api(path, body) {
   if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
   return d;
 }
+/* ---- search results open in a NEW window/tab (real unwrapped URL) ---- */
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("#results a[href], #discoverFeed a[href], #tabSearchOut a[href]");
+  if (!a) return;
+  e.preventDefault();
+  window.open(a.dataset.pageUrl || a.href, "_blank", "noopener");
+});
 $("#logout").onclick = async () => { await api("/api/logout"); location.href = "/signin"; };
 fetch("/api/me").then((r) => r.json()).then((d) => {
   $("#who").textContent = d.name ? `Signed in as ${d.name}` : "";
@@ -30,8 +37,8 @@ $("#searchForm").addEventListener("submit", async (e) => {
     const d = await api("/api/search", { q, type });
     $("#searchMsg").textContent = `${d.results.length} results`;
     $("#results").innerHTML = type === "images"
-      ? `<div class="imgs">${d.results.map((r) => `<a href="${esc(r.url)}" target="_blank" rel="noopener"><img src="${esc(r.image)}" alt="${esc(r.title)}" loading="lazy"></a>`).join("")}</div>`
-      : d.results.map((r) => `<div class="result"><h3><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a></h3><div class="muted small">${esc(r.domain)}</div><p>${esc(r.snippet)}</p></div>`).join("") || "<p class='muted'>No results.</p>";
+      ? `<div class="imgs">${d.results.map((r) => `<a href="${esc(r.url)}" data-view-image="${esc(r.image)}" data-view-title="${esc(r.title)}" data-page-url="${esc(r.url)}"><img src="${esc(r.image)}" alt="${esc(r.title)}" loading="lazy"></a>`).join("")}</div>`
+      : d.results.map((r) => `<div class="result"><h3><a href="${esc(r.url)}" data-view-title="${esc(r.title)}">${esc(r.title)}</a></h3><div class="muted small">${esc(r.domain)}</div><p>${esc(r.snippet)}</p></div>`).join("") || "<p class='muted'>No results.</p>";
   } catch (err) { $("#searchMsg").textContent = err.message; }
 });
 
@@ -543,7 +550,7 @@ async function loadDiscover(query) {
     const results = (d.results || []).slice(0, 9);
     $("#discoverMsg").textContent = results.length ? "" : "No stories found right now.";
     $("#discoverFeed").innerHTML = results.map((r) =>
-      `<a class="g-discover-card" href="${esc(r.url)}" target="_blank" rel="noopener">
+      `<a class="g-discover-card" href="${esc(r.url)}" data-view-title="${esc(r.title)}">
         <span class="g-discover-source">${esc(r.domain || "Web")}</span>
         <strong>${esc(r.title)}</strong>
         <span class="g-discover-snippet">${esc(r.snippet || "")}</span>
@@ -2429,7 +2436,7 @@ function renderTabApp(id) {
       $("#tabSearchOut").textContent = "Searching…";
       try {
         const d = await api("/api/search", { q: $("#tabSearchIn").value.trim(), type: "web" });
-        $("#tabSearchOut").innerHTML = d.results.map((r) => `<div class="result"><h3><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.title)}</a></h3><p>${esc(r.snippet)}</p></div>`).join("");
+        $("#tabSearchOut").innerHTML = d.results.map((r) => `<div class="result"><h3><a href="${esc(r.url)}" data-view-title="${esc(r.title)}">${esc(r.title)}</a></h3><div class="muted small">${esc(r.domain || "")}</div><p>${esc(r.snippet)}</p></div>`).join("");
       } catch (err) { $("#tabSearchOut").textContent = err.message; }
     });
   } else if (id === "media") {
