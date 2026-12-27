@@ -7,6 +7,57 @@ async function api(path, body) {
   if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
   return d;
 }
+/* ---- in-Nexus result viewer: opens pages here, not Bing/new tab ---- */
+const viewerStack = [];
+function viewerEl() {
+  let v = $("#nexusViewer");
+  if (v) return v;
+  v = document.createElement("div");
+  v.id = "nexusViewer"; v.className = "nexus-viewer"; v.hidden = true;
+  v.innerHTML = `<div class="nexus-viewer-bar">
+      <button type="button" class="btn ghost" id="viewerBack">← Back</button>
+      <div class="nexus-viewer-title"><strong id="viewerTitle"></strong><span id="viewerDomain" class="muted small"></span></div>
+      <button type="button" class="btn" id="viewerFull">Open full page</button>
+      <button type="button" class="btn ghost" id="viewerClose" aria-label="Close">✕</button>
+    </div>
+    <div class="nexus-viewer-note" id="viewerNote" hidden>This site may block being shown inside Nexus. If the page below is blank, use “Open full page”.</div>
+    <div class="nexus-viewer-stage" id="viewerStage"></div>`;
+  document.body.appendChild(v);
+  $("#viewerClose").onclick = closeViewer;
+  $("#viewerBack").onclick = () => { viewerStack.pop(); const prev = viewerStack[viewerStack.length - 1]; if (prev) renderViewer(prev, false); else closeViewer(); };
+  $("#viewerFull").onclick = () => { const cur = viewerStack[viewerStack.length - 1]; if (cur) location.href = cur.pageUrl || cur.url; };
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !v.hidden) closeViewer(); });
+  return v;
+}
+function closeViewer() { const v = $("#nexusViewer"); if (v) { v.hidden = true; $("#viewerStage").innerHTML = ""; } viewerStack.length = 0; document.body.classList.remove("viewer-open"); }
+function renderViewer(item, push = true) {
+  const v = viewerEl();
+  if (push) viewerStack.push(item);
+  v.hidden = false; document.body.classList.add("viewer-open");
+  $("#viewerTitle").textContent = item.title || item.url;
+  let domain = ""; try { domain = new URL(item.pageUrl || item.url).hostname.replace(/^www\./, ""); } catch {}
+  $("#viewerDomain").textContent = domain;
+  $("#viewerNote").hidden = true;
+  const stage = $("#viewerStage");
+  if (item.image) {
+    stage.innerHTML = `<div class="nexus-viewer-imgwrap"><img src="${esc(item.image)}" alt="${esc(item.title || "")}"><p class="muted small">${esc(domain)}</p></div>`;
+    return;
+  }
+  stage.innerHTML = `<iframe class="nexus-viewer-frame" src="${esc(item.url)}" title="${esc(item.title || domain)}" referrerpolicy="no-referrer-when-downgrade"></iframe>`;
+  const frame = stage.querySelector("iframe");
+  let loaded = false;
+  frame.addEventListener("load", () => { loaded = true; setTimeout(() => { try { const href = frame.contentWindow.location.href; if (!href || href === "about:blank") $("#viewerNote").hidden = false; } catch { /* cross-origin loaded */ } }, 600); });
+  setTimeout(() => { if (!loaded && !v.hidden) $("#viewerNote").hidden = false; }, 8000);
+  // Many sites block framing without an error we can read; always offer the escape hatch after a moment.
+  setTimeout(() => { if (!v.hidden) $("#viewerNote").hidden = false; }, 3500);
+}
+function openViewer(url, title, image, pageUrl) { if (url) renderViewer({ url, title: title || url, image: image || "", pageUrl: pageUrl || url }); }
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("#results a[href], #discoverFeed a[href], #tabSearchOut a[href]");
+  if (!a) return;
+  e.preventDefault();
+  openViewer(a.dataset.viewUrl || a.href, a.dataset.viewTitle || a.textContent.trim(), a.dataset.viewImage || "", a.dataset.pageUrl || a.href);
+});
 $("#logout").onclick = async () => { await api("/api/logout"); location.href = "/signin"; };
 fetch("/api/me").then((r) => r.json()).then((d) => {
   $("#who").textContent = d.name ? `Signed in as ${d.name}` : "";
@@ -30,8 +81,8 @@ $("#searchForm").addEventListener("submit", async (e) => {
     const d = await api("/api/search", { q, type });
     $("#searchMsg").textContent = `${d.results.length} results`;
     $("#results").innerHTML = type === "images"
-      ? `<div class="imgs">${d.results.map((r) => `<a href="${esc(r.url)}"><img src="${esc(r.image)}" alt="${esc(r.title)}" loading="lazy"></a>`).join("")}</div>`
-      : d.results.map((r) => `<div class="result"><h3><a href="${esc(r.url)}">${esc(r.title)}</a></h3><div class="muted small">${esc(r.domain)}</div><p>${esc(r.snippet)}</p></div>`).join("") || "<p class='muted'>No results.</p>";
+      ? `<div class="imgs">${d.results.map((r) => `<a href="${esc(r.url)}" data-view-image="${esc(r.image)}" data-view-title="${esc(r.title)}" data-page-url="${esc(r.url)}"><img src="${esc(r.image)}" alt="${esc(r.title)}" loading="lazy"></a>`).join("")}</div>`
+      : d.results.map((r) => `<div class="result"><h3><a href="${esc(r.url)}" data-view-title="${esc(r.title)}">${esc(r.title)}</a></h3><div class="muted small">${esc(r.domain)}</div><p>${esc(r.snippet)}</p></div>`).join("") || "<p class='muted'>No results.</p>";
   } catch (err) { $("#searchMsg").textContent = err.message; }
 });
 
@@ -543,7 +594,7 @@ async function loadDiscover(query) {
     const results = (d.results || []).slice(0, 9);
     $("#discoverMsg").textContent = results.length ? "" : "No stories found right now.";
     $("#discoverFeed").innerHTML = results.map((r) =>
-      `<a class="g-discover-card" href="${esc(r.url)}">
+      `<a class="g-discover-card" href="${esc(r.url)}" data-view-title="${esc(r.title)}">
         <span class="g-discover-source">${esc(r.domain || "Web")}</span>
         <strong>${esc(r.title)}</strong>
         <span class="g-discover-snippet">${esc(r.snippet || "")}</span>
@@ -2429,7 +2480,7 @@ function renderTabApp(id) {
       $("#tabSearchOut").textContent = "Searching…";
       try {
         const d = await api("/api/search", { q: $("#tabSearchIn").value.trim(), type: "web" });
-        $("#tabSearchOut").innerHTML = d.results.map((r) => `<div class="result"><h3><a href="${esc(r.url)}">${esc(r.title)}</a></h3><p>${esc(r.snippet)}</p></div>`).join("");
+        $("#tabSearchOut").innerHTML = d.results.map((r) => `<div class="result"><h3><a href="${esc(r.url)}" data-view-title="${esc(r.title)}">${esc(r.title)}</a></h3><div class="muted small">${esc(r.domain || "")}</div><p>${esc(r.snippet)}</p></div>`).join("");
       } catch (err) { $("#tabSearchOut").textContent = err.message; }
     });
   } else if (id === "media") {

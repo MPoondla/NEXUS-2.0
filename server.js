@@ -132,13 +132,31 @@ async function fetchText(url, { timeout = 15000, limit = 2 * 1024 * 1024 } = {})
     return { status: r.status, text: buf.slice(0, limit).toString("utf8"), finalUrl: r.url };
   } finally { clearTimeout(t); }
 }
+function unwrapBingUrl(raw) {
+  let url = decodeHtml(String(raw || ""));
+  try {
+    const u = new URL(url);
+    if (!/(^|\.)bing\.com$/i.test(u.hostname)) return url;
+    const target = u.searchParams.get("u") || u.searchParams.get("url") || u.searchParams.get("r") || "";
+    if (!target) return url;
+    if (/^https?:\/\//i.test(target)) return target;
+    // Bing ck/a: u=a1<base64url of real URL> (a1 prefix), sometimes plain base64
+    let b64 = target.replace(/^a1/i, "").replace(/-/g, "+").replace(/_/g, "/");
+    while (b64.length % 4) b64 += "=";
+    const decoded = Buffer.from(b64, "base64").toString("utf8");
+    if (/^https?:\/\//i.test(decoded)) return decoded;
+    const plain = decodeURIComponent(target);
+    if (/^https?:\/\//i.test(plain)) return plain;
+  } catch {}
+  return url;
+}
 function parseWeb(html) {
   const out = []; const seen = new Set();
   const blocks = html.split(/<li class="b_algo"/i).slice(1);
   for (const block of blocks) {
     const link = block.match(/<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
     if (!link) continue;
-    const url = decodeHtml(link[1]);
+    const url = unwrapBingUrl(link[1]);
     if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
     const snip = block.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
     seen.add(url);
@@ -155,7 +173,8 @@ function parseImages(html) {
       const meta = JSON.parse(decodeHtml(m[1]));
       if (!/^https?:\/\//i.test(meta.murl || "") || seen.has(meta.murl)) continue;
       seen.add(meta.murl);
-      out.push({ title: meta.t || "Image", url: meta.purl || meta.murl, image: meta.turl || meta.murl, domain: (() => { try { return new URL(meta.purl).hostname; } catch { return ""; } })() });
+      const pageUrl = unwrapBingUrl(meta.purl || meta.murl);
+      out.push({ title: meta.t || "Image", url: pageUrl, image: meta.turl || meta.murl, domain: (() => { try { return new URL(pageUrl).hostname.replace(/^www\./, ""); } catch { return ""; } })() });
       if (out.length >= 24) break;
     } catch {}
   }
