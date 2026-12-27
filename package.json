@@ -1,0 +1,1 @@
+{"description":"Nexus 2.0 — search, AI, tools, racing. No npm dependencies.","engines":{"node":">=18"},"name":"nexus-2-0","private":true,"scripts":{"start":"node server.js"},"version":"2.0.0"}

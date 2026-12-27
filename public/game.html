@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Racing — Nexus 2.0</title><link rel="stylesheet" href="/styles.css">
+<style>html,body{height:100%;overflow:hidden}#game{position:fixed;inset:0;width:100%;height:100%;display:block;background:#0a1a33}
+#hud{position:fixed;top:14px;left:14px;z-index:2;background:rgba(6,12,22,.7);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+#hud a{color:#fff;text-decoration:none;font-weight:700}.touch{position:fixed;bottom:18px;z-index:2;display:flex;gap:10px}
+.touch button{width:64px;height:64px;border-radius:50%;border:1px solid var(--line);background:rgba(10,22,40,.75);color:#fff;font-size:22px}
+#leftBtns{left:16px}#rightBtns{right:16px}</style></head>
+<body><canvas id="game"></canvas>
+<div id="hud"><a href="/">← Nexus 2.0</a><div id="stats" class="small muted">Arrows / WASD to drive</div></div>
+<div class="touch" id="leftBtns"><button id="tLeft">◀</button><button id="tRight">▶</button></div>
+<div class="touch" id="rightBtns"><button id="tBrake">▼</button><button id="tGas">▲</button></div>
+<script src="/game.js"></script></body></html>

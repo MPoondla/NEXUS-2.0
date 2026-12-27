@@ -1,0 +1,170 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tools — Nexus 2.0</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tools.css"></head>
+<body><div class="layout">
+<aside class="side"><div class="logo">NEXUS <span>2.0</span></div>
+<nav class="nav"><a href="/">Dashboard</a><a href="/#search">Search</a><a href="/#ai">Nexus AI</a><a href="/tools" class="active">Tools</a><a href="/game">Racing</a><button id="logout">Sign out</button></nav></aside>
+<main class="main"><h1>Tools</h1>
+<div class="card" id="unlockCard"><h3>Admin unlock</h3>
+<p class="muted">Tools can run code and control your PC, so they need the separate admin password.</p>
+<form id="unlockForm" class="row"><input id="adminPw" type="password" placeholder="Admin password" autocomplete="current-password"><button class="btn">Unlock</button></form>
+<p id="unlockMsg" class="err small"></p></div>
+
+<div id="toolsArea" style="display:none">
+<div class="tabs" id="tabs"></div>
+
+<section class="panel" data-panel="Writing"><div class="card"><h3>Writing, editing, summarizing</h3>
+<div class="row"><select id="writeMode"><option value="write">Write</option><option value="edit">Edit / improve</option><option value="summarize">Summarize</option><option value="expand">Expand</option><option value="shorten">Shorten</option></select>
+<input id="writeInstruction" placeholder="Instruction (optional), e.g. friendly tone"></div>
+<textarea id="writeText" placeholder="Your text or topic…" style="margin-top:10px"></textarea>
+<div class="row" style="margin-top:10px"><button class="btn" id="writeBtn">Run</button><button class="btn ghost" id="writeCopy">Copy result</button><button class="btn ghost" id="writeDownload">Download .txt</button></div>
+<pre id="writeOut"></pre></div></section>
+
+<section class="panel" data-panel="Research"><div class="card"><h3>Research</h3>
+<form id="researchForm" class="row"><input id="researchQ" placeholder="Research question…"><button class="btn">Research</button></form>
+<pre id="researchOut"></pre><div id="researchSources"></div></div></section>
+
+<section class="panel" data-panel="Coding"><div class="card"><h3>Coding workspace</h3>
+<p class="muted small">JavaScript runner is timed and output-capped, admin-only — not a perfect sandbox. Files are ephemeral on free hosts.</p>
+<div class="row"><input id="codeName" value="main.js"><button class="btn ghost" id="codeListBtn">List files</button><button class="btn ghost" id="codeLoadBtn">Load</button><button class="btn ghost" id="codeSaveBtn">Save</button><button class="btn ghost" id="codeDownloadBtn">Download</button><button class="btn ghost" id="codeDeleteBtn">Delete</button></div>
+<div id="codeFiles" class="small muted"></div>
+<textarea id="codeText" style="min-height:220px;font-family:Consolas,monospace;margin-top:10px">console.log("Hello from Nexus 2.0", 2 + 3);</textarea>
+<div class="row" style="margin-top:10px"><button class="btn" id="codeRunBtn">Run JavaScript</button></div>
+<pre id="codeOut"></pre></div></section>
+
+<section class="panel" data-panel="Media"><div class="card"><h3>Image creation</h3>
+<form id="imageForm" class="row"><input id="imagePrompt" placeholder="Describe an image…"><button class="btn">Generate</button></form>
+<p id="imageMsg" class="muted small"></p><img id="imageOut" class="preview" alt="" style="display:none">
+<div class="row" style="margin-top:10px"><a class="btn ghost" id="imageDownload" download="nexus-image.jpg" style="display:none;text-decoration:none">Download image</a></div></div>
+
+<div class="card" style="margin-top:14px"><h3>Image edit (upload)</h3>
+<input type="file" id="editFile" accept="image/*">
+<div class="row" style="margin-top:10px"><label class="small">Brightness <input type="range" id="fltB" min="50" max="150" value="100"></label>
+<label class="small">Contrast <input type="range" id="fltC" min="50" max="150" value="100"></label>
+<label class="small">Saturation <input type="range" id="fltS" min="0" max="200" value="100"></label>
+<label class="small">Width <input type="number" id="editW" value="1024"></label></div>
+<canvas id="editCanvas" class="preview" style="margin-top:10px"></canvas>
+<div class="row" style="margin-top:10px"><button class="btn ghost" id="editDownload">Download edited</button></div></div>
+
+<div class="card" style="margin-top:14px"><h3>Video creation</h3>
+<div class="row"><input id="videoText" placeholder="Video text…" value="Nexus 2.0"><input type="color" id="videoColor" value="#12305a" style="flex:0 0 70px;padding:4px"></div>
+<canvas id="videoCanvas" class="preview" width="1280" height="720" style="margin-top:10px"></canvas>
+<div class="row" style="margin-top:10px"><button class="btn" id="videoBtn">Create 4s WebM</button><a class="btn ghost" id="videoDownload" download="nexus-video.webm" style="display:none;text-decoration:none">Download video</a></div>
+<p id="videoMsg" class="muted small"></p></div>
+
+<div class="card" style="margin-top:14px"><h3>Audio</h3>
+<textarea id="ttsText" placeholder="Text to speak…"></textarea>
+<div class="row" style="margin-top:10px"><button class="btn" id="ttsBtn">Speak</button><button class="btn ghost" id="ttsStop">Stop</button></div>
+<hr style="border-color:var(--line)">
+<div class="row"><button class="btn" id="recBtn">Record mic</button><button class="btn ghost" id="recStop" disabled>Stop + transcribe</button></div>
+<p id="audioMsg" class="muted small"></p><pre id="transcriptOut"></pre></div></section>
+
+<section class="panel" data-panel="Camera"><div class="card"><h3>Visual / camera help</h3>
+<div class="row"><button class="btn" id="camBtn">Start camera</button><button class="btn ghost" id="camSnap" disabled>Snap photo</button><button class="btn ghost" id="camStop" disabled>Stop</button></div>
+<video id="camVideo" class="preview" autoplay playsinline style="margin-top:10px;display:none"></video>
+<input type="file" id="visionFile" accept="image/*" style="margin-top:10px">
+<canvas id="visionCanvas" class="preview" style="margin-top:10px"></canvas>
+<p id="visionInfo" class="muted small"></p>
+<div class="row"><input id="visionPrompt" placeholder="Ask about the image…" value="Describe this image clearly."><button class="btn" id="visionBtn">Analyze</button></div>
+<pre id="visionOut"></pre></div></section>
+
+<section class="panel" data-panel="Planning"><div class="card"><h3>Planning &amp; organization</h3>
+<p class="muted small">Stored on the server — ephemeral on free hosts, may reset on redeploy.</p>
+<div class="row"><select id="planKind"><option value="tasks">Tasks</option><option value="reminders">Reminders</option><option value="notes">Notes</option></select>
+<input id="planTitle" placeholder="Title"><input id="planDue" type="datetime-local"></div>
+<textarea id="planDetail" placeholder="Detail (optional)" style="margin-top:10px"></textarea>
+<div class="row" style="margin-top:10px"><button class="btn" id="planAdd">Add</button><button class="btn ghost" id="planRefresh">Refresh</button></div>
+<div id="planList"></div></div></section>
+
+<section class="panel" data-panel="Files"><div class="card"><h3>Data &amp; files</h3>
+<input type="file" id="dataFile" accept=".txt,.md,.csv,.json">
+<div class="row" style="margin-top:10px"><button class="btn" id="dataAnalyze">Analyze</button><button class="btn ghost" id="dataSummarize">AI summarize</button><button class="btn ghost" id="dataDownload">Download analysis</button></div>
+<pre id="dataOut"></pre><div id="dataTable"></div></div></section>
+
+<section class="panel" data-panel="Computer"><div class="card"><h3>Computer control</h3>
+<p class="muted small">Needs the Windows companion running on your PC (PC on + logged in). Emergency stop: close the companion window or press Ctrl+C in it.</p>
+<p id="companionStatus" class="small"></p>
+<div class="row"><a class="btn ghost" href="/api/companion-download" style="text-decoration:none">Download nexus-companion.ps1</a>
+<button class="btn ghost" id="compRefresh">Refresh status</button><button class="btn" data-comp="screenshot">Screenshot</button><button class="btn ghost" data-comp="stop">Stop companion</button></div>
+<img id="compShot" class="preview" alt="" style="display:none;margin-top:10px">
+<div class="row" style="margin-top:12px"><input id="compUrl" placeholder="https://example.com"><button class="btn ghost" data-comp="open_url">Open URL</button></div>
+<div class="row" style="margin-top:10px"><input id="compApp" placeholder="App, e.g. notepad"><button class="btn ghost" data-comp="open_app">Open app</button></div>
+<div class="row" style="margin-top:10px"><input id="compX" type="number" placeholder="X"><input id="compY" type="number" placeholder="Y"><button class="btn ghost" data-comp="mouse_move">Move mouse</button><button class="btn ghost" data-comp="mouse_click">Click there</button></div>
+<div class="row" style="margin-top:10px"><input id="compType" placeholder="Text to type"><button class="btn ghost" data-comp="type_text">Type</button></div>
+<div class="row" style="margin-top:10px"><input id="compKey" placeholder="Key, e.g. ENTER"><button class="btn ghost" data-comp="key_press">Press key</button></div>
+<textarea id="compPs" placeholder="PowerShell command (only ones you approve)" style="margin-top:10px"></textarea>
+<div class="row" style="margin-top:10px"><button class="btn" data-comp="powershell">Run PowerShell</button></div>
+<pre id="compOut"></pre></div></section>
+
+<section class="panel" data-panel="Utilities"><div class="card"><h3>Utilities</h3>
+<div class="row"><input id="calcInput" placeholder="Calculator, e.g. (12+8)*3"><button class="btn" id="calcBtn">Calculate</button></div>
+<pre id="calcOut"></pre>
+<div class="row"><input id="convValue" type="number" placeholder="Value"><select id="convKind">
+<option value="km-mi">km → miles</option><option value="mi-km">miles → km</option>
+<option value="kg-lb">kg → lb</option><option value="lb-kg">lb → kg</option>
+<option value="c-f">°C → °F</option><option value="f-c">°F → °C</option>
+<option value="mb-gb">MB → GB</option><option value="gb-mb">GB → MB</option></select>
+<button class="btn ghost" id="convBtn">Convert</button></div><pre id="convOut"></pre>
+<div class="row"><input id="pwLen" type="number" value="20" min="8" max="64"><button class="btn ghost" id="pwGenBtn">Generate password</button><button class="btn ghost" id="pwCopyBtn">Copy</button></div>
+<pre id="pwOut"></pre><p class="muted small">Generated in your browser only. Store it in a password manager; don't paste it in chat.</p>
+<div class="row"><input id="qrText" placeholder="Text or URL for QR code"><button class="btn ghost" id="qrBtn">Make QR</button></div>
+<img id="qrOut" class="preview" alt="" style="display:none;margin-top:10px;max-width:280px"><p id="qrMsg" class="muted small"></p>
+<div class="row"><button class="btn" id="pomoBtn">Start 25-min focus</button><button class="btn ghost" id="pomoStop">Stop</button></div>
+<pre id="pomoOut">Pomodoro ready.</pre>
+<div class="row"><input id="bmTitle" placeholder="Bookmark title"><input id="bmUrl" placeholder="https://…"><button class="btn ghost" id="bmAdd">Add bookmark</button></div>
+<div id="bmList"></div>
+<div class="row" style="margin-top:12px"><button class="btn ghost" id="themeBtn">Toggle light/dark theme</button></div>
+</div></section>
+
+<section class="panel" data-panel="Life"><div class="card"><h3>Calendar</h3>
+<div id="calTitle" class="muted"></div><div id="calGrid"></div>
+<div class="row" style="margin-top:10px"><input id="evTitle" placeholder="Event title"><input id="evDate" type="date"><input id="evTime" type="time"><button class="btn" id="evAdd">Add event</button></div>
+<div id="evList"></div></div>
+<div class="card"><h3>Habits</h3><div class="row"><input id="habitName" placeholder="Habit, e.g. Read 10 min"><button class="btn ghost" id="habitAdd">Add</button></div><div id="habitList"></div></div>
+<div class="card"><h3>Expenses</h3><div class="row"><input id="expTitle" placeholder="What"><input id="expAmt" type="number" step="0.01" placeholder="Amount"><input id="expDate" type="date"><button class="btn ghost" id="expAdd">Add</button></div>
+<p id="expTotal" class="muted"></p><div id="expList"></div></div>
+<div class="card"><h3>Bookmarks (saved on server)</h3><div class="row"><input id="sbmTitle" placeholder="Title"><input id="sbmUrl" placeholder="https://…"><button class="btn ghost" id="sbmAdd">Add</button></div><div id="sbmList"></div></div>
+<div class="card"><h3>Stock alerts</h3><div class="row"><input id="alertSym" placeholder="NVDA.US"><input id="alertPrice" type="number" step="0.01" placeholder="Alert at price"><select id="alertDir"><option value="above">above</option><option value="below">below</option></select><button class="btn ghost" id="alertAdd">Add alert</button><button class="btn ghost" id="alertCheck">Check now</button></div><div id="alertList"></div></div></section>
+
+<section class="panel" data-panel="Study"><div class="card"><h3>Flashcards</h3>
+<div class="row"><input id="fcFront" placeholder="Front (question)"><input id="fcBack" placeholder="Back (answer)"><button class="btn" id="fcAdd">Add card</button></div>
+<div class="card" id="fcCard" style="margin-top:12px;text-align:center;min-height:110px;display:grid;place-items:center;font-size:20px;cursor:pointer">Add cards, then click here to flip.</div>
+<div class="row" style="margin-top:10px"><button class="btn ghost" id="fcPrev">← Prev</button><button class="btn ghost" id="fcFlip">Flip</button><button class="btn ghost" id="fcNext">Next →</button><button class="btn ghost" id="fcShuffle">Quiz shuffle</button><button class="btn ghost" id="fcDelete">Delete card</button></div>
+<p id="fcInfo" class="muted small"></p></div>
+<div class="card"><h3>Translator</h3><div class="row"><input id="trLang" placeholder="To language, e.g. Spanish"><button class="btn ghost" id="trBtn">Translate</button></div>
+<textarea id="trText" placeholder="Text to translate…" style="margin-top:10px"></textarea><pre id="trOut"></pre></div>
+<div class="card"><h3>PDF summarizer</h3><input type="file" id="pdfFile" accept=".pdf">
+<textarea id="pdfText" placeholder="…or paste text here (best for scanned PDFs)" style="margin-top:10px"></textarea>
+<div class="row" style="margin-top:10px"><button class="btn ghost" id="pdfBtn">Summarize</button></div><pre id="pdfOut"></pre></div>
+<div class="card"><h3>Quiz maker</h3><div class="row"><input id="quizTopic" placeholder="Topic"><input id="quizCount" type="number" value="5" min="1" max="20" style="flex:0 0 90px"><button class="btn ghost" id="quizBtn">Make quiz</button></div><pre id="quizOut"></pre></div></section>
+
+<section class="panel" data-panel="Games"><div class="card"><h3>Games hub</h3>
+<div class="row"><a class="btn" href="/game" style="text-decoration:none">🏎 Racing (5K)</a></div></div>
+<div class="card"><h3>Snake</h3><canvas id="snakeCanvas" width="400" height="400" class="preview" style="max-width:400px"></canvas>
+<div class="row" style="margin-top:10px"><button class="btn ghost" id="snakeBtn">Start snake</button></div><p id="snakeScore" class="muted small">Arrow keys / WASD. Score 0</p></div>
+<div class="card"><h3>Memory match</h3><div id="memGrid" style="display:grid;grid-template-columns:repeat(4,64px);gap:8px"></div>
+<div class="row" style="margin-top:10px"><button class="btn ghost" id="memBtn">New game</button></div><p id="memInfo" class="muted small"></p></div>
+<div class="card"><h3>Reaction test</h3><button class="btn" id="reactBtn" style="width:100%;min-height:90px">Click to start</button><p id="reactOut" class="muted"></p></div></section>
+
+<section class="panel" data-panel="Automation"><div class="card"><h3>Scheduled reminders</h3>
+<p class="muted small">In-app list. On a free host the server may sleep, so reminders show when Nexus is awake — not a phone alarm.</p>
+<div class="row"><input id="schedTitle" placeholder="Reminder"><input id="schedWhen" type="datetime-local"><button class="btn" id="schedAdd">Add</button></div><div id="schedList"></div></div>
+<div class="card"><h3>Website-change checker</h3>
+<p class="muted small">Checks a page and reports if it changed since last check. Also re-checks every 30 minutes while the server is awake.</p>
+<div class="row"><input id="watchUrl" placeholder="https://example.com"><button class="btn ghost" id="watchAdd">Add + check</button><button class="btn ghost" id="watchRefresh">Refresh</button></div><div id="watchList"></div></div></section>
+
+<section class="panel" data-panel="Data"><div class="card"><h3>Profile &amp; role</h3>
+<p id="roleInfo" class="muted"></p>
+<div class="row"><input id="profileName" placeholder="Display name"><button class="btn ghost" id="profileSave">Save name</button></div>
+<p class="muted small">One shared site password + admin password. Full multi-user accounts are not built — that needs a database and per-user passwords.</p></div>
+<div class="card"><h3>Backup export / import</h3>
+<div class="row"><button class="btn" id="backupExport">Export backup JSON</button>
+<label class="btn ghost" style="text-align:center">Import backup<input type="file" id="backupFile" accept=".json" style="display:none"></label></div>
+<p id="backupMsg" class="muted small">Covers planning + life/study data. Saved chats export from the AI page history below.</p>
+<div class="row"><button class="btn ghost" id="chatExport">Export saved chats</button></div><div id="savedChats"></div></div></section>
+
+<section class="panel" data-panel="Security"><div class="card"><h3>Security &amp; monitoring</h3>
+<div class="row"><button class="btn ghost" id="auditRefresh">Refresh</button></div>
+<pre id="auditOut"></pre></div></section>
+</div>
+</main></div>
+<script src="/tools.js"></script></body></html>

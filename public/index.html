@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nexus 2.0</title><link rel="stylesheet" href="/styles.css"></head>
+<body><div class="layout">
+<aside class="side"><div class="logo">NEXUS <span>2.0</span></div><div class="muted small" id="who"></div>
+<nav class="nav">
+<a href="#dashboard" class="active" data-nav>Dashboard</a>
+<a href="#search" data-nav>Search</a>
+<a href="#ai" data-nav>Nexus AI</a>
+<a href="/tools">Tools</a>
+<a href="/game">Racing</a>
+<button id="logout">Sign out</button>
+</nav></aside>
+<main class="main">
+<section id="dashboard">
+<h1>Welcome to Nexus 2.0</h1><p class="muted">Search, AI, tools and racing — one place, works with your PC off.</p>
+<div class="grid" id="statusGrid"></div>
+<div style="height:14px"></div>
+<div class="grid">
+<div class="card" data-widget="weather"><h3>Weather</h3><form id="weatherForm" class="row"><input id="weatherCity" placeholder="City"><button class="btn ghost">Go</button></form><p id="weatherOut" class="muted"></p></div>
+<div class="card" data-widget="stocks"><h3>Stocks</h3><form id="stockForm" class="row"><input id="stockSym" placeholder="Symbol e.g. AAPL.US"><button class="btn ghost">Look up</button></form><div id="stockOut" class="muted">Loading NVDA / KLAC…</div><canvas id="spark" width="520" height="110" style="width:100%"></canvas></div>
+<div class="card" data-widget="customize"><h3>Customize</h3>
+<div class="row"><button class="btn ghost" id="dashTheme">Light/dark</button>
+<select id="accentSel"><option value="#3f8cff">Blue</option><option value="#7c5cff">Purple</option><option value="#00b894">Green</option><option value="#ff7a45">Orange</option><option value="#ff4d8d">Pink</option></select>
+<select id="wallSel"><option value="">Default wallpaper</option><option value="linear-gradient(135deg,#0b2a5b,#3b0f5c)">Nebula</option><option value="linear-gradient(135deg,#06281d,#0b3b5c)">Ocean</option><option value="linear-gradient(135deg,#3b1503,#5c0f2e)">Sunset</option><option value="linear-gradient(135deg,#111,#26324a)">Graphite</option></select></div>
+<p class="small muted">Show widgets:</p><div id="widgetToggles" class="row"></div></div>
+</div>
+<div style="height:14px"></div>
+<div class="grid">
+<div class="card"><h3>Search</h3><p class="muted">Web and image search.</p><a class="btn" href="#search" style="display:inline-block;text-decoration:none">Open search</a></div>
+<div class="card"><h3>Nexus AI</h3><p class="muted">Chat with the Groq-powered assistant.</p><a class="btn" href="#ai" style="display:inline-block;text-decoration:none">Chat</a></div>
+<div class="card"><h3>Tools</h3><p class="muted">Writing, research, coding, media, camera, planning, files, computer control. Admin unlock required.</p><a class="btn" href="/tools" style="display:inline-block;text-decoration:none">Open tools</a></div>
+<div class="card"><h3>Racing</h3><p class="muted">Full-screen racer, sharp up to 5K.</p><a class="btn" href="/game" style="display:inline-block;text-decoration:none">Play</a></div>
+</div></section>
+
+<section id="search" style="margin-top:36px"><h2>Search</h2>
+<form id="searchForm" class="row"><input id="q" placeholder="Search the web…" required>
+<select id="type" style="flex:0 0 130px"><option value="web">Web</option><option value="images">Images</option></select>
+<button class="btn">Search</button></form>
+<p id="searchMsg" class="muted small"></p><div id="results"></div></section>
+
+<section id="ai" style="margin-top:36px"><h2>Nexus AI</h2>
+<div class="card"><div class="chat" id="chat"><div class="bubble ai">Hi — ask me anything.</div></div>
+<form id="aiForm" class="row" style="margin-top:12px"><input id="aiInput" placeholder="Message Nexus AI…" required><button class="btn ghost" type="button" id="voiceBtn" title="Voice input">🎤</button><button class="btn">Send</button></form>
+<label class="small muted"><input type="checkbox" id="ttsToggle" style="width:auto"> Speak AI replies</label>
+<span id="voiceMsg" class="small muted"></span></div>
+</section>
+</main></div>
+<script src="/app.js"></script></body></html>

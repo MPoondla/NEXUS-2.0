@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in — Nexus 2.0</title><link rel="stylesheet" href="/styles.css"></head>
+<body><main style="min-height:100vh;display:grid;place-items:center;padding:20px">
+<form class="card" id="f" style="width:min(400px,100%)">
+<div class="logo">NEXUS <span>2.0</span></div>
+<p class="muted">What should we call you?</p>
+<label class="small muted">Display name</label><input id="name" autocomplete="name" placeholder="Your name">
+<div style="height:12px"></div>
+<label class="small muted">Site password</label><input id="pw" type="password" autocomplete="current-password" required>
+<p id="msg" class="err small"></p>
+<button class="btn" style="width:100%">Sign in</button>
+</form></main>
+<script>
+document.getElementById('f').addEventListener('submit',async(e)=>{e.preventDefault();
+const msg=document.getElementById('msg');msg.textContent='';
+const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:document.getElementById('name').value,password:document.getElementById('pw').value})});
+const d=await r.json().catch(()=>({}));
+if(r.ok){const q=new URLSearchParams(location.search);location.href=q.get('returnTo')||'/';}
+else msg.textContent=d.error||'Sign-in failed.';});
+</script></body></html>

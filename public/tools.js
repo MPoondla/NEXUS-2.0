@@ -1,0 +1,528 @@
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+async function api(path, body, method = "POST") {
+  const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: method === "GET" ? undefined : JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  return d;
+}
+const download = (name, text, type = "text/plain") => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); };
+$("#logout").onclick = async () => { await api("/api/logout"); location.href = "/signin"; };
+
+/* tabs */
+const panels = [...document.querySelectorAll(".panel")];
+$("#tabs").innerHTML = panels.map((p, i) => `<button data-tab="${i}" class="${i === 0 ? "active" : ""}">${esc(p.dataset.panel)}</button>`).join("");
+$("#tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tab]"); if (!b) return;
+  document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("active", x === b));
+  panels.forEach((p, i) => p.classList.toggle("active", i === +b.dataset.tab));
+});
+panels[0].classList.add("active");
+
+async function checkAdmin() {
+  try {
+    const d = await api("/api/admin/status", null, "GET");
+    if (!d.adminConfigured) { $("#unlockMsg").textContent = "Tools setup required: set NEXUS_ADMIN_PASSWORD (12+ characters) in the host environment, then redeploy."; return; }
+    if (d.admin) { $("#unlockCard").style.display = "none"; $("#toolsArea").style.display = "block"; loadPlanning(); loadAudit(); compStatus(); }
+  } catch {}
+}
+$("#unlockForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try { await api("/api/admin/unlock", { password: $("#adminPw").value }); $("#adminPw").value = ""; checkAdmin(); }
+  catch (err) { $("#unlockMsg").textContent = err.message; }
+});
+checkAdmin();
+
+/* writing */
+$("#writeBtn").onclick = async () => {
+  $("#writeOut").textContent = "Working…";
+  try { const d = await api("/api/write", { mode: $("#writeMode").value, instruction: $("#writeInstruction").value, text: $("#writeText").value }); $("#writeOut").textContent = d.result; }
+  catch (e) { $("#writeOut").textContent = e.message; }
+};
+$("#writeCopy").onclick = () => navigator.clipboard.writeText($("#writeOut").textContent);
+$("#writeDownload").onclick = () => download("nexus-writing.txt", $("#writeOut").textContent);
+
+/* research */
+$("#researchForm").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("#researchOut").textContent = "Researching…"; $("#researchSources").innerHTML = "";
+  try {
+    const d = await api("/api/research", { q: $("#researchQ").value });
+    $("#researchOut").textContent = d.answer;
+    $("#researchSources").innerHTML = d.sources.map((s, i) => `<div class="result"><h3>[${i + 1}] <a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></h3><div class="muted small">${esc(s.domain)}</div><p>${esc(s.snippet)}</p></div>`).join("");
+  } catch (err) { $("#researchOut").textContent = err.message; }
+});
+
+/* coding */
+$("#codeListBtn").onclick = async () => { try { const d = await api("/api/code/list", null, "GET"); $("#codeFiles").textContent = d.files.map((f) => `${f.name} (${f.bytes} B)`).join("  ·  ") || "No files yet."; } catch (e) { $("#codeFiles").textContent = e.message; } };
+$("#codeLoadBtn").onclick = async () => { try { const d = await api("/api/code/read", { name: $("#codeName").value }); $("#codeText").value = d.content; } catch (e) { $("#codeOut").textContent = e.message; } };
+$("#codeSaveBtn").onclick = async () => { try { await api("/api/code/save", { name: $("#codeName").value, content: $("#codeText").value }); $("#codeOut").textContent = "Saved."; } catch (e) { $("#codeOut").textContent = e.message; } };
+$("#codeDeleteBtn").onclick = async () => { if (!confirm("Delete this file?")) return; try { await api("/api/code/delete", { name: $("#codeName").value }); $("#codeOut").textContent = "Deleted."; } catch (e) { $("#codeOut").textContent = e.message; } };
+$("#codeDownloadBtn").onclick = () => { location.href = "/api/code/download?name=" + encodeURIComponent($("#codeName").value); };
+$("#codeRunBtn").onclick = async () => {
+  $("#codeOut").textContent = "Running…";
+  try { const d = await api("/api/code/run", { code: $("#codeText").value }); $("#codeOut").textContent = `exit ${d.exitCode}\n${d.stdout}${d.stderr ? "\n[stderr]\n" + d.stderr : ""}`; }
+  catch (e) { $("#codeOut").textContent = e.message; }
+};
+
+/* image generate */
+$("#imageForm").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("#imageMsg").textContent = "Generating… (free service can be slow)";
+  try {
+    const d = await api("/api/image", { prompt: $("#imagePrompt").value });
+    $("#imageOut").src = d.image; $("#imageOut").style.display = "block";
+    const dl = $("#imageDownload"); dl.href = d.image; dl.style.display = "inline-block"; $("#imageMsg").textContent = "Done.";
+  } catch (err) { $("#imageMsg").textContent = err.message; }
+});
+
+/* image edit */
+let editImg = null;
+function drawEdit() {
+  if (!editImg) return;
+  const w = Math.min(4096, Math.max(64, +$("#editW").value || 1024));
+  const c = $("#editCanvas"); c.width = w; c.height = Math.round(w * editImg.height / editImg.width);
+  const ctx = c.getContext("2d");
+  ctx.filter = `brightness(${ $("#fltB").value }%) contrast(${ $("#fltC").value }%) saturate(${ $("#fltS").value }%)`;
+  ctx.drawImage(editImg, 0, 0, c.width, c.height);
+}
+$("#editFile").addEventListener("change", () => { const f = $("#editFile").files[0]; if (!f) return; const img = new Image(); img.onload = () => { editImg = img; drawEdit(); }; img.src = URL.createObjectURL(f); });
+["fltB", "fltC", "fltS", "editW"].forEach((i) => $("#" + i).addEventListener("input", drawEdit));
+$("#editDownload").onclick = () => { const a = document.createElement("a"); a.href = $("#editCanvas").toDataURL("image/png"); a.download = "nexus-edited.png"; a.click(); };
+
+/* video maker */
+function drawVideo(t = 0) {
+  const c = $("#videoCanvas"), ctx = c.getContext("2d");
+  ctx.fillStyle = $("#videoColor").value; ctx.fillRect(0, 0, c.width, c.height);
+  const g = ctx.createLinearGradient(0, 0, c.width, c.height); g.addColorStop(0, "rgba(63,140,255,.55)"); g.addColorStop(1, "rgba(124,92,255,.15)");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = `800 ${90 + Math.sin(t / 300) * 8}px Segoe UI, Arial`;
+  ctx.fillText($("#videoText").value || "Nexus 2.0", c.width / 2, c.height / 2);
+  ctx.font = "36px Segoe UI, Arial"; ctx.fillText("Made with Nexus 2.0", c.width / 2, c.height / 2 + 80);
+}
+drawVideo(); $("#videoText").addEventListener("input", () => drawVideo()); $("#videoColor").addEventListener("input", () => drawVideo());
+$("#videoBtn").onclick = () => {
+  const c = $("#videoCanvas");
+  if (!c.captureStream || typeof MediaRecorder === "undefined") { $("#videoMsg").textContent = "Video recording is not supported in this browser."; return; }
+  const rec = new MediaRecorder(c.captureStream(30), { mimeType: "video/webm" });
+  const chunks = []; rec.ondataavailable = (e) => chunks.push(e.data);
+  rec.onstop = () => { const url = URL.createObjectURL(new Blob(chunks, { type: "video/webm" })); const dl = $("#videoDownload"); dl.href = url; dl.style.display = "inline-block"; $("#videoMsg").textContent = "Video ready."; };
+  rec.start(); $("#videoMsg").textContent = "Recording 4 seconds…";
+  const t0 = performance.now(); const tick = (t) => { drawVideo(t - t0); if (t - t0 < 4000) requestAnimationFrame(tick); else rec.stop(); };
+  requestAnimationFrame(tick);
+};
+
+/* audio */
+$("#ttsBtn").onclick = () => { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance($("#ttsText").value)); };
+$("#ttsStop").onclick = () => speechSynthesis.cancel();
+let recorder = null, recChunks = [];
+$("#recBtn").onclick = async () => {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    recorder = new MediaRecorder(stream); recChunks = [];
+    recorder.ondataavailable = (e) => recChunks.push(e.data);
+    recorder.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      const blob = new Blob(recChunks, { type: recorder.mimeType || "audio/webm" });
+      const reader = new FileReader();
+      reader.onload = async () => {
+        $("#audioMsg").textContent = "Transcribing…";
+        try { const d = await api("/api/transcribe", { audio: reader.result, mime: blob.type }); $("#transcriptOut").textContent = d.text; $("#audioMsg").textContent = "Done."; }
+        catch (e) { $("#audioMsg").textContent = e.message; }
+      };
+      reader.readAsDataURL(blob);
+    };
+    recorder.start(); $("#recStop").disabled = false; $("#audioMsg").textContent = "Recording…";
+  } catch (e) { $("#audioMsg").textContent = "Microphone blocked: " + e.message; }
+};
+$("#recStop").onclick = () => { if (recorder) recorder.stop(); $("#recStop").disabled = true; };
+
+/* camera / vision */
+let camStream = null;
+function showVision(source, w, h) {
+  const c = $("#visionCanvas"); const scale = Math.min(1, 1280 / w);
+  c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+  const ctx = c.getContext("2d"); ctx.drawImage(source, 0, 0, c.width, c.height);
+  try {
+    const d = ctx.getImageData(0, 0, Math.min(c.width, 64), Math.min(c.height, 64)).data;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < d.length; i += 16) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+    $("#visionInfo").textContent = `${c.width}×${c.height} · average color rgb(${Math.round(r / n)}, ${Math.round(g / n)}, ${Math.round(b / n)})`;
+  } catch { $("#visionInfo").textContent = `${c.width}×${c.height}`; }
+}
+$("#camBtn").onclick = async () => {
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: true });
+    const v = $("#camVideo"); v.srcObject = camStream; v.style.display = "block";
+    $("#camSnap").disabled = false; $("#camStop").disabled = false;
+  } catch (e) { $("#visionOut").textContent = "Camera blocked: " + e.message + " You can upload an image instead."; }
+};
+$("#camSnap").onclick = () => { const v = $("#camVideo"); showVision(v, v.videoWidth, v.videoHeight); };
+$("#camStop").onclick = () => { if (camStream) camStream.getTracks().forEach((t) => t.stop()); $("#camVideo").style.display = "none"; $("#camSnap").disabled = true; $("#camStop").disabled = true; };
+$("#visionFile").addEventListener("change", () => { const f = $("#visionFile").files[0]; if (!f) return; const img = new Image(); img.onload = () => showVision(img, img.width, img.height); img.src = URL.createObjectURL(f); });
+$("#visionBtn").onclick = async () => {
+  $("#visionOut").textContent = "Analyzing…";
+  try { const d = await api("/api/vision", { image: $("#visionCanvas").toDataURL("image/jpeg", 0.85), prompt: $("#visionPrompt").value }); $("#visionOut").textContent = d.result; }
+  catch (e) { $("#visionOut").textContent = e.message; }
+};
+
+/* planning */
+let planStore = { tasks: [], reminders: [], notes: [] };
+function renderPlanning() {
+  const kind = $("#planKind").value;
+  $("#planList").innerHTML = planStore[kind].map((i) => `<div class="plan-item"><input type="checkbox" data-done="${i.id}" ${i.done ? "checked" : ""} style="width:auto">
+    <div class="grow"><strong class="${i.done ? "done" : ""}">${esc(i.title)}</strong>
+    <div class="muted small">${i.due ? "Due " + esc(i.due.replace("T", " ")) + " · " : ""}${esc(i.detail || "")}</div></div>
+    <button class="btn ghost" data-del="${i.id}">Delete</button></div>`).join("") || "<p class='muted'>Nothing yet.</p>";
+}
+async function loadPlanning() { try { planStore = await api("/api/planning", null, "GET"); renderPlanning(); } catch {} }
+$("#planKind").addEventListener("change", renderPlanning);
+$("#planRefresh").onclick = loadPlanning;
+$("#planAdd").onclick = async () => {
+  try { const d = await api(`/api/planning/add?kind=${$("#planKind").value}`, { title: $("#planTitle").value, detail: $("#planDetail").value, due: $("#planDue").value }); planStore = d.store; $("#planTitle").value = ""; $("#planDetail").value = ""; renderPlanning(); }
+  catch (e) { alert(e.message); }
+};
+$("#planList").addEventListener("click", async (e) => {
+  const kind = $("#planKind").value;
+  const del = e.target.closest("[data-del]"), done = e.target.closest("[data-done]");
+  try {
+    if (del) { const d = await api(`/api/planning/delete?kind=${kind}`, { id: del.dataset.del }); planStore = d.store; renderPlanning(); }
+    if (done) { const d = await api(`/api/planning/update?kind=${kind}`, { id: done.dataset.done, done: done.checked }); planStore = d.store; renderPlanning(); }
+  } catch (err) { alert(err.message); }
+});
+
+/* files */
+let dataContent = "", dataName = "", dataAnalysis = null;
+$("#dataFile").addEventListener("change", async () => { const f = $("#dataFile").files[0]; if (!f) return; dataName = f.name; dataContent = await f.text(); $("#dataOut").textContent = `${dataName} loaded (${dataContent.length} chars). Click Analyze.`; });
+$("#dataAnalyze").onclick = async () => {
+  try {
+    const d = await api("/api/files/analyze", { name: dataName, content: dataContent }); dataAnalysis = d.analysis;
+    $("#dataOut").textContent = JSON.stringify(d.analysis, null, 2);
+    $("#dataTable").innerHTML = d.analysis.preview && Array.isArray(d.analysis.preview)
+      ? `<table>${d.analysis.preview.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>` : "";
+  } catch (e) { $("#dataOut").textContent = e.message; }
+};
+$("#dataSummarize").onclick = async () => {
+  $("#dataOut").textContent = "Summarizing…";
+  try { const d = await api("/api/write", { mode: "summarize", text: dataContent.slice(0, 30000) }); $("#dataOut").textContent = d.result; }
+  catch (e) { $("#dataOut").textContent = e.message; }
+};
+$("#dataDownload").onclick = () => download("nexus-analysis.json", JSON.stringify(dataAnalysis || {}, null, 2), "application/json");
+
+/* computer */
+async function compStatus() {
+  try {
+    const d = await api("/api/computer/status", null, "GET");
+    $("#companionStatus").innerHTML = d.companionOnline ? "<span class='ok'>Companion online</span>" : "<span class='err'>Companion offline</span> — start nexus-companion.ps1 on your PC.";
+    if (d.screenshot) { $("#compShot").src = d.screenshot; $("#compShot").style.display = "block"; }
+    $("#compOut").textContent = d.commands.map((c) => `${c.createdAt} ${c.action} — ${c.status}${c.result ? "\n" + c.result : ""}`).join("\n\n");
+  } catch (e) { $("#companionStatus").textContent = e.message; }
+}
+$("#compRefresh").onclick = compStatus;
+document.querySelectorAll("[data-comp]").forEach((b) => b.onclick = async () => {
+  const action = b.dataset.comp;
+  const params = {
+    open_url: { url: $("#compUrl").value }, open_app: { app: $("#compApp").value },
+    mouse_move: { x: +$("#compX").value || 0, y: +$("#compY").value || 0 },
+    mouse_click: { x: +$("#compX").value || 0, y: +$("#compY").value || 0 },
+    type_text: { text: $("#compType").value }, key_press: { key: $("#compKey").value },
+    powershell: { command: $("#compPs").value },
+  }[action] || {};
+  if (action === "powershell" && !confirm("Run this PowerShell command on your PC?")) return;
+  if (action === "stop" && !confirm("Stop the companion? You must restart it on the PC to reconnect.")) return;
+  try { const d = await api("/api/computer/command", { action, params }); $("#compOut").textContent = `Queued ${action}. Companion ${d.companionOnline ? "online" : "offline — it will run when it connects"}. Refresh in a few seconds.`; setTimeout(compStatus, 3000); }
+  catch (e) { $("#compOut").textContent = e.message; }
+});
+
+/* security */
+async function loadAudit() {
+  try { const d = await api("/api/audit", null, "GET"); $("#auditOut").textContent = `Uptime ${d.uptimeSeconds}s\nFeatures ${JSON.stringify(d.features)}\n\n` + d.log.map((l) => `${l.at} ${l.action} ${l.detail}`).join("\n"); }
+  catch (e) { $("#auditOut").textContent = e.message; }
+}
+$("#auditRefresh").onclick = loadAudit;
+
+/* utilities */
+$("#calcBtn").onclick = () => {
+  const expr = $("#calcInput").value.trim();
+  if (!/^[0-9+\-*/().%\s]+$/.test(expr)) { $("#calcOut").textContent = "Only numbers and + - * / ( ) % allowed."; return; }
+  try { $("#calcOut").textContent = String(Function(`"use strict";return (${expr.replace(/%/g, "/100")})`)()); }
+  catch { $("#calcOut").textContent = "Could not calculate that."; }
+};
+$("#convBtn").onclick = () => {
+  const v = parseFloat($("#convValue").value);
+  if (!Number.isFinite(v)) { $("#convOut").textContent = "Enter a number."; return; }
+  const f = { "km-mi": v * 0.621371, "mi-km": v * 1.60934, "kg-lb": v * 2.20462, "lb-kg": v / 2.20462, "c-f": v * 9 / 5 + 32, "f-c": (v - 32) * 5 / 9, "mb-gb": v / 1024, "gb-mb": v * 1024 }[$("#convKind").value];
+  $("#convOut").textContent = `${v} → ${Math.round(f * 10000) / 10000}`;
+};
+$("#pwGenBtn").onclick = () => {
+  const len = Math.min(64, Math.max(8, +$("#pwLen").value || 20));
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%^&*";
+  const buf = new Uint32Array(len); crypto.getRandomValues(buf);
+  $("#pwOut").textContent = [...buf].map((n) => chars[n % chars.length]).join("");
+};
+$("#pwCopyBtn").onclick = () => navigator.clipboard.writeText($("#pwOut").textContent);
+$("#qrBtn").onclick = () => {
+  const t = $("#qrText").value.trim(); if (!t) return;
+  const img = $("#qrOut");
+  img.onerror = () => { img.style.display = "none"; $("#qrMsg").textContent = "QR service unavailable right now."; };
+  img.onload = () => { img.style.display = "block"; $("#qrMsg").textContent = ""; };
+  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${encodeURIComponent(t)}`;
+};
+let pomoTimer = null;
+$("#pomoBtn").onclick = () => {
+  clearInterval(pomoTimer); let left = 25 * 60;
+  const tick = () => { $("#pomoOut").textContent = `Focus: ${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`; if (left-- <= 0) { clearInterval(pomoTimer); $("#pomoOut").textContent = "Done — take a 5-minute break."; } };
+  tick(); pomoTimer = setInterval(tick, 1000);
+};
+$("#pomoStop").onclick = () => { clearInterval(pomoTimer); $("#pomoOut").textContent = "Pomodoro stopped."; };
+function renderBookmarks() {
+  const list = JSON.parse(localStorage.getItem("nexus2-bookmarks") || "[]");
+  $("#bmList").innerHTML = list.map((b, i) => `<div class="plan-item"><div class="grow"><a href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.title)}</a></div><button class="btn ghost" data-bm="${i}">Delete</button></div>`).join("") || "<p class='muted small'>No bookmarks yet (saved in this browser).</p>";
+}
+$("#bmAdd").onclick = () => {
+  const title = $("#bmTitle").value.trim(), url = $("#bmUrl").value.trim();
+  if (!title || !/^https?:\/\//i.test(url)) { alert("Add a title and an https:// URL."); return; }
+  const list = JSON.parse(localStorage.getItem("nexus2-bookmarks") || "[]");
+  list.unshift({ title, url }); localStorage.setItem("nexus2-bookmarks", JSON.stringify(list.slice(0, 100)));
+  $("#bmTitle").value = ""; $("#bmUrl").value = ""; renderBookmarks();
+};
+$("#bmList").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-bm]"); if (!b) return;
+  const list = JSON.parse(localStorage.getItem("nexus2-bookmarks") || "[]");
+  list.splice(+b.dataset.bm, 1); localStorage.setItem("nexus2-bookmarks", JSON.stringify(list)); renderBookmarks();
+});
+renderBookmarks();
+function applyTheme() {
+  const light = localStorage.getItem("nexus2-theme") === "light";
+  document.documentElement.style.setProperty("--bg", light ? "#eef3fa" : "#060b14");
+  document.documentElement.style.setProperty("--panel", light ? "#ffffff" : "#0b1524");
+  document.documentElement.style.setProperty("--panel2", light ? "#f4f8fd" : "#0e1c30");
+  document.documentElement.style.setProperty("--text", light ? "#12233a" : "#e8f0fa");
+  document.documentElement.style.setProperty("--muted", light ? "#4c637e" : "#93a9c4");
+  document.documentElement.style.setProperty("--line", light ? "#c4d4e8" : "#1d3350");
+}
+$("#themeBtn").onclick = () => { localStorage.setItem("nexus2-theme", localStorage.getItem("nexus2-theme") === "light" ? "dark" : "light"); applyTheme(); };
+applyTheme();
+
+/* ---- life / study / automation / data ---- */
+let life = { events: [], habits: [], expenses: [], bookmarks: [], flashcards: [], alerts: [], scheduled: [], watchers: [] };
+async function loadLife() { try { life = await api("/api/life", null, "GET"); renderLife(); } catch {} }
+async function lifeAdd(kind, item) { const d = await api(`/api/life/add?kind=${kind}`, item); life = d.store; renderLife(); }
+async function lifeUpdate(kind, item) { const d = await api(`/api/life/update?kind=${kind}`, item); life = d.store; renderLife(); }
+async function lifeDelete(kind, idv) { const d = await api(`/api/life/delete?kind=${kind}`, { id: idv }); life = d.store; renderLife(); }
+const itemRow = (kind, i, label) => `<div class="plan-item"><div class="grow">${label}</div><button class="btn ghost" data-life-del="${kind}:${i.id}">Delete</button></div>`;
+function renderLife() {
+  // calendar
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth();
+  $("#calTitle").textContent = now.toLocaleString(undefined, { month: "long", year: "numeric" });
+  const first = new Date(y, m, 1).getDay(), days = new Date(y, m + 1, 0).getDate();
+  let cells = ["Su","Mo","Tu","We","Th","Fr","Sa"].map((d) => `<div class="small muted" style="text-align:center">${d}</div>`).join("");
+  for (let i = 0; i < first; i++) cells += "<div></div>";
+  for (let d = 1; d <= days; d++) {
+    const ds = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    const evs = life.events.filter((e) => e.date === ds);
+    cells += `<div style="border:1px solid var(--line);border-radius:8px;padding:6px;min-height:52px;${d === now.getDate() ? "outline:2px solid var(--accent)" : ""}"><strong>${d}</strong>${evs.map((e) => `<div class="small">${esc(e.time || "")} ${esc(e.title)}</div>`).join("")}</div>`;
+  }
+  $("#calGrid").innerHTML = `<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px">${cells}</div>`;
+  $("#evList").innerHTML = life.events.map((e) => itemRow("events", e, `<strong>${esc(e.title)}</strong> <span class="muted small">${esc(e.date || "")} ${esc(e.time || "")}</span>`)).join("");
+  const today = new Date().toISOString().slice(0, 10);
+  $("#habitList").innerHTML = life.habits.map((h) => `<div class="plan-item"><input type="checkbox" data-habit="${h.id}" ${h.lastDone === today ? "checked" : ""} style="width:auto"><div class="grow"><strong>${esc(h.title)}</strong> <span class="muted small">streak ${h.streak || 0}</span></div><button class="btn ghost" data-life-del="habits:${h.id}">Delete</button></div>`).join("") || "<p class='muted small'>No habits yet.</p>";
+  const total = life.expenses.reduce((a, e) => a + (Number(e.amount) || 0), 0);
+  $("#expTotal").textContent = `Total: ${total.toFixed(2)} (${life.expenses.length} items)`;
+  $("#expList").innerHTML = life.expenses.map((e) => itemRow("expenses", e, `<strong>${esc(e.title)}</strong> — ${esc(e.amount)} <span class="muted small">${esc(e.date || "")}</span>`)).join("");
+  $("#sbmList").innerHTML = life.bookmarks.map((b) => itemRow("bookmarks", b, `<a href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.title)}</a>`)).join("");
+  $("#alertList").innerHTML = life.alerts.map((a) => itemRow("alerts", a, `<strong>${esc(a.title)}</strong> ${esc(a.direction)} ${esc(a.price)} ${a.hit ? "<span class='ok'>HIT</span>" : ""}`)).join("");
+  $("#schedList").innerHTML = life.scheduled.map((s) => {
+    const due = s.when && new Date(s.when) <= new Date();
+    return itemRow("scheduled", s, `<strong class="${due ? "err" : ""}">${esc(s.title)}</strong> <span class="muted small">${esc((s.when || "").replace("T", " "))}${due ? " — DUE" : ""}</span>`);
+  }).join("");
+  $("#watchList").innerHTML = life.watchers.map((w) => `<div class="plan-item"><div class="grow"><a href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.title || w.url)}</a>
+    <div class="muted small">Last checked ${esc(w.lastChecked || "never")} · ${w.changed ? "<span class='err'>CHANGED</span>" : "no change"}</div></div>
+    <button class="btn ghost" data-watch="${w.id}">Check</button><button class="btn ghost" data-life-del="watchers:${w.id}">Delete</button></div>`).join("");
+  renderFlash();
+}
+document.addEventListener("click", async (e) => {
+  const del = e.target.closest("[data-life-del]");
+  if (del) { const [kind, idv] = del.dataset.lifeDel.split(":"); try { await lifeDelete(kind, idv); } catch (err) { alert(err.message); } }
+  const habit = e.target.closest("[data-habit]");
+  if (habit) {
+    const h = life.habits.find((x) => x.id === habit.dataset.habit); const today = new Date().toISOString().slice(0, 10);
+    try { await lifeUpdate("habits", { id: h.id, lastDone: habit.checked ? today : "", streak: habit.checked ? (h.streak || 0) + 1 : Math.max(0, (h.streak || 0) - 1) }); } catch {}
+  }
+  const watch = e.target.closest("[data-watch]");
+  if (watch) { try { const d = await api("/api/watch/check", { id: watch.dataset.watch }); life = d.store; renderLife(); } catch (err) { alert(err.message); } }
+});
+$("#evAdd").onclick = () => lifeAdd("events", { title: $("#evTitle").value, date: $("#evDate").value, time: $("#evTime").value }).catch((e) => alert(e.message));
+$("#habitAdd").onclick = () => lifeAdd("habits", { title: $("#habitName").value, streak: 0 }).catch((e) => alert(e.message));
+$("#expAdd").onclick = () => lifeAdd("expenses", { title: $("#expTitle").value, amount: $("#expAmt").value, date: $("#expDate").value }).catch((e) => alert(e.message));
+$("#sbmAdd").onclick = () => { if (!/^https?:\/\//i.test($("#sbmUrl").value)) return alert("URL must start https://"); lifeAdd("bookmarks", { title: $("#sbmTitle").value, url: $("#sbmUrl").value }).catch((e) => alert(e.message)); };
+$("#alertAdd").onclick = () => lifeAdd("alerts", { title: $("#alertSym").value.toUpperCase(), price: $("#alertPrice").value, direction: $("#alertDir").value }).catch((e) => alert(e.message));
+$("#alertCheck").onclick = async () => {
+  if (!life.alerts.length) return;
+  try {
+    const syms = [...new Set(life.alerts.map((a) => a.title))].join(",");
+    const r = await fetch("/api/stocks?symbols=" + encodeURIComponent(syms)); const d = await r.json();
+    for (const a of life.alerts) {
+      const s = d.stocks.find((x) => x.symbol === a.title);
+      if (s && s.price !== undefined) {
+        const hit = a.direction === "above" ? s.price >= Number(a.price) : s.price <= Number(a.price);
+        await lifeUpdate("alerts", { id: a.id, hit, lastPrice: s.price });
+        if (hit) alert(`Stock alert: ${a.title} is $${s.price} (${a.direction} ${a.price})`);
+      }
+    }
+  } catch (e) { alert(e.message); }
+};
+$("#schedAdd").onclick = () => lifeAdd("scheduled", { title: $("#schedTitle").value, when: $("#schedWhen").value }).catch((e) => alert(e.message));
+$("#watchAdd").onclick = async () => { try { const d = await api("/api/watch/check", { url: $("#watchUrl").value.trim() }); life = d.store; renderLife(); } catch (e) { alert(e.message); } };
+$("#watchRefresh").onclick = loadLife;
+
+/* flashcards */
+let fcIndex = 0, fcFlipped = false;
+function renderFlash() {
+  const cards = life.flashcards || [];
+  if (!cards.length) { $("#fcCard").textContent = "Add cards, then click here to flip."; $("#fcInfo").textContent = ""; return; }
+  fcIndex = Math.min(fcIndex, cards.length - 1);
+  const c = cards[fcIndex];
+  $("#fcCard").textContent = fcFlipped ? c.back : c.front;
+  $("#fcInfo").textContent = `Card ${fcIndex + 1} of ${cards.length} — ${fcFlipped ? "answer" : "question"}`;
+}
+$("#fcAdd").onclick = () => lifeAdd("flashcards", { title: $("#fcFront").value, front: $("#fcFront").value, back: $("#fcBack").value }).then(() => { $("#fcFront").value = ""; $("#fcBack").value = ""; }).catch((e) => alert(e.message));
+$("#fcCard").onclick = () => { fcFlipped = !fcFlipped; renderFlash(); };
+$("#fcFlip").onclick = () => { fcFlipped = !fcFlipped; renderFlash(); };
+$("#fcNext").onclick = () => { fcIndex = (fcIndex + 1) % Math.max(1, life.flashcards.length); fcFlipped = false; renderFlash(); };
+$("#fcPrev").onclick = () => { fcIndex = (fcIndex - 1 + life.flashcards.length) % Math.max(1, life.flashcards.length); fcFlipped = false; renderFlash(); };
+$("#fcShuffle").onclick = () => { fcIndex = Math.floor(Math.random() * Math.max(1, life.flashcards.length)); fcFlipped = false; renderFlash(); };
+$("#fcDelete").onclick = () => { const c = life.flashcards[fcIndex]; if (c) lifeDelete("flashcards", c.id); };
+
+/* study AI */
+$("#trBtn").onclick = async () => {
+  $("#trOut").textContent = "Translating…";
+  try { const d = await api("/api/write", { mode: "write", instruction: `Translate the following text to ${$("#trLang").value || "Spanish"}. Return only the translation.`, text: $("#trText").value }); $("#trOut").textContent = d.result; }
+  catch (e) { $("#trOut").textContent = e.message; }
+};
+$("#pdfFile").addEventListener("change", async () => {
+  const f = $("#pdfFile").files[0]; if (!f) return;
+  const buf = new Uint8Array(await f.arrayBuffer());
+  let raw = ""; for (let i = 0; i < buf.length; i += 8192) raw += String.fromCharCode(...buf.slice(i, i + 8192));
+  const parts = [...raw.matchAll(/\(([^()]{2,})\)\s*Tj/g)].map((m) => m[1]);
+  const text = parts.join(" ").replace(/\\([()\\])/g, "$1").trim();
+  $("#pdfText").value = text || "";
+  $("#pdfOut").textContent = text ? `Extracted ${text.length} characters. Click Summarize.` : "Could not extract text (scanned/compressed PDF). Paste the text instead.";
+});
+$("#pdfBtn").onclick = async () => {
+  $("#pdfOut").textContent = "Summarizing…";
+  try { const d = await api("/api/write", { mode: "summarize", text: $("#pdfText").value.slice(0, 30000) }); $("#pdfOut").textContent = d.result; }
+  catch (e) { $("#pdfOut").textContent = e.message; }
+};
+$("#quizBtn").onclick = async () => {
+  $("#quizOut").textContent = "Making quiz…";
+  try { const d = await api("/api/write", { mode: "write", instruction: `Make a ${$("#quizCount").value}-question multiple-choice quiz with an answer key at the end.`, text: `Topic: ${$("#quizTopic").value}` }); $("#quizOut").textContent = d.result; }
+  catch (e) { $("#quizOut").textContent = e.message; }
+};
+
+/* games */
+let snakeTimer = null;
+$("#snakeBtn").onclick = () => {
+  const c = $("#snakeCanvas"), ctx = c.getContext("2d"), cell = 20, n = c.width / cell;
+  let snake = [{ x: 10, y: 10 }], dir = { x: 1, y: 0 }, food = { x: 14, y: 10 }, score = 0;
+  clearInterval(snakeTimer);
+  const onKey = (e) => { const k = e.key.toLowerCase();
+    if ((k === "arrowup" || k === "w") && dir.y !== 1) dir = { x: 0, y: -1 };
+    if ((k === "arrowdown" || k === "s") && dir.y !== -1) dir = { x: 0, y: 1 };
+    if ((k === "arrowleft" || k === "a") && dir.x !== 1) dir = { x: -1, y: 0 };
+    if ((k === "arrowright" || k === "d") && dir.x !== -1) dir = { x: 1, y: 0 }; };
+  document.addEventListener("keydown", onKey);
+  snakeTimer = setInterval(() => {
+    const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+    if (head.x < 0 || head.y < 0 || head.x >= n || head.y >= n || snake.some((s) => s.x === head.x && s.y === head.y)) {
+      clearInterval(snakeTimer); document.removeEventListener("keydown", onKey);
+      $("#snakeScore").textContent = `Game over. Score ${score}`; return;
+    }
+    snake.unshift(head);
+    if (head.x === food.x && head.y === food.y) { score += 10; food = { x: Math.floor(Math.random() * n), y: Math.floor(Math.random() * n) }; }
+    else snake.pop();
+    ctx.fillStyle = "#07101e"; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.fillStyle = "#ff7a6b"; ctx.fillRect(food.x * cell + 2, food.y * cell + 2, cell - 4, cell - 4);
+    ctx.fillStyle = "#3ddc97"; snake.forEach((s) => ctx.fillRect(s.x * cell + 1, s.y * cell + 1, cell - 2, cell - 2));
+    $("#snakeScore").textContent = `Score ${score}`;
+  }, 130);
+};
+$("#memBtn").onclick = () => {
+  const icons = ["🍎","🚗","⚽","🎸","🚀","🐶","🌙","⭐"];
+  const deck = [...icons, ...icons].sort(() => Math.random() - 0.5);
+  let open = [], matched = 0, moves = 0;
+  $("#memInfo").textContent = "Find the pairs.";
+  $("#memGrid").innerHTML = deck.map((icon, i) => `<button class="btn ghost" data-mem="${i}" style="height:64px;font-size:26px">?</button>`).join("");
+  $("#memGrid").querySelectorAll("[data-mem]").forEach((b) => b.onclick = () => {
+    const i = +b.dataset.mem;
+    if (b.disabled || open.includes(i) || open.length === 2) return;
+    b.textContent = deck[i]; open.push(i);
+    if (open.length === 2) {
+      moves++;
+      const [a, c2] = open;
+      if (deck[a] === deck[c2]) { matched++; open.forEach((x) => { $("#memGrid").children[x].disabled = true; }); open = []; }
+      else setTimeout(() => { open.forEach((x) => { $("#memGrid").children[x].textContent = "?"; }); open = []; }, 700);
+      $("#memInfo").textContent = matched === icons.length ? `You win in ${moves} moves!` : `${matched}/${icons.length} pairs · ${moves} moves`;
+    }
+  });
+};
+let reactState = "idle", reactAt = 0, reactTimeout = null;
+$("#reactBtn").onclick = () => {
+  const b = $("#reactBtn");
+  if (reactState === "idle") {
+    reactState = "wait"; b.textContent = "Wait for green…"; b.style.background = "#8a3324";
+    reactTimeout = setTimeout(() => { reactState = "go"; reactAt = performance.now(); b.textContent = "CLICK!"; b.style.background = "#1e7a46"; }, 1200 + Math.random() * 2800);
+  } else if (reactState === "wait") {
+    clearTimeout(reactTimeout); reactState = "idle"; b.textContent = "Too soon — click to retry"; b.style.background = "";
+  } else {
+    const ms = Math.round(performance.now() - reactAt);
+    $("#reactOut").textContent = `Reaction time: ${ms} ms`;
+    reactState = "idle"; b.textContent = "Click to start again"; b.style.background = "";
+  }
+};
+
+/* data / profile / backup */
+async function loadProfile() {
+  try {
+    const me = await api("/api/me", null, "GET");
+    $("#roleInfo").textContent = `Signed in as ${localStorage.getItem("nexus2-profile") || me.name || "Member"} · role: ${me.admin ? "admin" : "member"}`;
+    $("#profileName").value = localStorage.getItem("nexus2-profile") || me.name || "";
+  } catch {}
+  const chats = JSON.parse(localStorage.getItem("nexus2-chats") || "[]");
+  $("#savedChats").innerHTML = chats.length ? chats.map((c, i) => `<div class="plan-item"><div class="grow">${esc(c.title || "Chat")} <span class="muted small">${esc(c.at || "")}</span></div><button class="btn ghost" data-chat-del="${i}">Delete</button></div>`).join("") : "<p class='muted small'>No saved chats in this browser yet.</p>";
+}
+$("#profileSave").onclick = () => { localStorage.setItem("nexus2-profile", $("#profileName").value.trim()); loadProfile(); };
+$("#backupExport").onclick = async () => {
+  try { const d = await api("/api/backup", null, "GET"); d.savedChats = JSON.parse(localStorage.getItem("nexus2-chats") || "[]"); download("nexus-2.0-backup.json", JSON.stringify(d, null, 2), "application/json"); $("#backupMsg").textContent = "Backup downloaded."; }
+  catch (e) { $("#backupMsg").textContent = e.message; }
+};
+$("#backupFile").addEventListener("change", async () => {
+  const f = $("#backupFile").files[0]; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    await api("/api/backup/import", d);
+    if (Array.isArray(d.savedChats)) localStorage.setItem("nexus2-chats", JSON.stringify(d.savedChats));
+    $("#backupMsg").textContent = "Backup imported."; loadLife(); loadPlanning(); loadProfile();
+  } catch (e) { $("#backupMsg").textContent = "Import failed: " + e.message; }
+});
+$("#chatExport").onclick = () => download("nexus-saved-chats.json", localStorage.getItem("nexus2-chats") || "[]", "application/json");
+$("#savedChats").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-chat-del]"); if (!b) return;
+  const chats = JSON.parse(localStorage.getItem("nexus2-chats") || "[]");
+  chats.splice(+b.dataset.chatDel, 1); localStorage.setItem("nexus2-chats", JSON.stringify(chats)); loadProfile();
+});
+
+/* status in security panel */
+const origLoadAudit = loadAudit;
+loadAudit = async function () {
+  try {
+    const [a, s] = await Promise.all([api("/api/audit", null, "GET"), api("/api/status", null, "GET")]);
+    $("#auditOut").textContent = `Host: ${s.host} · Node ${s.node} · uptime ${s.uptimeSeconds}s\nFeatures ${JSON.stringify(s.features)}\n\n` +
+      a.log.map((l) => `${l.at} ${l.action} ${l.detail}`).join("\n");
+  } catch (e) { $("#auditOut").textContent = e.message; }
+};
+$("#auditRefresh").onclick = loadAudit;
+
+/* load life/profile once admin unlocked (checkAdmin also calls these via interval guard) */
+const lifeGuard = setInterval(() => {
+  if ($("#toolsArea").style.display === "block") { clearInterval(lifeGuard); loadLife(); loadProfile(); }
+}, 800);
