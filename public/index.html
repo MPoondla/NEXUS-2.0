@@ -17,6 +17,9 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
 <link rel="stylesheet" href="/facility.css">
 <link rel="stylesheet" href="/edge.css">
 <link rel="stylesheet" href="/chameleon.css">
+<link rel="stylesheet" href="/quantum.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="search" type="application/opensearchdescription+xml" title="Nexus" href="/opensearch.xml">
 </head>
 <body>
 <canvas id="seasonalCanvas" class="seasonal-canvas" aria-hidden="true"></canvas>
@@ -64,6 +67,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
         <a class="g-app" href="/memory"><span class="g-app-icon" style="--c:#00acc1">🧠</span>Twin Memory</a>
         <a class="g-app" href="/developers"><span class="g-app-icon" style="--c:#fbbc05">🔑</span>API</a>
         <a class="g-app" href="/thoughtmap"><span class="g-app-icon" style="--c:#c084fc">🧠</span>4D Thought-Map</a>
+        <a class="g-app" href="#quantum"><span class="g-app-icon" style="--c:#00bfa5">⚛️</span>Quantum 11829</a>
         <button type="button" class="g-app president-app-btn" id="presidentOsApp"><span class="g-app-icon" style="--c:#fb8c00">🧰</span>Nexus OS</button>
       </div>
     </div>
@@ -126,6 +130,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
       <button type="button" id="presidentBrainstorm" class="president-pill"><span aria-hidden="true">💡</span> Brainstorm</button>
       <button type="button" id="luckyBtn" class="president-pill">I&rsquo;m Feeling Lucky</button>
       <a class="president-pill" href="/thoughtmap"><span aria-hidden="true">🧠</span> 4D Thought-Map</a>
+      <a class="president-pill" href="#quantum"><span aria-hidden="true">⚛️</span> Quantum — 11829</a>
     </div>
     <div class="g-search-buttons president-search-buttons">
       <button type="button" id="nexusSearchBtn" class="g-btn">Nexus Search</button>
@@ -182,6 +187,14 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
     </details>
     <div class="president-facility-head"><h2>The NEXUS® Facility</h2><p>Our animated campus — click a building to go there, tap a person to talk. Background, holiday and brightness controls are in its header.</p></div>
     <div id="nexusFacility" aria-label="NEXUS facility"></div>
+  </section>
+
+  <section class="quantum-section" id="quantum" aria-labelledby="quantumTitle">
+    <div class="quantum-head">
+      <h2 id="quantumTitle">⚛️ Quantum — 11829</h2>
+      <p>11829 tools, games, themes and explorers — your 120 + 11709 more. Tap one — everything runs right here.</p>
+    </div>
+    <div id="nexusQuantum" aria-label="Quantum tools"></div>
   </section>
 
   <section class="network-section" id="discover" aria-labelledby="discoverTitle">
@@ -593,5 +606,43 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
 <script src="/president.js"></script>
 <script src="/edge.js"></script>
 <script src="/chameleon.js"></script>
+<script>
+/* Quantum packs lazy-load (keeps homepage fast): load when section nears screen or on demand */
+window.loadQuantum = function () {
+  if (window.__quantumPromise) return window.__quantumPromise;
+  var files = ["/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum.js"];
+  window.__quantumPromise = files.reduce(function (chain, src) {
+    return chain.then(function () {
+      return new Promise(function (resolve) {
+        var s = document.createElement("script");
+        s.src = src; s.onload = resolve; s.onerror = resolve;
+        document.body.appendChild(s);
+      });
+    });
+  }, Promise.resolve());
+  return window.__quantumPromise;
+};
+(function () {
+  var sec = document.getElementById("quantum");
+  if (sec && "IntersectionObserver" in window) {
+    var io = new IntersectionObserver(function (entries) {
+      if (entries.some(function (e) { return e.isIntersecting; })) { io.disconnect(); window.loadQuantum(); }
+    }, { rootMargin: "600px" });
+    io.observe(sec);
+  } else if (sec) { window.loadQuantum(); }
+  /* PWA: network-first service worker (fresh code always wins) */
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () { navigator.serviceWorker.register("/sw.js").catch(function () {}); });
+  }
+  /* OpenSearch / shared link: /?q=... runs the search */
+  try {
+    var q = new URLSearchParams(location.search).get("q");
+    if (q) {
+      var input = document.getElementById("q"), form = document.getElementById("searchForm");
+      if (input && form) { input.value = q; setTimeout(function () { form.requestSubmit(); }, 350); }
+    }
+  } catch (e) {}
+})();
+</script>
 </body>
 </html>
