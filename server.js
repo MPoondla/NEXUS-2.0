@@ -477,8 +477,21 @@ const server = http.createServer(async (req, res) => {
           lat = hit.latitude; lon = hit.longitude; place = [hit.name, hit.admin1, hit.country].filter(Boolean).join(", ");
         }
         const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=5`, { signal: AbortSignal.timeout(12000) })).json();
-        if (w.error || !w.current) return json(res, 502, { error: "Weather service limit reached. Try again later." });
-        return json(res, 200, { place: place || `${lat},${lon}`, current: w.current, daily: w.daily });
+        if (!w.error && w.current) return json(res, 200, { place: place || `${lat},${lon}`, current: w.current, daily: w.daily });
+        const t = await (await fetch(`https://wttr.in/${encodeURIComponent(place || lat + "," + lon)}?format=j1`, { signal: AbortSignal.timeout(12000), headers: { "User-Agent": "Nexus/2.0" } })).json();
+        const cur = t.current_condition?.[0];
+        if (!cur) return json(res, 502, { error: "Weather service limit reached. Try again later." });
+        const area = t.nearest_area?.[0];
+        return json(res, 200, {
+          place: area ? [area.areaName?.[0]?.value, area.region?.[0]?.value, area.country?.[0]?.value].filter(Boolean).join(", ") : place,
+          current: { temperature_2m: Number(cur.temp_C), relative_humidity_2m: Number(cur.humidity), weather_code: 0, wind_speed_10m: Number(cur.windspeedKmph) },
+          daily: {
+            time: (t.weather || []).map((d) => d.date),
+            temperature_2m_min: (t.weather || []).map((d) => Number(d.mintempC)),
+            temperature_2m_max: (t.weather || []).map((d) => Number(d.maxtempC)),
+            precipitation_probability_max: (t.weather || []).map((d) => Math.max(...(d.hourly || []).map((h) => Number(h.chanceofrain) || 0), 0))
+          }
+        });
       } catch (e) { return json(res, 502, { error: "Weather service failed. Try again." }); }
     }
 

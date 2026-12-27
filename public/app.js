@@ -148,3 +148,197 @@ setInterval(() => {
     speechSynthesis.speak(new SpeechSynthesisUtterance(lastSpoken.slice(0, 600)));
   }
 }, 1500);
+
+/* suggestion chips (old Nexus hero) */
+document.querySelectorAll(".suggestions [data-query]").forEach((b) => {
+  b.onclick = () => { $("#q").value = b.dataset.query; $("#searchForm").requestSubmit(); };
+});
+
+/* ---- media player ---- */
+const mediaState = { items: [], index: -1, loop: false, shuffle: false };
+try {
+  const saved = JSON.parse(localStorage.getItem("nexus2-media") || "[]");
+  if (Array.isArray(saved)) mediaState.items = saved.filter((i) => i && i.url).map((i) => ({ ...i, saved: true }));
+} catch {}
+
+function mediaKind(url, mime) {
+  const u = String(url || "");
+  if (mime) {
+    if (mime.startsWith("video/")) return "video";
+    if (mime.startsWith("audio/")) return "audio";
+    if (mime.startsWith("image/")) return "image";
+  }
+  if (/(?:youtube\.com\/(?:watch|shorts|live|embed)|youtu\.be\/)/i.test(u)) return "youtube";
+  if (/vimeo\.com\/\d+/i.test(u)) return "vimeo";
+  const path = u.split(/[?#]/)[0].toLowerCase();
+  if (/\.(mp4|webm|mov|m4v|ogv)$/.test(path)) return "video";
+  if (/\.(mp3|wav|ogg|oga|m4a|flac|aac)$/.test(path)) return "audio";
+  if (/\.(jpe?g|png|gif|webp|avif|svg|bmp)$/.test(path)) return "image";
+  return "video";
+}
+function mediaTitle(url) {
+  try {
+    const u = new URL(url);
+    if (/youtube|youtu\.be/i.test(u.hostname)) return "YouTube video";
+    if (/vimeo/i.test(u.hostname)) return "Vimeo video";
+    const name = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() || "");
+    return name || u.hostname;
+  } catch { return String(url).slice(0, 80); }
+}
+function youtubeId(url) {
+  const m = String(url).match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{6,})/i);
+  return m ? m[1] : "";
+}
+function saveMedia() {
+  try {
+    localStorage.setItem("nexus2-media", JSON.stringify(
+      mediaState.items.filter((i) => i.saved).map(({ url, title, kind }) => ({ url, title, kind }))));
+  } catch {}
+}
+function renderPlaylist() {
+  const list = $("#mediaList");
+  if (!mediaState.items.length) {
+    list.innerHTML = '<li class="media-empty-list">Playlist is empty — add a link or files above.</li>';
+    return;
+  }
+  list.innerHTML = mediaState.items.map((item, i) =>
+    `<li class="media-item${i === mediaState.index ? " active" : ""}">
+      <span class="media-kind">${esc(item.kind)}</span>
+      <button type="button" class="media-title" data-media-play="${i}" title="${esc(item.title)}">${i === mediaState.index ? "▶ " : ""}${esc(item.title)}</button>
+      <button type="button" class="media-remove" data-media-remove="${i}" title="Remove" aria-label="Remove">×</button>
+    </li>`).join("");
+}
+function stopMedia() {
+  const v = $("#mediaVideo");
+  v.pause(); v.removeAttribute("src"); v.load(); v.hidden = true;
+  const f = $("#mediaFrame");
+  f.removeAttribute("src"); f.hidden = true;
+  $("#mediaImage").hidden = true;
+}
+function playMedia(i) {
+  const item = mediaState.items[i];
+  if (!item) return;
+  mediaState.index = i;
+  stopMedia();
+  $("#mediaEmpty").hidden = true;
+  $("#mediaMsg").textContent = "";
+  $("#mediaNow").textContent = "Now playing: " + item.title;
+  const speed = Number($("#mediaSpeed").value) || 1;
+  if (item.kind === "youtube" || item.kind === "vimeo") {
+    const f = $("#mediaFrame");
+    if (item.kind === "youtube") {
+      const id = youtubeId(item.url);
+      f.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0${mediaState.loop ? `&loop=1&playlist=${encodeURIComponent(id)}` : ""}`;
+    } else {
+      const id = (item.url.match(/vimeo\.com\/(\d+)/i) || [])[1] || "";
+      f.src = `https://player.vimeo.com/video/${encodeURIComponent(id)}?autoplay=1${mediaState.loop ? "&loop=1" : ""}`;
+    }
+    f.hidden = false;
+  } else if (item.kind === "image") {
+    const img = $("#mediaImage");
+    img.src = item.url; img.alt = item.title; img.hidden = false;
+  } else {
+    const v = $("#mediaVideo");
+    v.src = item.url;
+    v.loop = mediaState.loop;
+    v.playbackRate = speed;
+    v.hidden = false;
+    v.play().catch(() => { $("#mediaMsg").textContent = "Press play on the player to start."; });
+  }
+  renderPlaylist();
+}
+function stepMedia(dir) {
+  const n = mediaState.items.length;
+  if (!n) return;
+  let next;
+  if (mediaState.shuffle && n > 1) {
+    do { next = Math.floor(Math.random() * n); } while (next === mediaState.index);
+  } else {
+    next = mediaState.index < 0 ? 0 : (mediaState.index + dir + n) % n;
+  }
+  playMedia(next);
+}
+function addMedia(item, play) {
+  mediaState.items.push(item);
+  saveMedia(); renderPlaylist();
+  if (play) playMedia(mediaState.items.length - 1);
+}
+
+$("#mediaUrlForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const url = $("#mediaUrl").value.trim();
+  if (!url) return;
+  let parsed;
+  try { parsed = new URL(url); } catch { $("#mediaMsg").textContent = "That link does not look like a valid URL."; return; }
+  if (!/^https?:$/.test(parsed.protocol)) { $("#mediaMsg").textContent = "Only http/https links can be played."; return; }
+  $("#mediaUrl").value = "";
+  addMedia({ url, title: mediaTitle(url), kind: mediaKind(url), saved: true }, true);
+});
+$("#mediaFiles").addEventListener("change", (e) => {
+  const files = [...e.target.files];
+  if (!files.length) return;
+  const firstNew = mediaState.items.length;
+  files.forEach((file) => {
+    mediaState.items.push({ url: URL.createObjectURL(file), title: file.name, kind: mediaKind(file.name, file.type), saved: false });
+  });
+  renderPlaylist();
+  playMedia(firstNew);
+  e.target.value = "";
+});
+$("#mediaList").addEventListener("click", (e) => {
+  const play = e.target.closest("[data-media-play]");
+  const remove = e.target.closest("[data-media-remove]");
+  if (play) { playMedia(Number(play.dataset.mediaPlay)); return; }
+  if (!remove) return;
+  const i = Number(remove.dataset.mediaRemove);
+  const [gone] = mediaState.items.splice(i, 1);
+  if (gone && !gone.saved && gone.url.startsWith("blob:")) URL.revokeObjectURL(gone.url);
+  if (i === mediaState.index) {
+    mediaState.index = -1; stopMedia();
+    $("#mediaEmpty").hidden = false;
+    $("#mediaNow").textContent = "Nothing playing yet.";
+  } else if (i < mediaState.index) mediaState.index -= 1;
+  saveMedia(); renderPlaylist();
+});
+$("#mediaClear").onclick = () => {
+  mediaState.items = mediaState.items.filter((i) => !i.saved);
+  mediaState.index = -1; stopMedia();
+  $("#mediaEmpty").hidden = false;
+  $("#mediaNow").textContent = "Nothing playing yet.";
+  saveMedia(); renderPlaylist();
+};
+$("#mediaPrev").onclick = () => stepMedia(-1);
+$("#mediaNext").onclick = () => stepMedia(1);
+$("#mediaLoop").onclick = () => {
+  mediaState.loop = !mediaState.loop;
+  $("#mediaLoop").setAttribute("aria-pressed", String(mediaState.loop));
+  $("#mediaVideo").loop = mediaState.loop;
+  const cur = mediaState.items[mediaState.index];
+  if (cur && (cur.kind === "youtube" || cur.kind === "vimeo")) playMedia(mediaState.index);
+};
+$("#mediaShuffle").onclick = () => {
+  mediaState.shuffle = !mediaState.shuffle;
+  $("#mediaShuffle").setAttribute("aria-pressed", String(mediaState.shuffle));
+};
+$("#mediaSpeed").onchange = () => { $("#mediaVideo").playbackRate = Number($("#mediaSpeed").value) || 1; };
+$("#mediaVideo").addEventListener("ended", () => {
+  if (mediaState.loop) return;
+  if (mediaState.items.length > 1) stepMedia(1);
+});
+$("#mediaVideo").addEventListener("error", () => {
+  if (mediaState.index >= 0) $("#mediaMsg").textContent = "This file/link could not be played in the browser. Try another link or format (MP4/WebM/MP3 work best).";
+});
+$("#mediaFs").onclick = () => {
+  const stage = $("#mediaStage");
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else if (stage.requestFullscreen) stage.requestFullscreen().catch(() => { $("#mediaMsg").textContent = "Fullscreen is not available here."; });
+};
+$("#mediaPip").onclick = async () => {
+  const v = $("#mediaVideo");
+  try {
+    if (document.pictureInPictureElement) await document.exitPictureInPicture();
+    else if (v.requestPictureInPicture && !v.hidden) await v.requestPictureInPicture();
+    else $("#mediaMsg").textContent = "Picture-in-picture needs a playing video file (not YouTube/Vimeo embeds).";
+  } catch { $("#mediaMsg").textContent = "Picture-in-picture is not supported in this browser."; }
+};
+renderPlaylist();

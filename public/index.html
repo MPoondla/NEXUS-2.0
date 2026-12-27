@@ -1,48 +1,226 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Nexus 2.0</title><link rel="stylesheet" href="/styles.css"></head>
-<body><div class="layout">
-<aside class="side"><div class="logo">NEXUS <span>2.0</span></div><div class="muted small" id="who"></div>
-<nav class="nav">
-<a href="#dashboard" class="active" data-nav>Dashboard</a>
-<a href="#search" data-nav>Search</a>
-<a href="#ai" data-nav>Nexus AI</a>
-<a href="/tools">Tools</a>
-<a href="/game">Racing</a>
-<button id="logout">Sign out</button>
-</nav></aside>
-<main class="main">
-<section id="dashboard">
-<h1>Welcome to Nexus 2.0</h1><p class="muted">Search, AI, tools and racing — one place, works with your PC off.</p>
-<div class="grid" id="statusGrid"></div>
-<div style="height:14px"></div>
-<div class="grid">
-<div class="card" data-widget="weather"><h3>Weather</h3><form id="weatherForm" class="row"><input id="weatherCity" placeholder="City"><button class="btn ghost">Go</button></form><p id="weatherOut" class="muted"></p></div>
-<div class="card" data-widget="stocks"><h3>Stocks</h3><form id="stockForm" class="row"><input id="stockSym" placeholder="Symbol e.g. AAPL.US"><button class="btn ghost">Look up</button></form><div id="stockOut" class="muted">Loading NVDA / KLAC…</div><canvas id="spark" width="520" height="110" style="width:100%"></canvas></div>
-<div class="card" data-widget="customize"><h3>Customize</h3>
-<div class="row"><button class="btn ghost" id="dashTheme">Light/dark</button>
-<select id="accentSel"><option value="#3f8cff">Blue</option><option value="#7c5cff">Purple</option><option value="#00b894">Green</option><option value="#ff7a45">Orange</option><option value="#ff4d8d">Pink</option></select>
-<select id="wallSel"><option value="">Default wallpaper</option><option value="linear-gradient(135deg,#0b2a5b,#3b0f5c)">Nebula</option><option value="linear-gradient(135deg,#06281d,#0b3b5c)">Ocean</option><option value="linear-gradient(135deg,#3b1503,#5c0f2e)">Sunset</option><option value="linear-gradient(135deg,#111,#26324a)">Graphite</option></select></div>
-<p class="small muted">Show widgets:</p><div id="widgetToggles" class="row"></div></div>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#080e19">
+<meta name="description" content="Nexus 2.0 — search, media, AI, tools and racing in one place.">
+<title>Nexus 2.0 — Public Archive</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="liquid-ambient" aria-hidden="true">
+  <span class="liquid-orb liquid-orb-one"></span>
+  <span class="liquid-orb liquid-orb-two"></span>
+  <span class="liquid-orb liquid-orb-three"></span>
 </div>
-<div style="height:14px"></div>
-<div class="grid">
-<div class="card"><h3>Search</h3><p class="muted">Web and image search.</p><a class="btn" href="#search" style="display:inline-block;text-decoration:none">Open search</a></div>
-<div class="card"><h3>Nexus AI</h3><p class="muted">Chat with the Groq-powered assistant.</p><a class="btn" href="#ai" style="display:inline-block;text-decoration:none">Chat</a></div>
-<div class="card"><h3>Tools</h3><p class="muted">Writing, research, coding, media, camera, planning, files, computer control. Admin unlock required.</p><a class="btn" href="/tools" style="display:inline-block;text-decoration:none">Open tools</a></div>
-<div class="card"><h3>Racing</h3><p class="muted">Full-screen racer, sharp up to 5K.</p><a class="btn" href="/game" style="display:inline-block;text-decoration:none">Play</a></div>
-</div></section>
 
-<section id="search" style="margin-top:36px"><h2>Search</h2>
-<form id="searchForm" class="row"><input id="q" placeholder="Search the web…" required>
-<select id="type" style="flex:0 0 130px"><option value="web">Web</option><option value="images">Images</option></select>
-<button class="btn">Search</button></form>
-<p id="searchMsg" class="muted small"></p><div id="results"></div></section>
+<header class="topbar">
+  <a class="brand" href="/" aria-label="Nexus home">
+    <span class="brand-mark" aria-hidden="true">N</span>
+    <span>NEXUS<span class="brand-dot">.</span></span>
+    <span class="brand-edition">PUBLIC ARCHIVE</span>
+    <span class="brand-badge">2.0</span>
+  </a>
+  <nav class="main-nav" aria-label="Nexus sections">
+    <a class="nav-link" href="#search">Search</a>
+    <a class="nav-link" href="#media">Media</a>
+    <a class="nav-link" href="#ai">Nexus AI</a>
+    <a class="nav-link" href="/tools">Tools</a>
+    <a class="nav-link" href="/game">Racing</a>
+  </nav>
+  <div class="top-actions">
+    <span id="who" class="local-user-label"></span>
+    <button id="logout" class="quiet-button" type="button">Sign out</button>
+  </div>
+</header>
 
-<section id="ai" style="margin-top:36px"><h2>Nexus AI</h2>
-<div class="card"><div class="chat" id="chat"><div class="bubble ai">Hi — ask me anything.</div></div>
-<form id="aiForm" class="row" style="margin-top:12px"><input id="aiInput" placeholder="Message Nexus AI…" required><button class="btn ghost" type="button" id="voiceBtn" title="Voice input">🎤</button><button class="btn">Send</button></form>
-<label class="small muted"><input type="checkbox" id="ttsToggle" style="width:auto"> Speak AI replies</label>
-<span id="voiceMsg" class="small muted"></span></div>
-</section>
-</main></div>
-<script src="/app.js"></script></body></html>
+<main id="main" class="app-main">
+
+  <section class="hero" id="search">
+    <div class="eyebrow"><span class="live-dot"></span> NEXUS PUBLIC RECORDS ARCHIVE</div>
+    <h1>Search anything<br><span>you want.</span></h1>
+    <p class="hero-copy">Search the open web, play media, chat with Nexus AI, and use your tools — one place, works with your PC off.</p>
+    <form id="searchForm" class="search-shell" role="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg>
+      <label class="sr-only" for="type">Search type</label>
+      <select id="type" aria-label="Search type">
+        <option value="web">Web</option>
+        <option value="images">Images</option>
+      </select>
+      <input id="q" type="search" autocomplete="off" placeholder="Search the open web..." aria-label="Search query" required>
+      <button type="submit">Search <span aria-hidden="true">↗</span></button>
+    </form>
+    <div class="suggestions" aria-label="Suggested searches">
+      <span>Try:</span>
+      <button type="button" data-query="Latest technology news">Technology</button>
+      <button type="button" data-query="NVDA KLAC stock today">Markets</button>
+      <button type="button" data-query="Popular science discoveries">Science</button>
+      <button type="button" data-query="Best movies to watch">Movies</button>
+    </div>
+    <p id="searchMsg" class="results-meta"></p>
+    <div id="results" class="results"></div>
+  </section>
+
+  <section class="network-section" aria-labelledby="exploreTitle">
+    <div class="section-heading">
+      <div>
+        <p class="section-kicker">PUBLIC SEARCH · MEDIA · PERSONAL TOOLS</p>
+        <h2 id="exploreTitle">Explore the archive</h2>
+      </div>
+      <span class="network-status"><span class="live-dot"></span> Open access</span>
+    </div>
+    <div class="network-grid">
+      <a class="network-card" href="#search">
+        <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 5 5"></path></svg></span>
+        <span class="card-copy"><strong>Web search</strong><span>Find current public web and image results</span></span>
+        <span class="card-arrow" aria-hidden="true">↗</span>
+        <span class="card-status"><i></i> Search the open web</span>
+      </a>
+      <a class="network-card" href="#media">
+        <span class="card-icon cloud-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m10 9 5 3-5 3z"></path></svg></span>
+        <span class="card-copy"><strong>Media player</strong><span>Play video, music and photos — links or your files</span></span>
+        <span class="card-arrow" aria-hidden="true">↗</span>
+        <span class="card-status"><i></i> YouTube, Vimeo, MP4, MP3 and more</span>
+      </a>
+      <a class="network-card" href="#ai">
+        <span class="card-icon center-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1"></path><circle cx="12" cy="12" r="3.2"></circle></svg></span>
+        <span class="card-copy"><strong>Nexus AI</strong><span>Chat, write and ask questions, with voice mode</span></span>
+        <span class="card-arrow" aria-hidden="true">↗</span>
+        <span class="card-status"><i></i> Groq-powered assistant</span>
+      </a>
+      <a class="network-card" href="/tools">
+        <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18v3h3l5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7z"></path></svg></span>
+        <span class="card-copy"><strong>Tools</strong><span>Writing, research, coding, camera, planning, computer control</span></span>
+        <span class="card-arrow" aria-hidden="true">↗</span>
+        <span class="card-status"><i></i> Admin unlock required</span>
+      </a>
+      <a class="network-card" href="/game">
+        <span class="card-icon cloud-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 17a8 8 0 0 1 16 0"></path><path d="M12 17 15.5 9"></path><circle cx="12" cy="17" r="1.6"></circle></svg></span>
+        <span class="card-copy"><strong>Racing</strong><span>Full-screen racer, sharp up to 5K</span></span>
+        <span class="card-arrow" aria-hidden="true">↗</span>
+        <span class="card-status"><i></i> Play in your browser</span>
+      </a>
+      <a class="network-card" href="#dashboard">
+        <span class="card-icon center-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1"></rect><rect x="13" y="4" width="7" height="7" rx="1"></rect><rect x="4" y="13" width="7" height="7" rx="1"></rect><rect x="13" y="13" width="7" height="7" rx="1"></rect></svg></span>
+        <span class="card-copy"><strong>Dashboard</strong><span>Weather, stocks and customization widgets</span></span>
+        <span class="card-arrow" aria-hidden="true">↗</span>
+        <span class="card-status"><i></i> Your personal space</span>
+      </a>
+    </div>
+  </section>
+
+  <section class="network-section" id="media" aria-labelledby="mediaTitle">
+    <div class="section-heading">
+      <div>
+        <p class="section-kicker">VIDEO · MUSIC · PHOTOS</p>
+        <h2 id="mediaTitle">Media player</h2>
+      </div>
+      <span class="network-status"><span class="live-dot"></span> Plays in your browser</span>
+    </div>
+    <div class="card media-card">
+      <div class="media-stage" id="mediaStage">
+        <video id="mediaVideo" controls playsinline hidden></video>
+        <img id="mediaImage" alt="Media image" hidden>
+        <iframe id="mediaFrame" title="Media embed" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen hidden></iframe>
+        <div class="media-empty" id="mediaEmpty">
+          <span class="media-empty-icon" aria-hidden="true">▶</span>
+          <p>Paste a YouTube, Vimeo, MP4 or MP3 link below — or add files from your device.</p>
+        </div>
+      </div>
+      <p class="media-now" id="mediaNow">Nothing playing yet.</p>
+      <div class="media-controls">
+        <button class="btn ghost" id="mediaPrev" type="button" title="Previous">⏮</button>
+        <button class="btn ghost" id="mediaNext" type="button" title="Next">⏭</button>
+        <button class="btn ghost" id="mediaLoop" type="button" aria-pressed="false" title="Loop">🔁 Loop</button>
+        <button class="btn ghost" id="mediaShuffle" type="button" aria-pressed="false" title="Shuffle">🔀 Shuffle</button>
+        <label class="small muted">Speed
+          <select id="mediaSpeed">
+            <option value="0.5">0.5×</option>
+            <option value="0.75">0.75×</option>
+            <option value="1" selected>1×</option>
+            <option value="1.25">1.25×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2×</option>
+          </select>
+        </label>
+        <button class="btn ghost" id="mediaPip" type="button">Picture-in-picture</button>
+        <button class="btn ghost" id="mediaFs" type="button">Fullscreen</button>
+      </div>
+      <form id="mediaUrlForm" class="row media-add">
+        <input id="mediaUrl" type="url" placeholder="Paste a media link — YouTube, Vimeo, .mp4, .mp3…" aria-label="Media URL">
+        <button class="btn" type="submit">Add &amp; play</button>
+        <label class="btn ghost media-file-btn">Add files
+          <input id="mediaFiles" type="file" accept="video/*,audio/*,image/*" multiple hidden>
+        </label>
+      </form>
+      <p id="mediaMsg" class="muted small"></p>
+      <div class="media-playlist-head">
+        <h3>Playlist</h3>
+        <button class="btn ghost" id="mediaClear" type="button">Clear saved links</button>
+      </div>
+      <ol id="mediaList" class="media-list"></ol>
+      <p class="small muted">Saved links stay in this browser. Files from your device play for this visit only and are never uploaded.</p>
+    </div>
+  </section>
+
+  <section class="network-section" id="dashboard" aria-labelledby="dashTitle">
+    <div class="section-heading">
+      <div>
+        <p class="section-kicker">WEATHER · STOCKS · CUSTOMIZE</p>
+        <h2 id="dashTitle">Your dashboard</h2>
+      </div>
+      <span class="network-status"><span class="live-dot"></span> Nexus 2.0</span>
+    </div>
+    <div class="grid" id="statusGrid"></div>
+    <div style="height:14px"></div>
+    <div class="grid">
+      <div class="card" data-widget="weather"><h3>Weather</h3>
+        <form id="weatherForm" class="row"><input id="weatherCity" placeholder="City"><button class="btn ghost">Go</button></form>
+        <p id="weatherOut" class="muted"></p>
+      </div>
+      <div class="card" data-widget="stocks"><h3>Stocks</h3>
+        <form id="stockForm" class="row"><input id="stockSym" placeholder="Symbol e.g. AAPL.US"><button class="btn ghost">Look up</button></form>
+        <div id="stockOut" class="muted">Loading NVDA / KLAC…</div>
+        <canvas id="spark" width="520" height="110" style="width:100%"></canvas>
+      </div>
+      <div class="card" data-widget="customize"><h3>Customize</h3>
+        <div class="row"><button class="btn ghost" id="dashTheme" type="button">Light/dark</button>
+          <select id="accentSel"><option value="#3f8cff">Blue</option><option value="#7c5cff">Purple</option><option value="#00b894">Green</option><option value="#ff7a45">Orange</option><option value="#ff4d8d">Pink</option></select>
+          <select id="wallSel"><option value="">Default wallpaper</option><option value="linear-gradient(135deg,#0b2a5b,#3b0f5c)">Nebula</option><option value="linear-gradient(135deg,#06281d,#0b3b5c)">Ocean</option><option value="linear-gradient(135deg,#3b1503,#5c0f2e)">Sunset</option><option value="linear-gradient(135deg,#111,#26324a)">Graphite</option></select>
+        </div>
+        <p class="small muted">Show widgets:</p><div id="widgetToggles" class="row"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="network-section" id="ai" aria-labelledby="aiTitle">
+    <div class="section-heading">
+      <div>
+        <p class="section-kicker">CHAT · VOICE · WRITING</p>
+        <h2 id="aiTitle">Nexus AI</h2>
+      </div>
+      <span class="network-status"><span class="live-dot"></span> Ask anything</span>
+    </div>
+    <div class="card">
+      <div class="chat" id="chat"><div class="bubble ai">Hi — ask me anything.</div></div>
+      <form id="aiForm" class="row" style="margin-top:12px">
+        <input id="aiInput" placeholder="Message Nexus AI…" required>
+        <button class="btn ghost" type="button" id="voiceBtn" title="Voice input">🎤</button>
+        <button class="btn">Send</button>
+      </form>
+      <label class="small muted"><input type="checkbox" id="ttsToggle" style="width:auto"> Speak AI replies</label>
+      <span id="voiceMsg" class="small muted"></span>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <span><span class="footer-mark">N</span> NEXUS</span>
+  <span>© 2026 Nexus Inc. · Search freely.</span>
+</footer>
+
+<script src="/app.js"></script>
+</body>
+</html>
