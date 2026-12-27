@@ -344,7 +344,7 @@ function runJs(code) {
 }
 
 /* ---------- static ---------- */
-const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".ico": "image/x-icon" };
+const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".json": "application/json" };
 function serveFile(res, file) {
   fs.readFile(file, (e, data) => {
     if (e) return json(res, 404, { error: "Not found." });
@@ -419,6 +419,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/tools") return serveFile(res, path.join(PUBLIC, "tools.html"));
     if (p === "/game") return serveFile(res, path.join(PUBLIC, "game.html"));
     if (p === "/api/me") return json(res, 200, { name: session.name, admin: !!adminOf(req), features: features() });
+
 
     if (p === "/api/search" && req.method === "POST") {
       if (rateLimited(req, "search", 60, 60000)) return json(res, 429, { error: "Slow down a little." });

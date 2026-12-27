@@ -262,10 +262,8 @@ $("#pwGenBtn").onclick = () => {
 $("#pwCopyBtn").onclick = () => navigator.clipboard.writeText($("#pwOut").textContent);
 $("#qrBtn").onclick = () => {
   const t = $("#qrText").value.trim(); if (!t) return;
-  const img = $("#qrOut");
-  img.onerror = () => { img.style.display = "none"; $("#qrMsg").textContent = "QR service unavailable right now."; };
-  img.onload = () => { img.style.display = "block"; $("#qrMsg").textContent = ""; };
-  img.src = `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=${encodeURIComponent(t)}`;
+  try { drawQr($("#qrOut"), t); $("#qrOut").style.display = "block"; $("#qrMsg").textContent = "Generated locally in your browser."; }
+  catch (err) { $("#qrMsg").textContent = err.message; }
 };
 let pomoTimer = null;
 $("#pomoBtn").onclick = () => {
@@ -526,3 +524,154 @@ $("#auditRefresh").onclick = loadAudit;
 const lifeGuard = setInterval(() => {
   if ($("#toolsArea").style.display === "block") { clearInterval(lifeGuard); loadLife(); loadProfile(); }
 }, 800);
+
+/* local QR generator (shared with homepage) */
+const QR_TABLE = [null,
+  { total: 26, ec: 10, blocks: 1, align: [] },
+  { total: 44, ec: 16, blocks: 1, align: [6, 18] },
+  { total: 70, ec: 26, blocks: 1, align: [6, 22] },
+  { total: 100, ec: 18, blocks: 2, align: [6, 26] },
+  { total: 134, ec: 24, blocks: 2, align: [6, 30] },
+  { total: 172, ec: 16, blocks: 4, align: [6, 34] },
+  { total: 196, ec: 18, blocks: 4, align: [6, 22, 38] },
+  { total: 242, ec: 22, blocks: 4, align: [6, 24, 42] }];
+function qrGfTables() {
+  const exp = new Array(512), log = new Array(256);
+  let x = 1;
+  for (let i = 0; i < 255; i++) { exp[i] = x; log[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d; }
+  for (let i = 255; i < 512; i++) exp[i] = exp[i - 255];
+  return { exp, log };
+}
+function qrRsDivisor(degree, gf) {
+  const result = new Array(degree).fill(0);
+  result[degree - 1] = 1;
+  let root = 1;
+  for (let i = 0; i < degree; i++) {
+    for (let j = 0; j < result.length; j++) {
+      result[j] = gf.exp[gf.log[result[j]] + gf.log[root]] || 0;
+      if (j + 1 < result.length) result[j] ^= result[j + 1];
+    }
+    root = gf.exp[gf.log[root] + gf.log[2]];
+  }
+  return result;
+}
+function qrRsRemainder(data, divisor, gf) {
+  const result = new Array(divisor.length).fill(0);
+  for (const b of data) {
+    const factor = b ^ result.shift();
+    result.push(0);
+    divisor.forEach((coef, i) => {
+      result[i] ^= factor && coef ? gf.exp[gf.log[factor] + gf.log[coef]] : 0;
+    });
+  }
+  return result;
+}
+function qrEncode(text) {
+  const bytes = [...new TextEncoder().encode(text)];
+  let version = 0, dataCw = 0;
+  for (let v = 1; v <= 8; v++) {
+    const t = QR_TABLE[v];
+    dataCw = t.total - t.ec * t.blocks;
+    if (bytes.length + 2 <= dataCw) { version = v; break; }
+  }
+  if (!version) throw new Error("Text too long for local QR (max about 150 characters).");
+  const table = QR_TABLE[version];
+  const bits = [];
+  const push = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+  push(0b0100, 4); push(bytes.length, 8);
+  bytes.forEach((b) => push(b, 8));
+  const capacity = dataCw * 8;
+  push(0, Math.min(4, capacity - bits.length));
+  while (bits.length % 8) bits.push(0);
+  const data = [];
+  for (let i = 0; i < bits.length; i += 8) data.push(bits.slice(i, i + 8).reduce((a, b) => a * 2 + b, 0));
+  for (let pad = 0xec; data.length < dataCw; pad ^= 0xec ^ 0x11) data.push(pad);
+  const gf = qrGfTables();
+  const divisor = qrRsDivisor(table.ec, gf);
+  const shortLen = Math.floor(dataCw / table.blocks);
+  const longCount = dataCw % table.blocks;
+  const blocks = [];
+  let offset = 0;
+  for (let i = 0; i < table.blocks; i++) {
+    const len = shortLen + (i >= table.blocks - longCount ? 1 : 0);
+    const block = data.slice(offset, offset + len);
+    offset += len;
+    blocks.push({ data: block, ec: qrRsRemainder(block, divisor, gf) });
+  }
+  const finalBytes = [];
+  const maxLen = Math.max(...blocks.map((b) => b.data.length));
+  for (let i = 0; i < maxLen; i++) blocks.forEach((b) => { if (i < b.data.length) finalBytes.push(b.data[i]); });
+  for (let i = 0; i < table.ec; i++) blocks.forEach((b) => finalBytes.push(b.ec[i]));
+  const size = version * 4 + 17;
+  const modules = Array.from({ length: size }, () => new Array(size).fill(null));
+  const set = (x, y, v) => { if (x >= 0 && x < size && y >= 0 && y < size) modules[y][x] = v; };
+  for (let i = 0; i < size; i++) { set(i, 6, i % 2 === 0); set(6, i, i % 2 === 0); }
+  const finder = (cx, cy) => {
+    for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+      const dist = Math.max(Math.abs(dx), Math.abs(dy));
+      set(cx + dx, cy + dy, dist !== 2 && dist !== 4);
+    }
+  };
+  finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+  table.align.forEach((cy) => table.align.forEach((cx) => {
+    const corner = (cx === table.align[0] && cy === table.align[0]) ||
+      (cx === table.align[0] && cy === table.align[table.align.length - 1]) ||
+      (cx === table.align[table.align.length - 1] && cy === table.align[0]);
+    if (corner && table.align.length > 1) return;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++)
+      set(cx + dx, cy + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+  }));
+  for (let i = 0; i < 9; i++) { if (modules[8][i] === null) set(i, 8, false); if (modules[i][8] === null) set(8, i, false); }
+  for (let i = 0; i < 8; i++) { set(size - 1 - i, 8, false); set(8, size - 1 - i, false); }
+  set(8, size - 8, true);
+  if (version >= 7) {
+    let rem = version;
+    for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+    const vbits = version << 12 | (rem & 0xfff);
+    for (let i = 0; i < 18; i++) {
+      const bit = ((vbits >>> i) & 1) === 1;
+      set(size - 11 + i % 3, Math.floor(i / 3), bit);
+      set(Math.floor(i / 3), size - 11 + i % 3, bit);
+    }
+  }
+  const dataBits = [];
+  finalBytes.forEach((b) => { for (let i = 7; i >= 0; i--) dataBits.push((b >>> i) & 1); });
+  let bitIndex = 0;
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < size; vert++) {
+      for (let j = 0; j < 2; j++) {
+        const x = right - j;
+        const upward = ((right + 1) & 2) === 0;
+        const y = upward ? size - 1 - vert : vert;
+        if (modules[y][x] === null) {
+          let bit = bitIndex < dataBits.length ? dataBits[bitIndex++] : 0;
+          if ((x + y) % 2 === 0) bit ^= 1;
+          modules[y][x] = bit === 1;
+        }
+      }
+    }
+  }
+  const formatData = (0b00 << 3) | 0;
+  let rem = formatData;
+  for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+  const formatBits = ((formatData << 10) | (rem & 0x3ff)) ^ 0x5412;
+  const getBit = (i) => ((formatBits >>> i) & 1) === 1;
+  for (let i = 0; i <= 5; i++) set(8, i, getBit(i));
+  set(8, 7, getBit(6)); set(8, 8, getBit(7)); set(7, 8, getBit(8));
+  for (let i = 9; i < 15; i++) set(14 - i, 8, getBit(i));
+  for (let i = 0; i < 8; i++) set(size - 1 - i, 8, getBit(i));
+  for (let i = 8; i < 15; i++) set(8, size - 15 + i, getBit(i));
+  set(8, size - 8, true);
+  return modules.map((row) => row.map((v) => !!v));
+}
+function drawQr(canvas, text) {
+  const modules = qrEncode(text);
+  const size = modules.length, quiet = 4, scale = Math.max(4, Math.floor(320 / (size + quiet * 2)));
+  canvas.width = (size + quiet * 2) * scale;
+  canvas.height = canvas.width;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#000";
+  modules.forEach((row, y) => row.forEach((v, x) => { if (v) ctx.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale); }));
+}

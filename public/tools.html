@@ -2,7 +2,7 @@
 <title>Tools — Nexus 2.0</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tools.css"></head>
 <body><div class="layout">
 <aside class="side"><div class="logo">NEXUS <span>2.0</span></div>
-<nav class="nav"><a href="/">Dashboard</a><a href="/#search">Search</a><a href="/#ai">Nexus AI</a><a href="/tools" class="active">Tools</a><a href="/game">Racing</a><button id="logout">Sign out</button></nav></aside>
+<nav class="nav"><a href="/">Dashboard</a><a href="/#search">Search</a><a href="/#ai">Nexus AI®</a><a href="/tools" class="active">Tools</a><a href="/game">Racing</a><button id="logout">Sign out</button></nav></aside>
 <main class="main"><h1>Tools</h1>
 <div class="card" id="unlockCard"><h3>Admin unlock</h3>
 <p class="muted">Tools can run code and control your PC, so they need the separate admin password.</p>
@@ -107,7 +107,7 @@
 <div class="row"><input id="pwLen" type="number" value="20" min="8" max="64"><button class="btn ghost" id="pwGenBtn">Generate password</button><button class="btn ghost" id="pwCopyBtn">Copy</button></div>
 <pre id="pwOut"></pre><p class="muted small">Generated in your browser only. Store it in a password manager; don't paste it in chat.</p>
 <div class="row"><input id="qrText" placeholder="Text or URL for QR code"><button class="btn ghost" id="qrBtn">Make QR</button></div>
-<img id="qrOut" class="preview" alt="" style="display:none;margin-top:10px;max-width:280px"><p id="qrMsg" class="muted small"></p>
+<canvas id="qrOut" style="display:none;margin-top:10px;max-width:280px"></canvas><p id="qrMsg" class="muted small"></p>
 <div class="row"><button class="btn" id="pomoBtn">Start 25-min focus</button><button class="btn ghost" id="pomoStop">Stop</button></div>
 <pre id="pomoOut">Pomodoro ready.</pre>
 <div class="row"><input id="bmTitle" placeholder="Bookmark title"><input id="bmUrl" placeholder="https://…"><button class="btn ghost" id="bmAdd">Add bookmark</button></div>
