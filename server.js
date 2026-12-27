@@ -180,12 +180,77 @@ function parseImages(html) {
   }
   return out;
 }
+function parseDdgLite(html) {
+  const out = []; const seen = new Set();
+  const linkRe = /<a[^>]+class=['"]result-link['"][^>]+href=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
+  const snipRe = /<td class=['"]result-snippet['"]>([\s\S]*?)<\/td>/gi;
+  const snippets = [...html.matchAll(snipRe)].map((m) => stripTags(m[1]));
+  let i = 0;
+  for (const m of html.matchAll(linkRe)) {
+    let url = decodeHtml(m[1]);
+    try {
+      const u = new URL(url, "https://lite.duckduckgo.com");
+      const uddg = u.searchParams.get("uddg");
+      if (uddg) url = uddg;
+    } catch {}
+    if (!/^https?:\/\//i.test(url) || seen.has(url)) { i++; continue; }
+    seen.add(url);
+    let domain = ""; try { domain = new URL(url).hostname.replace(/^www\./, ""); } catch {}
+    out.push({ title: stripTags(m[2]), url, domain, snippet: snippets[i] || "" });
+    i++;
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+const webSearchCache = new Map(); // key -> {at, results, source}
 async function search(q, type = "web", page = 1) {
-  const u = new URL(type === "images" ? "https://www.bing.com/images/search" : "https://www.bing.com/search");
-  u.searchParams.set("q", q); u.searchParams.set("count", "20");
-  u.searchParams.set("first", String((Math.max(1, page) - 1) * 20 + 1));
-  const { text } = await fetchText(u.toString());
-  return type === "images" ? parseImages(text) : parseWeb(text);
+  const key = type + "|" + page + "|" + q.toLowerCase();
+  const hit = webSearchCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.results;
+  let results = [];
+  try {
+    const u = new URL(type === "images" ? "https://www.bing.com/images/search" : "https://www.bing.com/search");
+    u.searchParams.set("q", q); u.searchParams.set("count", "20");
+    u.searchParams.set("first", String((Math.max(1, page) - 1) * 20 + 1));
+    const { text } = await fetchText(u.toString(), { timeout: 12000 });
+    results = type === "images" ? parseImages(text) : parseWeb(text);
+  } catch {}
+  if (!results.length && type !== "images") {
+    // Bing blocked/empty (common from cloud IPs) -> DuckDuckGo Lite fallback
+    try {
+      const { text } = await fetchText("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q), { timeout: 12000 });
+      results = parseDdgLite(text);
+    } catch {}
+  }
+  if (results.length) {
+    webSearchCache.set(key, { at: Date.now(), results });
+    if (webSearchCache.size > 200) webSearchCache.delete(webSearchCache.keys().next().value);
+  }
+  return results;
+}
+/* lightweight search suggestions (DuckDuckGo autocomplete, Wikipedia fallback) */
+const suggestCache = new Map();
+async function searchSuggestions(q) {
+  const key = q.toLowerCase();
+  const hit = suggestCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.items;
+  let items = [];
+  try {
+    const { text } = await fetchText("https://duckduckgo.com/ac/?q=" + encodeURIComponent(q) + "&type=list", { timeout: 6000, limit: 200000 });
+    const data = JSON.parse(text);
+    if (Array.isArray(data) && Array.isArray(data[1])) items = data[1].filter((s) => typeof s === "string");
+  } catch {}
+  if (!items.length) {
+    try {
+      const { text } = await fetchText("https://en.wikipedia.org/w/api.php?action=opensearch&limit=8&format=json&search=" + encodeURIComponent(q), { timeout: 6000, limit: 200000 });
+      const data = JSON.parse(text);
+      if (Array.isArray(data) && Array.isArray(data[1])) items = data[1].filter((s) => typeof s === "string");
+    } catch {}
+  }
+  items = items.slice(0, 8);
+  suggestCache.set(key, { at: Date.now(), items });
+  if (suggestCache.size > 300) suggestCache.delete(suggestCache.keys().next().value);
+  return items;
 }
 
 /* SSRF guard for research fetching */
@@ -883,7 +948,15 @@ async function buildThoughtMap(topic, expandFrom) {
 }
 
 /* ---------- static ---------- */
-const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".json": "application/json" };
+const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".json": "application/json", ".webmanifest": "application/manifest+json", ".xml": "application/xml; charset=utf-8" };
+/* multiplayer search rooms: in-memory only (reset on restart), session-gated */
+const rooms = new Map(); // code -> {name, created, messages:[], links:[]}
+function roomCode() {
+  const chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  let code = "";
+  do { code = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join(""); } while (rooms.has(code));
+  return code;
+}
 function serveFile(res, file) {
   fs.readFile(file, (e, data) => {
     if (e) return json(res, 404, { error: "Not found." });
@@ -908,7 +981,14 @@ const server = http.createServer(async (req, res) => {
     if (p === "/health" || p === "/healthz") return json(res, 200, { status: "ok", app: "Nexus 2.0", uptimeSeconds: Math.floor((Date.now() - STARTED) / 1000), ...features() });
 
     if (p === "/signin" && req.method === "GET") return serveFile(res, path.join(PUBLIC, "signin.html"));
-    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)));
+    if (p === "/manifest.webmanifest" || p === "/sw.js" || p === "/icon.svg") return serveFile(res, path.join(PUBLIC, p.slice(1)));
+    if (p === "/opensearch.xml" && req.method === "GET") {
+      const origin = `${req.headers["x-forwarded-proto"] || "http"}://${req.headers.host || "localhost"}`;
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">\n<ShortName>Nexus</ShortName>\n<Description>Search with Nexus 2.0</Description>\n<InputEncoding>UTF-8</InputEncoding>\n<Image width="16" height="16" type="image/svg+xml">${origin}/icon.svg</Image>\n<Url type="text/html" template="${origin}/?q={searchTerms}"/>\n<Url type="application/x-suggestions+json" template="${origin}/api/suggest-opensearch?q={searchTerms}"/>\n</OpenSearchDescription>`;
+      headers(res, "application/opensearchdescription+xml; charset=utf-8", { cache: "no-cache" });
+      return res.end(xml);
+    }
+    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)));
 
     if (p === "/api/login" && req.method === "POST") {
       if (rateLimited(req, "login", 20, 60000)) return json(res, 429, { error: "Too many tries. Wait a minute." });
@@ -972,6 +1052,51 @@ const server = http.createServer(async (req, res) => {
       const q = clip(body.q || "", 300).trim();
       if (!q) return json(res, 400, { error: "Type a search." });
       return json(res, 200, { results: await search(q, body.type === "images" ? "images" : "web", body.page || 1) });
+    }
+    if (p === "/api/suggest" && req.method === "GET") {
+      if (rateLimited(req, "suggest", 240, 60000)) return json(res, 200, { suggestions: [] });
+      const q = clip(u.searchParams.get("q") || "", 120).trim();
+      if (q.length < 2) return json(res, 200, { suggestions: [] });
+      return json(res, 200, { suggestions: await searchSuggestions(q) });
+    }
+    if (p === "/api/suggest-opensearch" && req.method === "GET") {
+      const q = clip(u.searchParams.get("q") || "", 120).trim();
+      return json(res, 200, [q, q.length >= 2 ? await searchSuggestions(q) : []]);
+    }
+    if (p === "/api/status" && req.method === "GET") {
+      return json(res, 200, { ok: true, app: "Nexus 2.0", uptimeSec: Math.floor((Date.now() - STARTED) / 1000), rooms: rooms.size, features: features() });
+    }
+    if (p === "/api/rooms" && req.method === "POST") {
+      if (rateLimited(req, "rooms", 30, 60000)) return json(res, 429, { error: "Slow down a little." });
+      const body = await readJson(req, 10000);
+      const code = roomCode();
+      rooms.set(code, { name: clip(body.name || "Search room", 60), created: Date.now(), messages: [], links: [] });
+      if (rooms.size > 200) rooms.delete(rooms.keys().next().value);
+      return json(res, 200, { code, name: rooms.get(code).name });
+    }
+    const roomMatch = p.match(/^\/api\/rooms\/([A-Z0-9]{6})(\/messages|\/links)?$/);
+    if (roomMatch) {
+      const room = rooms.get(roomMatch[1]);
+      if (!room) return json(res, 404, { error: "Room not found (rooms reset when the server restarts)." });
+      if (!roomMatch[2] && req.method === "GET") return json(res, 200, { code: roomMatch[1], name: room.name, messages: room.messages.slice(-100), links: room.links.slice(-100) });
+      if (roomMatch[2] === "/messages" && req.method === "POST") {
+        if (rateLimited(req, "roommsg", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
+        const body = await readJson(req, 10000);
+        const text = clip(body.text || "", 500).trim();
+        if (!text) return json(res, 400, { error: "Type a message." });
+        room.messages.push({ name: clip(body.name || session.name || "Member", 40), text, at: Date.now() });
+        room.messages = room.messages.slice(-200);
+        return json(res, 200, { ok: true });
+      }
+      if (roomMatch[2] === "/links" && req.method === "POST") {
+        if (rateLimited(req, "roomlink", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
+        const body = await readJson(req, 10000);
+        const url = clip(body.url || "", 1000).trim();
+        if (!/^https?:\/\//i.test(url)) return json(res, 400, { error: "Link must start with http:// or https://" });
+        room.links.push({ name: clip(body.name || session.name || "Member", 40), url, title: clip(body.title || url, 160), at: Date.now() });
+        room.links = room.links.slice(-200);
+        return json(res, 200, { ok: true });
+      }
     }
     if (p === "/api/ai" && req.method === "POST") {
       if (rateLimited(req, "ai", 40, 60000)) return json(res, 429, { error: "AI rate limit. Wait a minute." });

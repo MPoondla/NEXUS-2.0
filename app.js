@@ -33,13 +33,25 @@ $("#searchForm").addEventListener("submit", async (e) => {
   if (typeof handleBang === "function" && handleBang(rawQ)) return;
   const q = typeof applySearchModifiers === "function" ? applySearchModifiers(rawQ) : rawQ;
   $("#searchMsg").textContent = "Searching…"; $("#results").innerHTML = "";
+  const calc = typeof tryCalculator === "function" ? tryCalculator(rawQ) : null;
+  const calcHtml = calc ? `<div class="result"><h3>🧮 ${esc(calc.title)}</h3><p>${calc.body}</p></div>` : "";
+  const enc = encodeURIComponent(rawQ);
+  const externalHtml = `<p class="muted">Open this search on:</p><p>
+    <a class="g-btn" href="https://www.google.com/search?q=${enc}" target="_blank" rel="noopener">Google ↗</a>
+    <a class="g-btn" href="https://www.bing.com/search?q=${enc}" target="_blank" rel="noopener">Bing ↗</a>
+    <a class="g-btn" href="https://duckduckgo.com/?q=${enc}" target="_blank" rel="noopener">DuckDuckGo ↗</a></p>`;
   try {
     const d = await api("/api/search", { q, type });
-    $("#searchMsg").textContent = `${d.results.length} results`;
-    $("#results").innerHTML = type === "images"
+    $("#searchMsg").textContent = `${d.results.length} results — click one to open it in a new window`;
+    $("#results").innerHTML = calcHtml + (type === "images"
       ? `<div class="imgs">${d.results.map((r) => `<a href="${esc(r.url)}" data-view-image="${esc(r.image)}" data-view-title="${esc(r.title)}" data-page-url="${esc(r.url)}"><img src="${esc(r.image)}" alt="${esc(r.title)}" loading="lazy"></a>`).join("")}</div>`
-      : d.results.map((r) => `<div class="result"><h3><a href="${esc(r.url)}" data-view-title="${esc(r.title)}">${esc(r.title)}</a></h3><div class="muted small">${esc(r.domain)}</div><p>${esc(r.snippet)}</p></div>`).join("") || "<p class='muted'>No results.</p>";
-  } catch (err) { $("#searchMsg").textContent = err.message; }
+      : d.results.map((r) => `<div class="result"><h3><a href="${esc(r.url)}" target="_blank" rel="noopener" data-view-title="${esc(r.title)}">${esc(r.title)}</a></h3><div class="muted small">${esc(r.domain)}</div><p>${esc(r.snippet)}</p></div>`).join(""));
+    if (!d.results.length && !calc) $("#results").innerHTML = "<p class='muted'>No results came back from the search service.</p>" + externalHtml;
+    $("#results").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (err) {
+    $("#searchMsg").textContent = "Search failed: " + err.message;
+    $("#results").innerHTML = calcHtml + externalHtml;
+  }
 });
 
 const history = [];
@@ -426,18 +438,20 @@ $("#q").addEventListener("input", () => {
   clearTimeout(acTimer);
   if (!q) { renderAutocomplete(searchHistory().slice(0, 6).map((text) => ({ text, history: true }))); return; }
   renderAutocomplete(localSuggestions(q));
-  if (q.length >= 3 && !/^[!/]/.test(q)) {
+  if (q.length >= 2 && !/^[!/]/.test(q)) {
     const seq = ++acSeq;
     acTimer = setTimeout(async () => {
       try {
-        const d = await api("/api/search", { q, type: "web" });
+        const r = await fetch("/api/suggest?q=" + encodeURIComponent(q));
+        const d = await r.json().catch(() => ({}));
         if (seq !== acSeq || $("#q").value.trim() !== q) return;
-        const titles = (d.results || []).slice(0, 5).map((r) => ({ text: r.title })).filter((it) => it.text);
         const merged = [...localSuggestions(q)];
-        titles.forEach((it) => { if (!merged.some((m) => m.text.toLowerCase() === it.text.toLowerCase())) merged.push(it); });
+        (d.suggestions || []).forEach((text) => {
+          if (text && !merged.some((m) => m.text.toLowerCase() === text.toLowerCase())) merged.push({ text });
+        });
         renderAutocomplete(merged.slice(0, 8));
       } catch {}
-    }, 650);
+    }, 250);
   }
 });
 $("#q").addEventListener("focus", () => {
@@ -468,12 +482,21 @@ $("#nexusSearchBtn").onclick = () => { if ($("#q").value.trim()) $("#searchForm"
 $("#luckyBtn").onclick = async () => {
   const q = $("#q").value.trim() || "latest technology news";
   $("#searchMsg").textContent = "Feeling lucky…";
+  /* open the tab synchronously in the click so popup blockers allow it */
+  const win = window.open("", "_blank");
+  if (win) { try { win.opener = null; win.document.write("<title>Feeling lucky…</title><body style='background:#202124;color:#e8eaed;font-family:sans-serif;padding:40px'>Feeling lucky…</body>"); } catch {} }
   try {
     const d = await api("/api/search", { q, type: "web" });
     const first = (d.results || [])[0];
-    if (first && first.url) { saveSearchHistory(q); window.open(first.url, "_blank", "noopener"); $("#searchMsg").textContent = "Opened: " + first.title; }
-    else $("#searchMsg").textContent = "No lucky result found. Try Nexus Search.";
-  } catch (err) { $("#searchMsg").textContent = err.message; }
+    if (first && first.url) {
+      saveSearchHistory(q);
+      if (win) win.location.href = first.url; else window.open(first.url, "_blank", "noopener");
+      $("#searchMsg").textContent = "Opened: " + first.title;
+    } else {
+      if (win) win.close();
+      $("#searchMsg").textContent = "No lucky result found. Try Nexus Search.";
+    }
+  } catch (err) { if (win) win.close(); $("#searchMsg").textContent = err.message; }
 };
 
 /* voice search */
@@ -1935,7 +1958,15 @@ const COMMANDS = [
 let paletteIndex = 0, paletteItems = [];
 function renderPalette(filter = "") {
   const needle = filter.toLowerCase();
-  const allCommands = COMMANDS;
+  const quantumCommands = (window.NexusQuantumFeatures || []).map((f) => [
+    `${f.icon} Quantum: ${f.name}`,
+    () => { scrollToId("#quantum"); if (window.NexusQuantum) NexusQuantum.open(f.id); },
+  ]);
+  const allCommands = [
+    ["⚛️ Quantum — 11829 tools", () => { scrollToId("#quantum"); if (window.loadQuantum) loadQuantum(); }],
+    ...COMMANDS,
+    ...quantumCommands,
+  ];
   paletteItems = allCommands.filter(([name]) => {
     if (!needle) return true;
     let i = 0;
@@ -1952,6 +1983,7 @@ function openPalette() {
   $("#paletteInput").value = "";
   paletteIndex = 0;
   renderPalette();
+  if (window.loadQuantum && !window.NexusQuantumFeatures) loadQuantum().then(() => renderPalette($("#paletteInput").value));
   setTimeout(() => $("#paletteInput").focus(), 30);
 }
 function closePalette() { $("#paletteModal").hidden = true; }

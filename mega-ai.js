@@ -125,6 +125,8 @@
       if (!line.trim()) return;
       let o; try { o = JSON.parse(line); } catch { return; }
       if (o.error) throw new Error(typeof o.error === "string" ? o.error : o.error.message || "AI failed.");
+      if (o.model) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), model: o.model, task: o.task };
+      if (o.sources) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), sources: o.sources };
       const tok = extract(o);
       if (tok) { acc += tok; if (onToken) onToken(tok, acc); }
     };
@@ -163,9 +165,12 @@
       return readNdjson(res, (o) => o.message?.content || "", onToken);
     }
     /* Nexus AI(R): one default model, chosen by the server. No model is sent. */
+    window.__nexusAiMeta = {};
     const res = await fetch("/api/ai", {
       method: "POST", headers: { "Content-Type": "application/json" }, signal,
-      body: JSON.stringify({ messages, persona }),
+      body: JSON.stringify({ messages, persona,
+        live_search: (() => { try { return localStorage.getItem("nexus2-live-search") === "1"; } catch { return false; } })(),
+        memory: Mega.incognito ? [] : memoryFacts() }),
     });
     if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `AI failed (HTTP ${res.status}).`); }
     return readNdjson(res, (o) => o.content || "", onToken);
@@ -206,6 +211,7 @@
     `<label class="muted small" title="How fast Nexus AI speaks replies aloud">🔊 Voice <input type="range" id="megaAiTtsRate" min="0.6" max="1.2" step="0.05" value="0.85" style="width:90px;vertical-align:middle"> <span id="megaAiTtsRateVal">0.85×</span></label>` +
     `<label class="muted small" title="How fast reply text appears">⌨ Text <select id="megaAiReveal" style="${selStyle}"><option value="slow">Slow</option><option value="normal" selected>Normal</option><option value="fast">Fast</option></select></label>` +
     `<button type="button" class="btn ghost" data-ai-act="stop" id="megaAiStop" hidden>⏹ Stop</button>` +
+    `<label class="muted small" title="Fetch live web results and cite sources"><input type="checkbox" id="megaAiLive" style="width:auto"> 🌐 Live search</label>` +
     `<button type="button" class="btn ghost" data-ai-act="memory">🧠 Memory</button>` +
     `<button type="button" class="btn ghost" data-ai-act="prompts">✨ Prompts</button>` +
     `<button type="button" class="btn ghost" data-ai-act="chats">🗂 Chats</button>` +
@@ -236,6 +242,11 @@
   const savePrefs = () => Mega.setStore("nexus2-ai-prefs",
     { persona: personaSel.value, ttsRate: clampRate(ttsRateEl.value), reveal: revealSel.value });
   savePrefs();
+  const liveToggle = q("#megaAiLive", bar);
+  if (liveToggle) {
+    try { liveToggle.checked = localStorage.getItem("nexus2-live-search") === "1"; } catch {}
+    liveToggle.onchange = () => { try { localStorage.setItem("nexus2-live-search", liveToggle.checked ? "1" : "0"); } catch {} };
+  }
   personaSel.onchange = savePrefs;
   revealSel.onchange = savePrefs;
   ttsRateEl.addEventListener("input", () => { paintRate(); savePrefs(); });
@@ -444,8 +455,12 @@
       if (reveal.acc) {
         out.innerHTML = renderMd(reveal.acc);
         history.push({ role: "assistant", content: reveal.acc });
+        const meta = window.__nexusAiMeta || {};
+        const metaLabel = [meta.model ? "🧭 " + meta.model : "",
+          meta.sources?.length ? "🌐 " + meta.sources.map((x) => x.domain).filter(Boolean).slice(0, 4).join(", ") : ""]
+          .filter(Boolean).join(" · ");
         statsLine(out, reveal.acc, streamMs || performance.now() - t0,
-          (label ? label + " · " : "") + (reveal.stopped ? "⏹ stopped" : ""));
+          (label ? label + " · " : "") + (metaLabel ? metaLabel + (reveal.stopped ? " · " : "") : "") + (reveal.stopped ? "⏹ stopped" : ""));
       } else {
         out.textContent = "⏹ Stopped.";
       }
