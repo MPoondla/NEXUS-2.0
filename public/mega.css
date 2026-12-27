@@ -44,4 +44,3 @@ body.mega-font-pixel{font-family:"Courier New",monospace;letter-spacing:.04em;te
 .mega-glitch{animation:megaGlitch .12s steps(2) 8}
 @keyframes megaGlitch{25%{transform:translate(3px,-2px) skewX(3deg);filter:hue-rotate(90deg)}75%{transform:translate(-3px,2px);filter:invert(.15)}}
 .mega-gravity{transition:transform 1.6s cubic-bezier(.2,.7,.3,1)!important}
-.mega-arena{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:720px){.mega-arena{grid-template-columns:1fr}}

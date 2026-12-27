@@ -1,6 +1,7 @@
 "use strict";
-/* Nexus 2.0 Mega AI: model/persona switcher, memory vault, prompt library,
-   file drop, model arena, auto-titled saved chats, MD export, stats.
+/* Nexus 2.0 Mega AI: Nexus AI(R) (one default model, server-chosen),
+   persona switcher, memory vault, prompt library, file drop,
+   auto-titled saved chats, MD export, stats, paced reveal + slow TTS.
    Loaded after app.js + mega-core.js. Reuses globals $, esc, bubble,
    history, copyText and window.Mega. */
 (function () {
@@ -10,16 +11,8 @@
   if (!Mega || !chatEl || !formEl || !inputEl || typeof bubble !== "function" || typeof history === "undefined") return;
   const q = (s, r) => (r || document).querySelector(s);
 
-  const MODELS = [
-    ["openai/gpt-oss-20b", "GPT-OSS 20B · fast"],
-    ["openai/gpt-oss-120b", "GPT-OSS 120B · deep"],
-    ["llama-3.3-70b-versatile", "Llama 3.3 70B"],
-    ["llama-3.1-8b-instant", "Llama 3.1 8B · instant"],
-    ["qwen/qwen3-32b", "Qwen3 32B"],
-    ["moonshotai/kimi-k2-instruct", "Kimi K2"],
-  ];
   const PERSONAS = ["default", "coder", "summarizer", "tutor", "hacker"];
-  /* Persona system prompts, only needed for local Ollama (server applies its own). */
+  /* Persona system prompts, only needed for Local AI mode (server applies its own). */
   const PERSONA_PROMPTS = {
     coder: "You are an expert programmer. Give correct, idiomatic code with brief explanations.",
     summarizer: "You summarize concisely: key points first, no fluff.",
@@ -40,11 +33,15 @@
   ];
 
   let busy = false;
+  let activeStop = null; /* stops stream + reveal + speech for the live reply */
+  let chatGen = 0; /* bumped on clear/load so a late reply can't resurrect */
+  /* Shared with app.js's speak-replies observer: while busy it must not read
+     a partial paced reveal aloud; suppress holds text the user stopped. */
+  window.NexusAiSpeech = { busy: false, suppress: "" };
   let pendingFiles = []; /* {name, content, truncated} */
   let currentChatId = null;
 
   /* ---------- small helpers ---------- */
-  const modelLabel = (id) => (MODELS.find(([m]) => m === id) || [id, id])[1];
   const localAi = () => Mega.store("nexus2-localai", {}) || {};
   function memoryFacts() {
     const v = Mega.store("nexus2-ai-memory", []);
@@ -120,7 +117,7 @@
     if (b && typeof copyText === "function") copyText(b.parentElement.querySelector("pre")?.textContent || "", b);
   });
 
-  /* ---------- streaming (server /api/ai or local Ollama) ---------- */
+  /* ---------- streaming (server /api/ai or Local AI) ---------- */
   async function readNdjson(res, extract, onToken) {
     const reader = res.body.getReader(), dec = new TextDecoder();
     let buf = "", acc = "";
@@ -141,11 +138,12 @@
     handle(buf);
     return acc;
   }
-  async function streamChat({ messages, model, persona, forceServer, onToken }) {
+  async function streamChat({ messages, persona, signal, onToken }) {
     const local = localAi();
-    if (!forceServer && local.enabled) {
+    if (local.enabled) {
       const base = String(local.url || "http://localhost:11434").replace(/\/+$/, "");
-      const localModel = local.model || "llama3.2:3b";
+      const localModel = String(local.model || "").trim();
+      if (!localModel) throw new Error("Local AI is on but no local model name is set — add one in Mega \u2192 Security, or turn Local AI off.");
       let msgs = messages.map((m) => ({ ...m }));
       if (persona && persona !== "default" && PERSONA_PROMPTS[persona]) {
         if (msgs[0]?.role === "system") msgs[0].content = PERSONA_PROMPTS[persona] + "\n\n" + msgs[0].content;
@@ -154,18 +152,20 @@
       let res;
       try {
         res = await fetch(base + "/api/chat", {
-          method: "POST", headers: { "Content-Type": "application/json" },
+          method: "POST", headers: { "Content-Type": "application/json" }, signal,
           body: JSON.stringify({ model: localModel, messages: msgs, stream: true }),
         });
-      } catch {
-        throw new Error(`Could not reach local Ollama at ${base}. Is Ollama running? Browsers also block this unless Ollama allows the origin — start it with OLLAMA_ORIGINS=* (or turn off Local AI in Mega → Security).`);
+      } catch (e) {
+        if (e && e.name === "AbortError") throw e;
+        throw new Error(`Could not reach your Local AI at ${base}. Is it running, and does it allow this site's origin? (Or turn off Local AI in Mega \u2192 Security.)`);
       }
-      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Ollama HTTP ${res.status} — is model "${localModel}" pulled?`); }
+      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Local AI HTTP ${res.status} \u2014 is your local model downloaded?`); }
       return readNdjson(res, (o) => o.message?.content || "", onToken);
     }
+    /* Nexus AI(R): one default model, chosen by the server. No model is sent. */
     const res = await fetch("/api/ai", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages, model, persona }),
+      method: "POST", headers: { "Content-Type": "application/json" }, signal,
+      body: JSON.stringify({ messages, persona }),
     });
     if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `AI failed (HTTP ${res.status}).`); }
     return readNdjson(res, (o) => o.content || "", onToken);
@@ -202,11 +202,12 @@
   bar.style.cssText = "margin:0 0 10px";
   const selStyle = "background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px;max-width:100%";
   bar.innerHTML =
-    `<select id="megaAiModel" title="AI model" style="${selStyle}">${MODELS.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("")}</select>` +
     `<select id="megaAiPersona" title="AI persona" style="${selStyle}">${PERSONAS.map((p) => `<option value="${p}">${p.charAt(0).toUpperCase() + p.slice(1)}</option>`).join("")}</select>` +
+    `<label class="muted small" title="How fast Nexus AI speaks replies aloud">🔊 Voice <input type="range" id="megaAiTtsRate" min="0.6" max="1.2" step="0.05" value="0.85" style="width:90px;vertical-align:middle"> <span id="megaAiTtsRateVal">0.85×</span></label>` +
+    `<label class="muted small" title="How fast reply text appears">⌨ Text <select id="megaAiReveal" style="${selStyle}"><option value="slow">Slow</option><option value="normal" selected>Normal</option><option value="fast">Fast</option></select></label>` +
+    `<button type="button" class="btn ghost" data-ai-act="stop" id="megaAiStop" hidden>⏹ Stop</button>` +
     `<button type="button" class="btn ghost" data-ai-act="memory">🧠 Memory</button>` +
     `<button type="button" class="btn ghost" data-ai-act="prompts">✨ Prompts</button>` +
-    `<button type="button" class="btn ghost" data-ai-act="arena">⚔ Arena</button>` +
     `<button type="button" class="btn ghost" data-ai-act="chats">🗂 Chats</button>` +
     `<button type="button" class="btn ghost" data-ai-act="file" title="Attach a .txt/.json/.csv/.js file (or drag one onto the chat)">📎 File</button>` +
     `<button type="button" class="btn ghost" data-ai-act="export">⬇ Export MD</button>` +
@@ -221,15 +222,28 @@
   chipsEl.hidden = true;
   chatEl.before(chipsEl);
 
-  const modelSel = q("#megaAiModel", bar), personaSel = q("#megaAiPersona", bar);
-  if (MODELS.some(([id]) => id === prefs.model)) modelSel.value = prefs.model;
+  const personaSel = q("#megaAiPersona", bar);
+  const ttsRateEl = q("#megaAiTtsRate", bar), revealSel = q("#megaAiReveal", bar);
+  const REVEAL_CPS = { slow: 22, normal: 40, fast: 100 }; /* chars/sec, paced reveal */
+  const clampRate = (v) => Math.min(1.2, Math.max(0.6, Number(v) || 0.85));
   if (PERSONAS.includes(prefs.persona)) personaSel.value = prefs.persona;
-  const savePrefs = () => Mega.setStore("nexus2-ai-prefs", { model: modelSel.value, persona: personaSel.value });
-  modelSel.onchange = savePrefs;
+  ttsRateEl.value = String(clampRate(prefs.ttsRate));
+  if (REVEAL_CPS[prefs.reveal]) revealSel.value = prefs.reveal;
+  const paintRate = () => { q("#megaAiTtsRateVal", bar).textContent = clampRate(ttsRateEl.value).toFixed(2) + "×"; };
+  paintRate();
+  /* Prefs carry no model any more (one Nexus AI(R) default); rewriting here
+     also drops any model saved by an older version. */
+  const savePrefs = () => Mega.setStore("nexus2-ai-prefs",
+    { persona: personaSel.value, ttsRate: clampRate(ttsRateEl.value), reveal: revealSel.value });
+  savePrefs();
   personaSel.onchange = savePrefs;
+  revealSel.onchange = savePrefs;
+  ttsRateEl.addEventListener("input", () => { paintRate(); savePrefs(); });
+  /* app.js's speak-replies observer reads the live rate from here. */
+  window.NexusAiTtsRate = () => clampRate(ttsRateEl.value);
   function refreshLocalBadge() {
     const local = localAi();
-    q("#megaAiLocal", bar).textContent = local.enabled ? `🏠 Local AI: ${local.model || "llama3.2:3b"}` : "";
+    q("#megaAiLocal", bar).textContent = local.enabled ? "🏠 Local AI" : "";
   }
   refreshLocalBadge();
   window.addEventListener("focus", refreshLocalBadge);
@@ -311,6 +325,8 @@
     chatEl.scrollTop = 1e9;
   }
   function clearChat() {
+    if (activeStop) activeStop();
+    chatGen++;
     history.length = 0;
     currentChatId = null;
     pendingFiles = [];
@@ -324,14 +340,19 @@
     if (!msgs.length) { Mega.toast("Nothing to export yet"); return; }
     const firstUser = msgs.find((m) => m.role === "user");
     const title = titleHint || autoTitle(firstUser?.content);
-    const md = `# ${title}\n\n_Exported ${new Date().toLocaleString()} · ${modelLabel(modelSel.value)} · persona: ${personaSel.value}_\n\n` +
+    const md = `# ${title}\n\n_Exported ${new Date().toLocaleString()} · Nexus AI® · persona: ${personaSel.value}_\n\n` +
       msgs.map((m) => `## ${m.role === "user" ? "You" : "Nexus AI"}\n\n${m.content}`).join("\n\n") + "\n";
     Mega.download(`${slug(title)}-${new Date().toISOString().slice(0, 10)}.md`, md, "text/markdown");
   }
 
-  /* ---------- main chat (intercepted submit) ---------- */
+  /* ---------- main chat (intercepted submit) ----------
+     Reply text is revealed at a paced typewriter rate (Slow 22 / Normal 40 /
+     Fast 100 chars/sec) instead of appearing as fast as it streams in.
+     The Stop button aborts the stream, jumps the reveal to the full text
+     received so far, and silences speech. History, stats and the saved
+     chat always use that full received text, never the partial reveal. */
   async function handleChat() {
-    if (busy) { Mega.toast("Nexus AI is still replying…"); return; }
+    if (busy) { Mega.toast("Nexus AI is still replying… (⏹ Stop ends it)"); return; }
     const text = inputEl.value.trim();
     const promptsCmd = text.match(/^\/prompts\b\s*(.*)$/i);
     if (promptsCmd) { inputEl.value = ""; openPrompts(promptsCmd[1].trim()); return; }
@@ -362,34 +383,85 @@
 
     refreshLocalBadge();
     const local = localAi();
-    const label = local.enabled ? `🏠 ${local.model || "llama3.2:3b"}` : modelLabel(modelSel.value);
+    const label = local.enabled ? "🏠 Local AI" : "";
     const out = bubble("Thinking…", "ai");
-    /* app.js already speaks the last .bubble.ai when #ttsToggle is checked,
-       so we don't speak here too (that would double-speak). While TTS is on,
-       hold the streaming render until the reply is complete so the observer
-       doesn't read a partial reply aloud. */
-    const deferRender = !!$("#ttsToggle")?.checked;
+    const gen = chatGen;
     busy = true;
+    window.NexusAiSpeech.busy = true; /* app.js must not speak a partial reveal */
+    window.NexusAiSpeech.suppress = "";
+    const stopBtn = q("#megaAiStop", bar);
+    if (stopBtn) stopBtn.hidden = false;
     const t0 = performance.now();
-    let rafPending = false;
+    let streamMs = 0;
+
+    const ctrl = new AbortController();
+    const reveal = { acc: "", shown: 0, streamDone: false, stopped: false, timer: null, resolve: null };
+    const revealDone = new Promise((r) => { reveal.resolve = r; });
+    const renderReveal = () => {
+      out.innerHTML = renderMd(reveal.acc.slice(0, reveal.shown));
+      chatEl.scrollTop = 1e9;
+    };
+    const finishReveal = () => {
+      if (reveal.timer) { clearInterval(reveal.timer); reveal.timer = null; }
+      reveal.shown = reveal.acc.length;
+      if (reveal.acc) renderReveal();
+      reveal.resolve();
+    };
+    const tick = () => {
+      const cps = REVEAL_CPS[revealSel.value] || 40;
+      if (reveal.shown < reveal.acc.length) {
+        reveal.shown = Math.min(reveal.acc.length, reveal.shown + Math.max(1, Math.round(cps / 20)));
+        renderReveal();
+      }
+      if (reveal.streamDone && reveal.shown >= reveal.acc.length) finishReveal();
+    };
+    reveal.timer = setInterval(tick, 50);
+    activeStop = () => {
+      if (reveal.stopped) return;
+      reveal.stopped = true;
+      try { ctrl.abort(); } catch {}
+      try { speechSynthesis.cancel(); } catch {}
+      finishReveal(); /* jump to full text received so far */
+    };
+
     try {
-      const acc = await streamChat({
-        messages: sent, model: modelSel.value, persona: personaSel.value,
-        onToken: (tok, full) => {
-          if (deferRender || rafPending) return;
-          rafPending = true;
-          requestAnimationFrame(() => { rafPending = false; out.innerHTML = renderMd(full); chatEl.scrollTop = 1e9; });
-        },
-      });
-      if (!acc) throw new Error("AI returned an empty reply.");
-      out.innerHTML = renderMd(acc);
-      history.push({ role: "assistant", content: acc });
-      statsLine(out, acc, performance.now() - t0, label);
+      let acc = "";
+      try {
+        acc = await streamChat({
+          messages: sent, persona: personaSel.value, signal: ctrl.signal,
+          onToken: (tok, full) => { reveal.acc = full; },
+        });
+      } catch (err) {
+        if (!reveal.stopped) throw err;
+        acc = reveal.acc; /* partial reply the user chose to stop */
+      }
+      streamMs = performance.now() - t0;
+      reveal.acc = acc || reveal.acc;
+      reveal.streamDone = true;
+      if (!reveal.acc && !reveal.stopped) throw new Error("AI returned an empty reply.");
+      await revealDone; /* paced reveal, or Stop jumping to the end */
+      if (gen !== chatGen) return; /* chat was cleared/loaded meanwhile */
+      if (reveal.acc) {
+        out.innerHTML = renderMd(reveal.acc);
+        history.push({ role: "assistant", content: reveal.acc });
+        statsLine(out, reveal.acc, streamMs || performance.now() - t0,
+          (label ? label + " · " : "") + (reveal.stopped ? "⏹ stopped" : ""));
+      } else {
+        out.textContent = "⏹ Stopped.";
+      }
+      /* A stopped reply is not read aloud; a finished one is (at the slow
+         voice rate) by app.js's observer once busy clears below. */
+      window.NexusAiSpeech.suppress = reveal.stopped ? out.textContent : "";
       saveChat();
     } catch (err) {
-      out.textContent = err.message || "AI failed.";
+      if (reveal.timer) { clearInterval(reveal.timer); reveal.timer = null; }
+      if (gen === chatGen) out.textContent = err.message || "AI failed.";
+      window.NexusAiSpeech.suppress = out.textContent;
     } finally {
       busy = false;
+      activeStop = null;
+      window.NexusAiSpeech.busy = false;
+      if (stopBtn) stopBtn.hidden = true;
       chatEl.scrollTop = 1e9;
     }
   }
@@ -521,6 +593,8 @@
         exp = e.target.closest("[data-chat-export]");
       const chats = savedChats();
       if (load) {
+        if (activeStop) activeStop();
+        chatGen++;
         const c = chats[Number(load.dataset.chatLoad)];
         history.length = 0;
         (c.messages || []).filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
@@ -541,91 +615,14 @@
     });
   }
 
-  /* ---------- model arena ---------- */
-  function openArena() {
-    const wins = () => Mega.store("nexus2-arena-wins", {}) || {};
-    const opts = (sel) => MODELS.map(([id, label]) => `<option value="${esc(id)}"${id === sel ? " selected" : ""}>${esc(label)}</option>`).join("");
-    const body = Mega.modal("⚔ Model arena", `
-      <p class="muted small">Same prompt, two models, side by side. Vote for the better answer — wins are tallied in this browser.</p>
-      <textarea id="arenaPrompt" placeholder="Prompt for both models…"></textarea>
-      <div class="mega-row">
-        <select id="arenaA">${opts(modelSel.value)}</select>
-        <span class="muted">vs</span>
-        <select id="arenaB">${opts(modelSel.value === MODELS[1][0] ? MODELS[0][0] : MODELS[1][0])}</select>
-        <button class="btn" id="arenaRun">▶ Run both</button>
-      </div>
-      <div class="mega-arena">
-        ${[0, 1].map((i) => `<div class="mega-col" id="arenaCol${i}">
-          <strong id="arenaHead${i}"></strong>
-          <div class="mega-pre" id="arenaOut${i}" style="margin-top:8px">Waiting…</div>
-          <div class="muted small" id="arenaStats${i}"></div>
-          <button class="btn ghost" data-arena-vote="${i}" disabled>🏆 This one wins</button>
-        </div>`).join("")}
-      </div>
-      <p class="muted small" id="arenaTally"></p>`);
-    const drawTally = () => {
-      const w = wins();
-      const rows = Object.entries(w).sort((a, b) => b[1] - a[1]);
-      q("#arenaTally", body).textContent = rows.length
-        ? "🏆 Arena wins: " + rows.map(([id, n]) => `${modelLabel(id)} ×${n}`).join(" · ") : "";
-    };
-    drawTally();
-    let arenaModels = [null, null], voted = false;
-    q("#arenaRun", body).onclick = async () => {
-      const prompt = q("#arenaPrompt", body).value.trim();
-      if (!prompt) { Mega.toast("Type a prompt first"); return; }
-      arenaModels = [q("#arenaA", body).value, q("#arenaB", body).value];
-      voted = false;
-      const runBtn = q("#arenaRun", body);
-      runBtn.disabled = true;
-      const messages = withMemory([{ role: "user", content: prompt }]);
-      const runOne = async (i) => {
-        const out = q("#arenaOut" + i, body), head = q("#arenaHead" + i, body), stats = q("#arenaStats" + i, body);
-        head.textContent = modelLabel(arenaModels[i]);
-        q("#arenaCol" + i, body).style.borderColor = "";
-        out.textContent = "Thinking…"; stats.textContent = "";
-        q(`[data-arena-vote="${i}"]`, body).disabled = true;
-        const t0 = performance.now();
-        try {
-          const acc = await streamChat({
-            messages, model: arenaModels[i], persona: personaSel.value, forceServer: true,
-            onToken: (tok, full) => { out.innerHTML = renderMd(full); },
-          });
-          out.innerHTML = renderMd(acc || "(empty reply)");
-          const words = acc.trim() ? acc.trim().split(/\s+/).length : 0;
-          const secs = Math.max(performance.now() - t0, 1) / 1000;
-          stats.textContent = `⏱ ${Math.round(performance.now() - t0)}ms · ${words} words · ${(words / secs).toFixed(1)} words/sec · ~${Math.ceil(acc.length / 4)} tokens`;
-        } catch (err) {
-          out.textContent = err.message || "Failed.";
-        }
-      };
-      await Promise.all([runOne(0), runOne(1)]);
-      runBtn.disabled = false;
-      body.querySelectorAll("[data-arena-vote]").forEach((b) => { b.disabled = false; });
-    };
-    body.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-arena-vote]");
-      if (!b || voted || !arenaModels[0]) return;
-      voted = true;
-      const i = Number(b.dataset.arenaVote);
-      const w = wins();
-      w[arenaModels[i]] = (w[arenaModels[i]] || 0) + 1;
-      Mega.setStore("nexus2-arena-wins", w);
-      q("#arenaCol" + i, body).style.borderColor = "var(--accent)";
-      body.querySelectorAll("[data-arena-vote]").forEach((x) => { x.disabled = true; });
-      drawTally();
-      Mega.toast("🏆 Win recorded for " + modelLabel(arenaModels[i]));
-    });
-  }
-
   /* ---------- wire controls + hub tools/commands ---------- */
   bar.addEventListener("click", (e) => {
     const b = e.target.closest("[data-ai-act]");
     if (!b) return;
     const act = b.dataset.aiAct;
-    if (act === "memory") openMemory();
+    if (act === "stop") { if (activeStop) activeStop(); }
+    else if (act === "memory") openMemory();
     else if (act === "prompts") openPrompts("");
-    else if (act === "arena") openArena();
     else if (act === "chats") openChats();
     else if (act === "file") q("#megaAiFile", bar).click();
     else if (act === "export") exportChat();
@@ -633,14 +630,12 @@
   });
   Mega.registerTool("ai-memory", "🧠 AI memory vault", openMemory);
   Mega.registerTool("ai-prompts", "✨ AI prompt templates", () => openPrompts(""));
-  Mega.registerTool("ai-arena", "⚔ AI model arena", openArena);
   Mega.registerTool("ai-chats", "🗂 Saved AI chats", openChats);
   Mega.registerTool("ai-export", "⬇ Export AI chat (Markdown)", () => exportChat());
   Mega.registerCommand("🧠 AI memory vault", openMemory);
   Mega.registerCommand("✨ AI prompt templates", () => openPrompts(""));
-  Mega.registerCommand("⚔ AI model arena", openArena);
   Mega.registerCommand("🗂 Saved AI chats", openChats);
   Mega.registerCommand("⬇ Export AI chat (Markdown)", () => exportChat());
 
-  window.MegaAi = { openMemory, openPrompts, openArena, openChats, exportChat, clearChat, autoTitle, renderMd };
+  window.MegaAi = { openMemory, openPrompts, openChats, exportChat, clearChat, autoTitle, renderMd, stopReply: () => { if (activeStop) activeStop(); } };
 })();
