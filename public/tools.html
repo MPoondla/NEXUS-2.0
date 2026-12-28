@@ -6,6 +6,7 @@
 <main class="main"><h1>Tools</h1>
 <div class="card" id="unlockCard"><h3>Admin unlock</h3>
 <p class="muted">Tools can run code and control your PC, so they need the separate admin password.</p>
+<p class="muted small" id="adminConfigured">Admin configured on server: checking…</p>
 <form id="unlockForm" class="row"><input id="adminPw" type="password" placeholder="Admin password" autocomplete="current-password"><button class="btn">Unlock</button></form>
 <p id="unlockMsg" class="err small"></p></div>
 
@@ -80,19 +81,24 @@
 <div class="row" style="margin-top:10px"><button class="btn" id="dataAnalyze">Analyze</button><button class="btn ghost" id="dataSummarize">AI summarize</button><button class="btn ghost" id="dataDownload">Download analysis</button></div>
 <pre id="dataOut"></pre><div id="dataTable"></div></div></section>
 
-<section class="panel" data-panel="Computer"><div class="card"><h3>Computer control</h3>
-<p class="muted small">Needs the Windows companion running on your PC (PC on + logged in). Emergency stop: close the companion window or press Ctrl+C in it.</p>
+<section class="panel" data-panel="Computer"><div class="card"><h3>🖥️ Computer control — Nexus AI® + companion</h3>
+<p class="muted small">AI proposes, <b>you approve</b>, companion does it. Nothing runs without your approval; approvals expire in 5 minutes and stale commands never execute. PC must be on + logged in with the companion running. Emergency stop: close the companion window, Ctrl+C in it, or create <code>nexus-companion.stop</code> next to it.</p>
 <p id="companionStatus" class="small"></p>
-<div class="row"><a class="btn ghost" href="/api/companion-download" style="text-decoration:none">Download nexus-companion.ps1</a>
-<button class="btn ghost" id="compRefresh">Refresh status</button><button class="btn" data-comp="screenshot">Screenshot</button><button class="btn ghost" data-comp="stop">Stop companion</button></div>
+<div class="row"><a class="btn ghost" href="/api/companion-download?file=companion" style="text-decoration:none">⬇ nexus-companion.js</a>
+<a class="btn ghost" href="/api/companion-download?file=setup" style="text-decoration:none">⬇ Setup (double-click)</a>
+<a class="btn ghost" href="/api/companion-download?file=doc" style="text-decoration:none">⬇ Setup guide</a>
+<button class="btn ghost" id="compRefresh">Refresh status</button><button class="btn ghost" id="compClear">Clear queue</button></div>
+<h4 style="margin:14px 0 6px">🤖 Ask Nexus AI to control my PC (approval required)</h4>
+<div class="row"><input id="compGoal" placeholder="e.g. Open Notepad and type hello, then screenshot" style="flex:1"><button class="btn" id="compPropose">AI propose steps</button></div>
+<div id="compPending"></div>
+<h4 style="margin:14px 0 6px">Manual control</h4>
+<div class="row"><button class="btn" data-comp="screenshot">📸 Screenshot</button><button class="btn ghost" data-comp="system_info">System info</button><button class="btn ghost" data-comp="list_files">List home files</button><button class="btn ghost" data-comp="lock">🔒 Lock PC</button><button class="btn ghost" data-comp="stop">Stop companion</button></div>
 <img id="compShot" class="preview" alt="" style="display:none;margin-top:10px">
 <div class="row" style="margin-top:12px"><input id="compUrl" placeholder="https://example.com"><button class="btn ghost" data-comp="open_url">Open URL</button></div>
 <div class="row" style="margin-top:10px"><input id="compApp" placeholder="App, e.g. notepad"><button class="btn ghost" data-comp="open_app">Open app</button></div>
 <div class="row" style="margin-top:10px"><input id="compX" type="number" placeholder="X"><input id="compY" type="number" placeholder="Y"><button class="btn ghost" data-comp="mouse_move">Move mouse</button><button class="btn ghost" data-comp="mouse_click">Click there</button></div>
 <div class="row" style="margin-top:10px"><input id="compType" placeholder="Text to type"><button class="btn ghost" data-comp="type_text">Type</button></div>
 <div class="row" style="margin-top:10px"><input id="compKey" placeholder="Key, e.g. ENTER"><button class="btn ghost" data-comp="key_press">Press key</button></div>
-<textarea id="compPs" placeholder="PowerShell command (only ones you approve)" style="margin-top:10px"></textarea>
-<div class="row" style="margin-top:10px"><button class="btn" data-comp="powershell">Run PowerShell</button></div>
 <pre id="compOut"></pre></div></section>
 
 <section class="panel" data-panel="Utilities"><div class="card"><h3>Utilities</h3>

@@ -1,0 +1,115 @@
+/* 🪐 Nexus Playground A — Gravity / X-Ray / Tear / Clay. Dark only, pga- prefix. */
+.pga-controls{margin-top:12px}
+.pga-link{color:var(--fs-accent)}
+.pga-chip-on{border-color:var(--fs-accent)!important;color:var(--fs-accent)!important}
+.pga-slider-label{display:flex;align-items:center;gap:10px;color:var(--fs-muted);font-size:13px;flex:1;min-width:200px}
+.pga-slider-label .fs-slider{flex:1;width:auto}
+
+/* ---------- 1. Gravity Well ---------- */
+.pga-arena{position:relative;height:500px;margin-top:14px;border:1px solid var(--fs-border);border-radius:18px;overflow:hidden;touch-action:none;
+  background:radial-gradient(ellipse 70% 55% at 50% 115%,rgba(120,178,255,.16),transparent 65%),radial-gradient(circle at 18% 22%,rgba(192,132,252,.10),transparent 42%),#101114}
+.pga-arena-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--fs-muted);line-height:1.7;padding:24px;font-size:14px}
+.pga-gcard{position:absolute;left:0;top:0;box-sizing:border-box;background:linear-gradient(160deg,#2b2d33,#222328);border:1px solid var(--fs-border);border-radius:14px;
+  padding:11px 13px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 10px 26px rgba(0,0,0,.45);will-change:transform}
+.pga-gcard:hover{border-color:var(--fs-accent)}
+.pga-gcard.pga-dragging{cursor:grabbing;border-color:var(--fs-accent);box-shadow:0 18px 40px rgba(0,0,0,.6)}
+.pga-gcard.pga-selected{border-color:var(--fs-gold);box-shadow:0 0 0 2px rgba(251,191,36,.55),0 10px 26px rgba(0,0,0,.45)}
+.pga-gcard.pga-smashing{border-color:var(--fs-accent2);box-shadow:0 0 0 3px rgba(192,132,252,.6),0 0 34px rgba(192,132,252,.55)}
+.pga-gcard-merged{background:linear-gradient(160deg,#33264d,#232733);border-color:var(--fs-accent2)}
+.pga-gdomain{color:var(--fs-accent);font-size:11px;text-transform:uppercase;letter-spacing:.8px;margin-bottom:4px;word-break:break-all}
+.pga-gtitle{display:block;font-size:14.5px;line-height:1.35;color:var(--fs-text)}
+.pga-gtitle:hover{color:var(--fs-accent);text-decoration:underline}
+.pga-gsnip{color:var(--fs-muted);font-size:12.5px;line-height:1.45;margin-top:5px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.pga-ghint{color:#6f757d;font-size:10.5px;margin-top:7px}
+.pga-merge-panel{margin-top:14px;border:1px solid var(--fs-accent2);border-radius:16px;padding:16px;background:linear-gradient(160deg,rgba(192,132,252,.10),rgba(120,178,255,.05)),var(--fs-card2)}
+.pga-panel-title{font-weight:700;font-size:16px}
+.pga-panel-text{margin-top:8px}
+
+/* ---------- 2. X-Ray Truth Lens ---------- */
+.pga-x-summary{border:1px solid var(--fs-border);border-radius:14px;padding:13px 15px;background:var(--fs-card2)}
+.pga-x-honest{color:var(--fs-gold)}
+.pga-x-stage{position:relative;margin-top:14px;border:1px solid var(--fs-border);border-radius:18px;background:#101114;min-height:180px;overflow:hidden}
+.pga-x-stage.pga-x-lens-on{touch-action:none;cursor:none}
+.pga-x-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:12px;padding:14px}
+.pga-x-overlay{position:absolute;inset:0;pointer-events:none;background:#0b1a14;clip-path:circle(0 at 0 0)}
+.pga-x-card{display:flex;flex-direction:column;gap:5px;height:168px;box-sizing:border-box;overflow:hidden;text-align:left;
+  background:var(--fs-card2);border:1px solid var(--fs-border);border-radius:14px;padding:13px 14px;color:var(--fs-text);font:inherit;font-size:13.5px;line-height:1.45}
+button.pga-x-card{cursor:pointer}
+button.pga-x-card:hover{border-color:var(--fs-accent)}
+.pga-x-card strong{font-size:14.5px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.pga-x-domain{color:var(--fs-accent);font-size:11px;text-transform:uppercase;letter-spacing:.7px;word-break:break-all}
+.pga-x-snip{color:var(--fs-muted);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.pga-x-card-xray{background:#0e241b;border-color:#1f5c40;color:#d7f5e3}
+.pga-x-card-xray .pga-x-domain{color:var(--fs-good)}
+.pga-x-card-xray .pga-x-snip{color:#9fd8bb;-webkit-line-clamp:3}
+.pga-x-mark{background:rgba(248,113,113,.4);color:#ffe1e1;border-radius:3px;padding:0 2px}
+.pga-x-bias{color:var(--fs-bad);font-size:11.5px;margin-top:auto}
+.pga-x-bias-none{color:var(--fs-good)}
+.pga-x-lens{position:absolute;border:2px solid var(--fs-good);border-radius:50%;pointer-events:none;z-index:3;
+  box-shadow:0 0 0 3px rgba(52,211,153,.25),0 0 42px rgba(52,211,153,.45),inset 0 0 42px rgba(52,211,153,.18)}
+.pga-x-lens:focus{outline:2px solid var(--fs-accent);outline-offset:3px}
+.pga-x-empty{padding:34px 22px;text-align:center;color:var(--fs-muted);line-height:1.7;font-size:14px}
+
+/* ---------- 3. Liquid Page Tear ---------- */
+.pga-tear-wrap{--pga-stretch:0;position:relative;display:flex;margin-top:14px;border:1px solid var(--fs-border);border-radius:18px;background:#101114;overflow:hidden;min-height:340px}
+.pga-pane{box-sizing:border-box;padding:16px;min-width:0;overflow:hidden;flex:0 0 100%}
+.pga-pane-b{background:linear-gradient(180deg,rgba(192,132,252,.07),transparent 55%)}
+.pga-tear-anim .pga-pane,.pga-tear-anim .pga-tear-grip,.pga-tear-anim .pga-tear-edge{transition:flex-basis .45s cubic-bezier(.2,.9,.25,1),left .45s cubic-bezier(.2,.9,.25,1)}
+.pga-pane-label{color:var(--fs-accent2);font-size:12px;text-transform:uppercase;letter-spacing:1.1px;margin-bottom:10px}
+.pga-pane-row .fs-input{min-width:0}
+.pga-pane-results{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.pga-tear-card{display:flex;flex-direction:column;gap:4px;text-align:left;background:var(--fs-card2);border:1px solid var(--fs-border);border-radius:13px;
+  padding:12px 13px;color:var(--fs-text);font:inherit;font-size:13.5px;line-height:1.45;cursor:pointer}
+.pga-tear-card:hover{border-color:var(--fs-accent)}
+.pga-tear-card strong{font-size:14.5px;line-height:1.35}
+.pga-tear-edge{position:absolute;top:0;bottom:0;width:30px;margin-left:-15px;pointer-events:none;opacity:0;z-index:2;filter:url(#pga-goo);
+  transform:scaleX(calc(1 + var(--pga-stretch) * 1.6)) skewY(calc(var(--pga-stretch) * 4deg))}
+.pga-tear-edge i{position:absolute;left:50%;width:22px;height:22px;margin-left:-11px;border-radius:50%;
+  background:radial-gradient(circle at 35% 35%,#bcd7ff,var(--fs-accent) 55%,#3b6fb8)}
+.pga-tear-edge i:nth-child(1){top:6%}.pga-tear-edge i:nth-child(2){top:26%;width:30px;height:30px;margin-left:-15px}
+.pga-tear-edge i:nth-child(3){top:47%}.pga-tear-edge i:nth-child(4){top:68%;width:28px;height:28px;margin-left:-14px}
+.pga-tear-edge i:nth-child(5){top:87%}
+.pga-tearing .pga-tear-edge{opacity:1!important}
+.pga-tear-grip{position:absolute;top:50%;left:100%;transform:translate(-100%,-50%);z-index:4;touch-action:none;cursor:ew-resize;user-select:none;-webkit-user-select:none;
+  writing-mode:vertical-rl;background:linear-gradient(180deg,#3b6fb8,var(--fs-accent));color:#0b1c33;border:0;border-radius:999px;
+  padding:16px 7px;font:inherit;font-size:13px;font-weight:700;letter-spacing:1.5px;box-shadow:0 0 24px rgba(120,178,255,.5)}
+.pga-tear-grip:hover{filter:brightness(1.12)}
+.pga-tear-grip:focus-visible{outline:2px solid var(--fs-gold);outline-offset:2px}
+.pga-tear-grip.pga-grip-divider{transform:translate(-50%,-50%);padding:16px 5px}
+
+/* ---------- 4. Thought-Sculpting Clay ---------- */
+.pga-clay-stage{display:flex;flex-direction:column;align-items:center;gap:14px;padding:30px 16px 20px;margin-top:14px;
+  border:1px solid var(--fs-border);border-radius:18px;background:radial-gradient(ellipse 60% 60% at 50% 42%,rgba(120,178,255,.10),transparent 70%),#101114}
+.pga-clay-sphere{position:relative;border-radius:50%;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;
+  display:flex;align-items:center;justify-content:center;text-align:center;overflow:hidden;
+  transition:width .55s cubic-bezier(.2,.9,.3,1.2),height .55s cubic-bezier(.2,.9,.3,1.2),box-shadow .55s ease,background .55s ease}
+.pga-clay-sphere:focus-visible{outline:2px solid var(--fs-accent);outline-offset:4px}
+.pga-clay-sphere.pga-clay-grabbed{cursor:grabbing}
+.pga-clay-shine{position:absolute;inset:0;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle at 32% 26%,rgba(255,255,255,.55),rgba(255,255,255,0) 42%),radial-gradient(circle at 72% 82%,rgba(0,0,0,.5),transparent 55%)}
+.pga-clay-label{position:relative;z-index:1;color:#fff;font-weight:700;font-size:15px;line-height:1.3;padding:0 18%;text-shadow:0 2px 10px rgba(0,0,0,.65);word-break:break-word}
+.pga-clay-depth{color:var(--fs-muted);font-size:13.5px;text-align:center}
+.pga-clay-depth strong{color:var(--fs-accent)}
+.pga-c-slider{margin-top:14px}
+.pga-c-out{transition:opacity .17s ease;border:1px solid var(--fs-border);border-radius:14px;padding:15px 17px;background:var(--fs-card2)}
+/* depth morphs: size + glow + texture grow with level */
+.pga-clay-l0 .pga-clay-sphere{width:104px;height:104px;background:radial-gradient(circle at 38% 32%,#cfe6ff,#7fb2e8 55%,#3f6ea8);box-shadow:0 0 26px rgba(127,178,232,.35)}
+.pga-clay-l1 .pga-clay-sphere{width:132px;height:132px;background:radial-gradient(circle at 38% 32%,#b9dcff,#5f9fe8 55%,#2f5f9e);box-shadow:0 0 38px rgba(95,159,232,.45)}
+.pga-clay-l2 .pga-clay-sphere{width:164px;height:164px;background:radial-gradient(circle at 38% 32%,#a5ccff,#4a86e0 52%,#274e8f),repeating-radial-gradient(circle at 50% 50%,rgba(255,255,255,.05) 0 6px,transparent 6px 12px);box-shadow:0 0 54px rgba(74,134,224,.55)}
+.pga-clay-l3 .pga-clay-sphere{width:198px;height:198px;background:radial-gradient(circle at 38% 32%,#d3b8ff,#8b5fe0 52%,#452a86),repeating-conic-gradient(from 20deg at 50% 50%,rgba(255,255,255,.06) 0 9deg,transparent 9deg 18deg);box-shadow:0 0 74px rgba(139,95,224,.65)}
+.pga-clay-l4 .pga-clay-sphere{width:234px;height:234px;background:radial-gradient(circle at 38% 32%,#ffd9a0,#e08a3c 48%,#7a3c14),repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,255,255,.09) 0 6deg,transparent 6deg 12deg),repeating-radial-gradient(circle at 50% 50%,rgba(0,0,0,.10) 0 4px,transparent 4px 9px);box-shadow:0 0 104px rgba(224,138,60,.8)}
+.pga-clay-l4 .pga-clay-label{font-size:17px}
+
+/* ---------- small screens / reduced motion ---------- */
+@media(max-width:640px){
+  .pga-arena{height:460px}
+  .pga-x-list{grid-template-columns:1fr 1fr;padding:10px;gap:9px}
+  .pga-x-card{height:178px;padding:11px}
+  .pga-pane{padding:12px}
+  .pga-clay-l4 .pga-clay-sphere{width:196px;height:196px}
+  .pga-clay-l3 .pga-clay-sphere{width:172px;height:172px}
+}
+@media(prefers-reduced-motion:reduce){
+  .pga-clay-sphere,.pga-c-out{transition:none}
+  .pga-tear-anim .pga-pane,.pga-tear-anim .pga-tear-grip,.pga-tear-anim .pga-tear-edge{transition:none}
+}

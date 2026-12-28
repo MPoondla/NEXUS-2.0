@@ -1,0 +1,90 @@
+/* 🧠 Nexus Flagship — Neural Resonance · Instant Micro-Apps · Reverse-Search
+   Dark only. All classes prefixed fm- to avoid collisions with flagship.css. */
+
+/* ---------- shared ---------- */
+.fm-status{color:var(--fs-muted,#9aa0a6);font-size:13px;line-height:1.5}
+.fm-spacer{flex:1}
+.fm-hidden{display:none!important}
+
+/* ---------- 1 · Neural Resonance ---------- */
+.fm-res-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.fm-orb{position:relative;width:44px;height:44px;flex:0 0 auto;border-radius:50%;
+  background:radial-gradient(circle at 35% 35%,#bcd6ff 0%,var(--fs-accent,#78b2ff) 38%,var(--fs-accent2,#c084fc) 78%,#5b21b6 100%);
+  box-shadow:0 0 18px rgba(120,178,255,.45)}
+.fm-orb::before,.fm-orb::after{content:"";position:absolute;inset:0;border-radius:50%;
+  border:1px solid rgba(120,178,255,.55);animation:fm-pulse 3.2s ease-out infinite}
+.fm-orb::after{animation-delay:1.6s}
+.fm-orb.fm-static::before,.fm-orb.fm-static::after{animation:none;opacity:.35}
+@keyframes fm-pulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(1.9);opacity:0}}
+.fm-res-title{font-size:17px;font-weight:700;color:var(--fs-text,#e8eaed)}
+.fm-res-sub{color:var(--fs-muted,#9aa0a6);font-size:13px;line-height:1.5;margin-top:2px;max-width:640px}
+.fm-card{position:relative;display:flex;flex-direction:column;gap:2px}
+.fm-card:focus-visible{outline:2px solid var(--fs-accent,#78b2ff);outline-offset:2px}
+.fm-card-icon{font-size:20px;line-height:1.2}
+.fm-card-actions{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
+.fm-ask{border:1px solid var(--fs-border,#3c4043);background:transparent;color:var(--fs-accent,#78b2ff);
+  border-radius:999px;padding:5px 12px;font-size:12px;cursor:pointer}
+.fm-ask:hover{border-color:var(--fs-accent,#78b2ff)}
+.fm-answer{margin-top:16px;border:1px solid var(--fs-border,#3c4043);border-radius:16px;
+  background:var(--fs-card2,#26272b);padding:16px 18px}
+.fm-answer h3{margin:0 0 8px;font-size:16px;color:var(--fs-text,#e8eaed)}
+.fm-answer .fs-out{margin-top:0;color:var(--fs-text,#e8eaed)}
+.fm-home{border:1px solid var(--fs-border,#3c4043);border-radius:20px;background:var(--fs-card,#202124);
+  padding:16px 18px;color:var(--fs-text,#e8eaed)}
+.fm-home .fs-cards{grid-template-columns:repeat(auto-fill,minmax(200px,1fr));margin-top:10px}
+.fm-home-link{display:inline-block;margin-top:12px;color:var(--fs-accent,#78b2ff);
+  text-decoration:none;font-size:14px;font-weight:700}
+.fm-home-link:hover{text-decoration:underline}
+
+/* ---------- 2 · Instant Micro-Apps ---------- */
+.fm-chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.fm-gen-row{margin-top:12px}
+.fm-dots::after{content:"";animation:fm-dots 1.2s steps(4,end) infinite}
+.fm-dots.fm-static::after{content:"…";animation:none}
+@keyframes fm-dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"…"}}
+.fm-frame-wrap{margin-top:16px;border:1px solid var(--fs-border,#3c4043);border-radius:16px;overflow:hidden;background:#101114}
+.fm-frame-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;
+  background:var(--fs-card2,#26272b);border-bottom:1px solid var(--fs-border,#3c4043)}
+.fm-frame-name{font-weight:700;font-size:15px;color:var(--fs-text,#e8eaed);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:340px}
+.fm-frame{width:100%;height:480px;border:0;display:block;background:#17181a}
+.fm-saved{margin-top:20px}
+.fm-saved h3{margin:0 0 10px;font-size:16px;color:var(--fs-text,#e8eaed)}
+.fm-saved-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;
+  border:1px solid var(--fs-border,#3c4043);border-radius:14px;background:var(--fs-card2,#26272b);margin-bottom:8px}
+.fm-saved-name{font-weight:700;font-size:14px;color:var(--fs-text,#e8eaed);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px}
+.fm-saved-date{color:var(--fs-muted,#9aa0a6);font-size:12px}
+
+/* ---------- 3 · Reverse-Search ---------- */
+.fm-stats{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.fm-stat{border:1px solid var(--fs-border,#3c4043);background:var(--fs-card2,#26272b);
+  border-radius:999px;padding:6px 14px;font-size:13px;color:var(--fs-text,#e8eaed)}
+.fm-stat b{color:var(--fs-gold,#fbbf24)}
+.fm-puzzle-title{font-size:20px;font-weight:700;color:var(--fs-text,#e8eaed);margin:2px 0 4px}
+.fm-puzzle-kind{color:var(--fs-accent2,#c084fc);font-size:12px;text-transform:uppercase;letter-spacing:1.2px}
+.fm-clues{list-style:none;margin:14px 0;padding:0;display:flex;flex-direction:column;gap:10px}
+.fm-clue{border-left:3px solid var(--fs-accent,#78b2ff);background:var(--fs-card2,#26272b);
+  border-radius:0 12px 12px 0;padding:11px 14px;line-height:1.55;font-size:15px;color:var(--fs-text,#e8eaed)}
+.fm-clue b{color:var(--fs-accent,#78b2ff);margin-right:6px}
+.fm-clue.fm-new{animation:fm-fadein .5s ease}
+.fm-clue.fm-locked{border-left-color:var(--fs-border,#3c4043);color:var(--fs-muted,#9aa0a6)}
+@keyframes fm-fadein{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.fm-hint{border:1px dashed var(--fs-gold,#fbbf24);border-radius:12px;padding:11px 14px;
+  color:var(--fs-text,#e8eaed);line-height:1.55;font-size:14px;margin:0 0 14px}
+.fm-feedback{margin-top:14px;font-size:15px;line-height:1.55;color:var(--fs-text,#e8eaed)}
+.fm-feedback.fm-good{color:var(--fs-good,#34d399);font-weight:700}
+.fm-feedback.fm-bad{color:var(--fs-bad,#f87171)}
+.fm-answer-reveal{margin-top:14px;border:1px solid var(--fs-good,#34d399);border-radius:14px;
+  padding:14px 16px;line-height:1.6;color:var(--fs-text,#e8eaed);background:var(--fs-card2,#26272b)}
+.fm-answer-reveal b{color:var(--fs-good,#34d399)}
+
+/* ---------- motion / small screens ---------- */
+@media(prefers-reduced-motion:reduce){
+  .fm-orb::before,.fm-orb::after,.fm-dots::after,.fm-clue.fm-new{animation:none}
+}
+@media(max-width:640px){
+  .fm-frame{height:420px}
+  .fm-frame-name,.fm-saved-name{max-width:200px}
+  .fm-orb{width:36px;height:36px}
+}

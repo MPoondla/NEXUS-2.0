@@ -23,14 +23,18 @@ panels[0].classList.add("active");
 async function checkAdmin() {
   try {
     const d = await api("/api/admin/status", null, "GET");
-    if (!d.adminConfigured) { $("#unlockMsg").textContent = "Tools setup required: set NEXUS_ADMIN_PASSWORD (12+ characters) in the host environment, then redeploy."; return; }
+    const ind = $("#adminConfigured");
+    if (ind) ind.textContent = d.adminConfigured ? "Admin configured on server: yes ✅ — unlock with the exact NEXUS_ADMIN_PASSWORD from Render Environment." : "Admin configured on server: NO ❌ — set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.";
+    if (!d.adminConfigured) { $("#unlockMsg").textContent = d.hint || "Admin not configured on server."; return; }
     if (d.admin) { $("#unlockCard").style.display = "none"; $("#toolsArea").style.display = "block"; loadPlanning(); loadAudit(); compStatus(); }
-  } catch {}
+    else { $("#unlockCard").style.display = ""; $("#toolsArea").style.display = "none"; }
+  } catch (err) { $("#unlockMsg").textContent = "Could not check admin status: " + err.message + " (try refreshing / signing in again)"; }
 }
 $("#unlockForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  try { await api("/api/admin/unlock", { password: $("#adminPw").value }); $("#adminPw").value = ""; checkAdmin(); }
-  catch (err) { $("#unlockMsg").textContent = err.message; }
+  $("#unlockMsg").textContent = "Unlocking…";
+  try { await api("/api/admin/unlock", { password: $("#adminPw").value.trim() }); $("#adminPw").value = ""; $("#unlockMsg").textContent = "🔓 Admin unlocked."; checkAdmin(); }
+  catch (err) { $("#unlockMsg").textContent = err.message; checkAdmin(); }
 });
 checkAdmin();
 
@@ -208,16 +212,44 @@ $("#dataSummarize").onclick = async () => {
 };
 $("#dataDownload").onclick = () => download("nexus-analysis.json", JSON.stringify(dataAnalysis || {}, null, 2), "application/json");
 
-/* computer */
+/* computer: AI proposes -> admin approves -> companion executes */
 async function compStatus() {
   try {
     const d = await api("/api/computer/status", null, "GET");
-    $("#companionStatus").innerHTML = d.companionOnline ? "<span class='ok'>Companion online</span>" : "<span class='err'>Companion offline</span> — start nexus-companion.ps1 on your PC.";
+    const who = d.companion ? ` (${esc(d.companion.name)} v${esc(d.companion.version)})` : "";
+    $("#companionStatus").innerHTML = d.companionOnline
+      ? `<span class='ok'>🟢 Companion online${who}</span>`
+      : `<span class='err'>🔴 Companion offline</span> — run nexus-companion-setup.bat on your PC (see setup guide). Commands expire in 5 minutes; nothing stale runs later.`;
     if (d.screenshot) { $("#compShot").src = d.screenshot; $("#compShot").style.display = "block"; }
-    $("#compOut").textContent = d.commands.map((c) => `${c.createdAt} ${c.action} — ${c.status}${c.result ? "\n" + c.result : ""}`).join("\n\n");
+    const pend = d.pendingApprovals || [];
+    $("#compPending").innerHTML = pend.length ? "<h4 style='margin:12px 0 6px'>⏳ Waiting for your approval</h4>" + pend.map((c) =>
+      `<div class="row" style="align-items:center"><span>${c.danger ? "⚠️ " : ""}<b>${esc(c.action)}</b> ${esc(JSON.stringify(c.params || {}))}${c.why ? " — " + esc(c.why) : ""}</span>` +
+      `<button class="btn" data-approve="${esc(c.batchId)}" data-danger="${c.danger ? 1 : 0}">✅ Approve batch</button>` +
+      `<button class="btn ghost" data-deny="${esc(c.batchId)}">❌ Deny</button></div>`).join("") : "";
+    document.querySelectorAll("[data-approve]").forEach((b) => b.onclick = async () => {
+      const danger = b.dataset.danger === "1";
+      if (danger && !confirm("⚠️ This batch has a DANGEROUS action (delete/sleep/shutdown). Approve anyway?")) return;
+      try { await api("/api/computer/approve", { batchId: b.dataset.approve, confirm: danger }); $("#compOut").textContent = "Approved — companion is doing it. Refreshing…"; setTimeout(compStatus, 3000); }
+      catch (e) { $("#compOut").textContent = e.message; }
+    });
+    document.querySelectorAll("[data-deny]").forEach((b) => b.onclick = async () => {
+      try { await api("/api/computer/deny", { batchId: b.dataset.deny }); compStatus(); } catch (e) { $("#compOut").textContent = e.message; }
+    });
+    $("#compOut").textContent = d.commands.map((c) => `${c.createdAt} [${c.source}] ${c.action} — ${c.status}${c.result ? "\n" + c.result : ""}`).join("\n\n");
   } catch (e) { $("#companionStatus").textContent = e.message; }
 }
 $("#compRefresh").onclick = compStatus;
+$("#compClear").onclick = async () => { try { const d = await api("/api/computer/clear", {}); $("#compOut").textContent = `Cleared ${d.cleared} queued/pending command(s) — they will never run.`; compStatus(); } catch (e) { $("#compOut").textContent = e.message; } };
+$("#compPropose").onclick = async () => {
+  const goal = $("#compGoal").value.trim();
+  if (!goal) { $("#compOut").textContent = "Tell Nexus AI what to do on your PC first."; return; }
+  $("#compOut").textContent = "🧠 Nexus AI is planning safe steps…";
+  try {
+    const d = await api("/api/computer/ai-propose", { goal });
+    $("#compOut").textContent = `AI proposed ${d.steps.length} step(s). NOTHING runs until you approve below. Companion ${d.companionOnline ? "online" : "offline"}.`;
+    compStatus();
+  } catch (e) { $("#compOut").textContent = e.message; }
+};
 document.querySelectorAll("[data-comp]").forEach((b) => b.onclick = async () => {
   const action = b.dataset.comp;
   const params = {
@@ -225,13 +257,14 @@ document.querySelectorAll("[data-comp]").forEach((b) => b.onclick = async () => 
     mouse_move: { x: +$("#compX").value || 0, y: +$("#compY").value || 0 },
     mouse_click: { x: +$("#compX").value || 0, y: +$("#compY").value || 0 },
     type_text: { text: $("#compType").value }, key_press: { key: $("#compKey").value },
-    powershell: { command: $("#compPs").value },
+    list_files: { path: "~" },
   }[action] || {};
-  if (action === "powershell" && !confirm("Run this PowerShell command on your PC?")) return;
   if (action === "stop" && !confirm("Stop the companion? You must restart it on the PC to reconnect.")) return;
-  try { const d = await api("/api/computer/command", { action, params }); $("#compOut").textContent = `Queued ${action}. Companion ${d.companionOnline ? "online" : "offline — it will run when it connects"}. Refresh in a few seconds.`; setTimeout(compStatus, 3000); }
+  if (action === "lock" && !confirm("Lock your PC now?")) return;
+  try { const d = await api("/api/computer/command", { action, params }); $("#compOut").textContent = `Queued ${action}. Companion ${d.companionOnline ? "online" : "offline — expires in 5 minutes if it does not connect"}. Refresh in a few seconds.`; setTimeout(compStatus, 3000); }
   catch (e) { $("#compOut").textContent = e.message; }
 });
+compStatus();
 
 /* security */
 async function loadAudit() {

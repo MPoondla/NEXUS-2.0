@@ -29,11 +29,11 @@ Publish, then test sign-in inside the published page (not just the editor previe
 If Google refuses, change the number (`?v=2`) and retry. Never put a password in the URL.
 
 ## 4. Computer control (optional)
-1. Sign in → Tools → unlock admin → Computer tab → download `nexus-companion.ps1`.
-2. On your Windows PC:
-   `powershell -ExecutionPolicy Bypass -File .\nexus-companion.ps1 -Server https://YOUR-LINK`
-3. Type the same token as `NEXUS_COMPANION_TOKEN` when asked. Keep that window open.
-4. Emergency stop: close the companion window or press Ctrl+C.
+See `COMPANION-SETUP.md`: Tools → Computer control → download
+`nexus-companion.js` + `nexus-companion-setup.bat` to one folder on your PC,
+double-click the setup, paste the `NEXUS_COMPANION_TOKEN` value only into that
+window. AI steps require your approval in Tools. Emergency stop: close the
+companion window or press Ctrl+C. Never disable antivirus.
 
 ## Limits, plainly
 - Free host sleeps when idle (first visit can take ~1 minute) unless pinged; free hours/credit can run out

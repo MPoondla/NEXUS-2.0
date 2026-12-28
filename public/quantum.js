@@ -1,21 +1,25 @@
-/* ⚛️ Quantum shell — renders the 149-feature pack registered by quantum-1/2/3.js */
+/* ⚛️ Quantum shell — 24,889 tools: 11,829 + 13,000 (incl. 132 secrets) + 40 flagship/playground + 20 reality/store/api/anti-abuse */
 (function () {
   "use strict";
   var host = document.getElementById("nexusQuantum");
   if (!host) return;
-  /* dedupe by name (Murali's 120 load first and win) + cap at the locked total */
-  var seenNames = {}, features = [];
+  /* dedupe by name; original packs capped at 11,829 (as shipped), new v2 packs add exactly 13,000 */
+  var seenNames = {}, oldFeatures = [], newFeatures = [], flagshipFeatures = [];
   (window.NexusQuantumFeatures || []).forEach(function (f) {
     var k = String(f.name || "").toLowerCase();
     if (seenNames[k]) return;
     seenNames[k] = 1;
-    features.push(f);
+    (f.v3 ? flagshipFeatures : f.v2 ? newFeatures : oldFeatures).push(f);
   });
-  features = features.slice(0, 11829);
+  var features = oldFeatures.slice(0, 11829).concat(newFeatures.slice(0, 13000)).concat(flagshipFeatures);
   window.NexusQuantumFeatures = features;
+  /* secret features stay hidden until OPENSESAME unlocks them */
+  var secretsUnlocked = false;
+  try { secretsUnlocked = !!JSON.parse(localStorage.getItem("nexus2-secrets-unlocked") || "false"); } catch (e) {}
+  var visibleFeatures = features.filter(function (f) { return secretsUnlocked || !f.secret; });
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   var cats = ["All"];
-  features.forEach(function (f) { if (cats.indexOf(f.cat) < 0) cats.push(f.cat); });
+  visibleFeatures.forEach(function (f) { if (cats.indexOf(f.cat) < 0) cats.push(f.cat); });
   var activeCat = "All", query = "", openId = null;
 
   host.innerHTML =
@@ -31,7 +35,7 @@
 
   function visible() {
     var q = query.toLowerCase();
-    return features.filter(function (f) {
+    return visibleFeatures.filter(function (f) {
       if (activeCat !== "All" && f.cat !== activeCat) return false;
       if (!q) return true;
       return (f.name + " " + f.desc + " " + f.cat).toLowerCase().indexOf(q) >= 0;
@@ -74,5 +78,5 @@
   });
   search.addEventListener("input", function () { query = search.value.trim(); renderLimit = 120; render(); });
   render();
-  window.NexusQuantum = { count: features.length, open: openFeature, features: features };
+  window.NexusQuantum = { count: features.length, visibleCount: visibleFeatures.length, open: openFeature, features: features };
 })();
