@@ -183,7 +183,7 @@ function guestModeState() {
   const s = settingsStore();
   return { enabled: s.guestMode !== false, source: typeof s.guestMode === "boolean" ? "settings" : "default" };
 }
-const GUEST_PAGES = new Set(["/", "/embed", "/embed/", "/standalone", "/game", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why"]);
+const GUEST_PAGES = new Set(["/", "/embed", "/embed/", "/standalone", "/game", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/developers"]);
 function guestPageAllowed(p) { return GUEST_PAGES.has(p) || p.startsWith("/flagship/") || p.startsWith("/playground/") || p.startsWith("/reality/") || p.startsWith("/store/"); }
 function guestApiAllowed(p) {
   if (["/api/me", "/api/search", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon"].includes(p)) return true;
@@ -1297,7 +1297,7 @@ function flagshipResonance() {
 }
 
 /* ---------- static ---------- */
-const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".json": "application/json", ".webmanifest": "application/manifest+json", ".xml": "application/xml; charset=utf-8", ".mp4": "video/mp4" };
+const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".json": "application/json", ".webmanifest": "application/manifest+json", ".xml": "application/xml; charset=utf-8", ".mp4": "video/mp4", ".txt": "text/plain; charset=utf-8" };
 /* multiplayer search rooms: in-memory only (reset on restart), session-gated */
 const rooms = new Map(); // code -> {name, created, messages:[], links:[]}
 function roomCode() {
@@ -1369,7 +1369,8 @@ const server = http.createServer(async (req, res) => {
 
     if (p === "/signin" && req.method === "GET") return serveFile(res, path.join(PUBLIC, "signin.html"));
     if (p === "/promo.mp4" && (req.method === "GET" || req.method === "HEAD")) return servePromo(req, res);
-    if (p === "/manifest.webmanifest" || p === "/sw.js" || p === "/icon.svg") return serveFile(res, path.join(PUBLIC, p.slice(1)));
+    /* Google Search site-name/favicon SEO: crawlable without login */
+    if (["/manifest.webmanifest", "/sw.js", "/icon.svg", "/favicon.png", "/favicon-144.png", "/favicon-192.png", "/favicon-512.png", "/favicon.ico", "/apple-touch-icon.png", "/robots.txt", "/sitemap.xml"].includes(p) && (req.method === "GET" || req.method === "HEAD")) return serveFile(res, path.join(PUBLIC, p.slice(1)));
     if (p === "/opensearch.xml" && req.method === "GET") {
       const origin = `${req.headers["x-forwarded-proto"] || "http"}://${req.headers.host || "localhost"}`;
       const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">\n<ShortName>Nexus</ShortName>\n<Description>Search with Nexus 2.0</Description>\n<InputEncoding>UTF-8</InputEncoding>\n<Image width="16" height="16" type="image/svg+xml">${origin}/icon.svg</Image>\n<Url type="text/html" template="${origin}/?q={searchTerms}"/>\n<Url type="application/x-suggestions+json" template="${origin}/api/suggest-opensearch?q={searchTerms}"/>\n</OpenSearchDescription>`;
