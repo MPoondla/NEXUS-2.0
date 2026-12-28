@@ -14,6 +14,11 @@ const DATA_DIR = process.env.NEXUS_DATA_DIR || path.join(ROOT, "data");
 const CODE_DIR = path.join(DATA_DIR, "code");
 const PORT = Number(process.env.PORT || 3000);
 const STARTED = Date.now();
+/* 🛡️ Nexus Anti-Abuse: crash elimination — a crash attempt never kills Nexus.
+   Log, count, keep serving. State rebuilds in-memory after any restart. */
+const crashGuard = { errors: 0, lastErrorAt: null, requests: 0, errorResponses: 0 };
+process.on("uncaughtException", (e) => { crashGuard.errors++; crashGuard.lastErrorAt = new Date().toISOString(); console.error("anti-abuse caught crash attempt:", e && e.message); });
+process.on("unhandledRejection", (e) => { crashGuard.errors++; crashGuard.lastErrorAt = new Date().toISOString(); console.error("anti-abuse caught rejection:", e && e.message); });
 fs.mkdirSync(CODE_DIR, { recursive: true });
 
 const env = (k) => (process.env[k] || "").trim();
@@ -28,6 +33,9 @@ function headers(res, type, extra = {}) {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(self), microphone=(self), geolocation=()",
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' data: https:; connect-src 'self' https:; frame-src 'self' data: blob: https:; font-src 'self' data:; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors *",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Permitted-Cross-Domain-Policies": "none",
     "Cache-Control": extra.cache || "no-store",
     ...(extra.headers || {}),
   });
@@ -45,7 +53,7 @@ const id = () => crypto.randomBytes(9).toString("base64url");
 function readBody(req, limit = 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
-    req.on("data", (c) => { size += c.length; if (size > limit) { reject(Object.assign(new Error("Request too large."), { status: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on("data", (c) => { size += c.length; if (size > limit) { chunks.length = 0; reject(Object.assign(new Error("🛡️ Request too large — blocked by Nexus Anti-Abuse."), { status: 413 })); } else chunks.push(c); });
     req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
   });
@@ -56,17 +64,63 @@ async function readJson(req, limit) {
   try { return JSON.parse(buf.toString("utf8")); } catch { throw Object.assign(new Error("Invalid JSON."), { status: 400 }); }
 }
 
-/* rate limit: simple fixed window per ip+bucket */
+/* ================= Nexus Anti-Abuse =================
+   NO ABUSE on Nexus: generous limits for normal use (unlimited free API
+   keys/usage), hammering gets 429 + Retry-After, repeat abuse gets a
+   temporary block. Abuse log holds counts only — no secrets, IPs hashed. */
+function clientIp(req) {
+  const xff = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  return xff || req.socket.remoteAddress || "?";
+}
+const ipHash = (req) => crypto.createHash("sha256").update(clientIp(req)).digest("hex").slice(0, 12);
+const abuseLog = { counts: {}, recent: [] };
+const abuseStrikes = new Map(); // ipHash -> {strikes, firstAt, blockedUntil, blocks}
+function noteAbuse(req, type) {
+  abuseLog.counts[type] = (abuseLog.counts[type] || 0) + 1;
+  abuseLog.recent.unshift({ type, at: new Date().toISOString(), ip: ipHash(req) });
+  abuseLog.recent = abuseLog.recent.slice(0, 100);
+  const h = ipHash(req), now = Date.now();
+  let a = abuseStrikes.get(h);
+  if (!a || now - a.firstAt > 10 * 60000) { a = { strikes: 0, firstAt: now, blockedUntil: 0, blocks: a?.blocks || 0 }; abuseStrikes.set(h, a); }
+  a.strikes++;
+  if (a.strikes >= 8 && now >= a.blockedUntil) {
+    a.blocks++;
+    a.blockedUntil = now + Math.min(60, 5 * a.blocks) * 60000; // 5,10,15...60 min
+    a.strikes = 0; a.firstAt = now;
+    abuseLog.counts.temp_blocks = (abuseLog.counts.temp_blocks || 0) + 1;
+  }
+  if (abuseStrikes.size > 5000) abuseStrikes.clear();
+}
+function abuseBlocked(req) {
+  const a = abuseStrikes.get(ipHash(req));
+  if (a && Date.now() < a.blockedUntil) return Math.max(1, Math.ceil((a.blockedUntil - Date.now()) / 1000));
+  return 0;
+}
+function abuse429(res, retryAfter, msg) {
+  res.setHeader("Retry-After", String(retryAfter));
+  return json(res, 429, { error: msg || "🛡️ Nexus Anti-Abuse: too many requests too fast. Slow down and retry — normal use is unlimited and free.", retryAfterSeconds: retryAfter, antiAbuse: true });
+}
+/* rate limit: fixed window per real client ip+bucket; hits feed anti-abuse */
 const buckets = new Map();
 function rateLimited(req, bucket, max, windowMs) {
-  const key = `${bucket}:${req.socket.remoteAddress || "?"}`;
+  const key = `${bucket}:${clientIp(req)}`;
   const now = Date.now();
   let b = buckets.get(key);
   if (!b || now > b.reset) { b = { count: 0, reset: now + windowMs }; buckets.set(key, b); }
   b.count++;
   if (buckets.size > 5000) buckets.clear();
-  return b.count > max;
+  if (b.count > max) { if (b.count === max + 1) noteAbuse(req, "rate_limit:" + bucket); return true; }
+  return false;
 }
+/* spam/profanity filter for user content: strip links/scripts, mask abuse */
+const SPAM_WORDS = ["fuck","shit","bitch","nigger","faggot","porn","casino","viagra","free money","crypto giveaway","click here to win"];
+function cleanUserText(s, n) {
+  let t = String(s || "").replace(/<[^>]*>/g, " ").replace(/https?:\/\/\S+/gi, "[link removed]")
+    .replace(/\b(?:www\.)\S+/gi, "[link removed]").replace(/(.)\1{9,}/g, "$1$1$1").replace(/\s+/g, " ").trim();
+  for (const w of SPAM_WORDS) t = t.replace(new RegExp(w.replace(/ /g, "\\s+"), "gi"), "•••");
+  return clip(t, n);
+}
+const looksSpammy = (t) => /(.)\1{12,}/.test(t) || (t.match(/[!$€£]{4,}/g) || []).length > 2;
 
 /* ---------- sessions (stateless signed) ---------- */
 function sign(payload, secret) {
@@ -101,8 +155,8 @@ function setCookie(req, res, name, value, maxAgeSec) {
 const sessionOf = (req) => passwordOk() ? verify(cookies(req).nexus2_session, env("NEXUS_PASSWORD")) : null;
 const adminOf = (req) => adminOk() ? verify(cookies(req).nexus2_admin, env("NEXUS_ADMIN_PASSWORD")) : null;
 function secretEquals(given, expected) {
-  const a = crypto.createHash("sha256").update(String(given || "")).digest();
-  const b = crypto.createHash("sha256").update(String(expected || "")).digest();
+  const a = crypto.createHash("sha256").update(String(given || "").trim()).digest();
+  const b = crypto.createHash("sha256").update(String(expected || "").trim()).digest();
   return crypto.timingSafeEqual(a, b);
 }
 
@@ -115,6 +169,54 @@ function writeStore(name, value) {
   const tmp = path.join(DATA_DIR, name + ".tmp");
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
   fs.renameSync(tmp, path.join(DATA_DIR, name));
+}
+/* ================= 🚀 Launch: guest mode, analytics, feedback =================
+   Guest mode DEFAULT ON (Murali: get first 100 users). Turn OFF in
+   Tools -> unlock admin -> Launch tab -> Guest mode toggle, or set host env
+   NEXUS_GUEST_MODE=off (env overrides the Tools toggle). Guests only reach
+   the allowlists below; everything else stays sign-in/admin locked. */
+function settingsStore() { const s = readStore("settings.json", {}); return (s && typeof s === "object" && !Array.isArray(s)) ? s : {}; }
+function guestModeState() {
+  const e = env("NEXUS_GUEST_MODE").toLowerCase();
+  if (["off", "0", "false", "no"].includes(e)) return { enabled: false, source: "env" };
+  if (["on", "1", "true", "yes"].includes(e)) return { enabled: true, source: "env" };
+  const s = settingsStore();
+  return { enabled: s.guestMode !== false, source: typeof s.guestMode === "boolean" ? "settings" : "default" };
+}
+const GUEST_PAGES = new Set(["/", "/embed", "/embed/", "/standalone", "/game", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/developers"]);
+function guestPageAllowed(p) { return GUEST_PAGES.has(p) || p.startsWith("/flagship/") || p.startsWith("/playground/") || p.startsWith("/reality/") || p.startsWith("/store/"); }
+function guestApiAllowed(p) {
+  if (["/api/me", "/api/search", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon"].includes(p)) return true;
+  return p.startsWith("/api/flagship/");
+}
+/* Aggregate-only analytics: counts + hashed-IP-per-day uniques. No tracking
+   cookies, no raw IPs, no search/AI text stored. Capped sizes. */
+function analyticsStore() {
+  const a = readStore("analytics.json", null);
+  const base = { visits: 0, uniques: {}, guestSearches: 0, aiCalls: 0, guestAiCalls: 0, features: {}, refs: {}, days: {} };
+  return (a && typeof a === "object" && !Array.isArray(a)) ? { ...base, ...a } : base;
+}
+function saveAnalytics(a) {
+  const uk = Object.keys(a.uniques || {}).sort(); while (uk.length > 14) delete a.uniques[uk.shift()];
+  for (const d of Object.keys(a.uniques)) a.uniques[d] = (a.uniques[d] || []).slice(-5000);
+  a.features = Object.fromEntries(Object.entries(a.features || {}).sort((x, y) => y[1] - x[1]).slice(0, 60));
+  a.refs = Object.fromEntries(Object.entries(a.refs || {}).sort((x, y) => y[1] - x[1]).slice(0, 30));
+  const dk = Object.keys(a.days || {}).sort(); while (dk.length > 60) delete a.days[dk.shift()];
+  writeStore("analytics.json", a);
+}
+const dayKey = () => new Date().toISOString().slice(0, 10);
+function analyticsDay(a) { const d = dayKey(); a.days[d] = a.days[d] || { visits: 0, guestSearches: 0, aiCalls: 0 }; return a.days[d]; }
+function noteAnalytics(fn) { try { const a = analyticsStore(); fn(a, analyticsDay(a)); saveAnalytics(a); } catch {} }
+function noteVisit(req, ref) {
+  noteAnalytics((a, day) => {
+    a.visits++; day.visits++;
+    const d = dayKey();
+    const h = crypto.createHash("sha256").update(d + ":" + clientIp(req)).digest("hex").slice(0, 16);
+    a.uniques[d] = a.uniques[d] || [];
+    if (!a.uniques[d].includes(h) && a.uniques[d].length < 5000) a.uniques[d].push(h);
+    const r = clip(String(ref || "").toLowerCase().replace(/[^a-z0-9_-]/g, ""), 30);
+    if (r) a.refs[r] = (a.refs[r] || 0) + 1;
+  });
 }
 function audit(action, detail = "") {
   const log = readStore("audit.json", []);
@@ -132,13 +234,31 @@ async function fetchText(url, { timeout = 15000, limit = 2 * 1024 * 1024 } = {})
     return { status: r.status, text: buf.slice(0, limit).toString("utf8"), finalUrl: r.url };
   } finally { clearTimeout(t); }
 }
+function unwrapBingUrl(raw) {
+  let url = decodeHtml(String(raw || ""));
+  try {
+    const u = new URL(url);
+    if (!/(^|\.)bing\.com$/i.test(u.hostname)) return url;
+    const target = u.searchParams.get("u") || u.searchParams.get("url") || u.searchParams.get("r") || "";
+    if (!target) return url;
+    if (/^https?:\/\//i.test(target)) return target;
+    // Bing ck/a: u=a1<base64url of real URL> (a1 prefix), sometimes plain base64
+    let b64 = target.replace(/^a1/i, "").replace(/-/g, "+").replace(/_/g, "/");
+    while (b64.length % 4) b64 += "=";
+    const decoded = Buffer.from(b64, "base64").toString("utf8");
+    if (/^https?:\/\//i.test(decoded)) return decoded;
+    const plain = decodeURIComponent(target);
+    if (/^https?:\/\//i.test(plain)) return plain;
+  } catch {}
+  return url;
+}
 function parseWeb(html) {
   const out = []; const seen = new Set();
   const blocks = html.split(/<li class="b_algo"/i).slice(1);
   for (const block of blocks) {
     const link = block.match(/<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
     if (!link) continue;
-    const url = decodeHtml(link[1]);
+    const url = unwrapBingUrl(link[1]);
     if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
     const snip = block.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
     seen.add(url);
@@ -155,18 +275,84 @@ function parseImages(html) {
       const meta = JSON.parse(decodeHtml(m[1]));
       if (!/^https?:\/\//i.test(meta.murl || "") || seen.has(meta.murl)) continue;
       seen.add(meta.murl);
-      out.push({ title: meta.t || "Image", url: meta.purl || meta.murl, image: meta.turl || meta.murl, domain: (() => { try { return new URL(meta.purl).hostname; } catch { return ""; } })() });
+      const pageUrl = unwrapBingUrl(meta.purl || meta.murl);
+      out.push({ title: meta.t || "Image", url: pageUrl, image: meta.turl || meta.murl, domain: (() => { try { return new URL(pageUrl).hostname.replace(/^www\./, ""); } catch { return ""; } })() });
       if (out.length >= 24) break;
     } catch {}
   }
   return out;
 }
+function parseDdgLite(html) {
+  const out = []; const seen = new Set();
+  const linkRe = /<a[^>]+class=['"]result-link['"][^>]+href=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
+  const snipRe = /<td class=['"]result-snippet['"]>([\s\S]*?)<\/td>/gi;
+  const snippets = [...html.matchAll(snipRe)].map((m) => stripTags(m[1]));
+  let i = 0;
+  for (const m of html.matchAll(linkRe)) {
+    let url = decodeHtml(m[1]);
+    try {
+      const u = new URL(url, "https://lite.duckduckgo.com");
+      const uddg = u.searchParams.get("uddg");
+      if (uddg) url = uddg;
+    } catch {}
+    if (!/^https?:\/\//i.test(url) || seen.has(url)) { i++; continue; }
+    seen.add(url);
+    let domain = ""; try { domain = new URL(url).hostname.replace(/^www\./, ""); } catch {}
+    out.push({ title: stripTags(m[2]), url, domain, snippet: snippets[i] || "" });
+    i++;
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+const webSearchCache = new Map(); // key -> {at, results, source}
 async function search(q, type = "web", page = 1) {
-  const u = new URL(type === "images" ? "https://www.bing.com/images/search" : "https://www.bing.com/search");
-  u.searchParams.set("q", q); u.searchParams.set("count", "20");
-  u.searchParams.set("first", String((Math.max(1, page) - 1) * 20 + 1));
-  const { text } = await fetchText(u.toString());
-  return type === "images" ? parseImages(text) : parseWeb(text);
+  const key = type + "|" + page + "|" + q.toLowerCase();
+  const hit = webSearchCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.results;
+  let results = [];
+  try {
+    const u = new URL(type === "images" ? "https://www.bing.com/images/search" : "https://www.bing.com/search");
+    u.searchParams.set("q", q); u.searchParams.set("count", "20");
+    u.searchParams.set("first", String((Math.max(1, page) - 1) * 20 + 1));
+    const { text } = await fetchText(u.toString(), { timeout: 12000 });
+    results = type === "images" ? parseImages(text) : parseWeb(text);
+  } catch {}
+  if (!results.length && type !== "images") {
+    // Bing blocked/empty (common from cloud IPs) -> DuckDuckGo Lite fallback
+    try {
+      const { text } = await fetchText("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q), { timeout: 12000 });
+      results = parseDdgLite(text);
+    } catch {}
+  }
+  if (results.length) {
+    webSearchCache.set(key, { at: Date.now(), results });
+    if (webSearchCache.size > 200) webSearchCache.delete(webSearchCache.keys().next().value);
+  }
+  return results;
+}
+/* lightweight search suggestions (DuckDuckGo autocomplete, Wikipedia fallback) */
+const suggestCache = new Map();
+async function searchSuggestions(q) {
+  const key = q.toLowerCase();
+  const hit = suggestCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.items;
+  let items = [];
+  try {
+    const { text } = await fetchText("https://duckduckgo.com/ac/?q=" + encodeURIComponent(q) + "&type=list", { timeout: 6000, limit: 200000 });
+    const data = JSON.parse(text);
+    if (Array.isArray(data) && Array.isArray(data[1])) items = data[1].filter((s) => typeof s === "string");
+  } catch {}
+  if (!items.length) {
+    try {
+      const { text } = await fetchText("https://en.wikipedia.org/w/api.php?action=opensearch&limit=8&format=json&search=" + encodeURIComponent(q), { timeout: 6000, limit: 200000 });
+      const data = JSON.parse(text);
+      if (Array.isArray(data) && Array.isArray(data[1])) items = data[1].filter((s) => typeof s === "string");
+    } catch {}
+  }
+  items = items.slice(0, 8);
+  suggestCache.set(key, { at: Date.now(), items });
+  if (suggestCache.size > 300) suggestCache.delete(suggestCache.keys().next().value);
+  return items;
 }
 
 /* SSRF guard for research fetching */
@@ -196,16 +382,52 @@ function cleanMessages(messages) {
   return messages.slice(-16).filter((m) => m && ["user", "assistant", "system"].includes(m.role) && typeof m.content === "string")
     .map((m) => ({ role: m.role, content: clip(m.content, 12000) }));
 }
-async function groqChat(messages, { model, maxTokens = 900 } = {}) {
+/* ---------- multi-model router (Edge OS) ----------
+   Routes by task: fast small model for quick chat, standard for everyday,
+   smart large model for code / reasoning / writing. Automatic fallback
+   chain on error or rate-limit. Override any tier in host env:
+   GROQ_MODEL_FAST, GROQ_MODEL (standard, existing), GROQ_MODEL_SMART. */
+const NEXUS_AI_MODEL = () => env("GROQ_MODEL") || "openai/gpt-oss-20b";
+const AI_MODELS = () => ({
+  fast: env("GROQ_MODEL_FAST") || "llama-3.1-8b-instant",
+  standard: NEXUS_AI_MODEL(),
+  smart: env("GROQ_MODEL_SMART") || "openai/gpt-oss-120b",
+});
+const aiMock = () => env("NEXUS_AI_MOCK") === "1"; // host-owner test mode only
+function classifyTask(messages, hint) {
+  const h = String(hint || "").toLowerCase();
+  if (["fast", "standard", "smart"].includes(h)) return h;
+  if (["code", "reasoning", "writing", "research", "agent"].includes(h)) return "smart";
+  if (["quick", "chat", "classify"].includes(h)) return "fast";
+  const last = [...messages].reverse().find((m) => m.role === "user")?.content || "";
+  const t = typeof last === "string" ? last : "";
+  if (/```|\b(code|function|debug|script|bug|error|python|javascript|sql|regex|algorithm)\b/i.test(t)) return "smart";
+  if (/\b(write|essay|story|poem|letter|email|blog|speech|cover letter)\b/i.test(t) && t.length > 60) return "smart";
+  if (/\b(analyze|analyse|compare|explain why|step by step|plan|strategy|pros and cons|deep dive)\b/i.test(t)) return "smart";
+  if (t.length < 80 && !/\?/.test(t.slice(0, -1))) return "fast";
+  if (t.length < 40) return "fast";
+  return "standard";
+}
+function modelChain(task) {
+  const m = AI_MODELS();
+  const order = task === "smart" ? [m.smart, m.standard, m.fast]
+    : task === "fast" ? [m.fast, m.standard]
+    : [m.standard, m.fast, m.smart];
+  return [...new Set(order.filter(Boolean))];
+}
+async function groqChatFull(messages, { model, maxTokens = 900 } = {}) {
   const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("GROQ_API_KEY")}` },
-    body: JSON.stringify({ model: model || env("GROQ_MODEL") || "openai/gpt-oss-20b", messages, temperature: 0.6, max_tokens: maxTokens }),
+    body: JSON.stringify({ model: model || NEXUS_AI_MODEL(), messages, temperature: 0.6, max_tokens: maxTokens }),
     signal: AbortSignal.timeout(60000),
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(data.error?.message || `Groq HTTP ${r.status}`), { status: 502 });
-  return data.choices?.[0]?.message?.content || "";
+  if (!r.ok) throw Object.assign(new Error(data.error?.message || `Groq HTTP ${r.status}`), { status: 502, groqStatus: r.status });
+  return { text: data.choices?.[0]?.message?.content || "", model: data.model || model, usage: data.usage || null, finishReason: data.choices?.[0]?.finish_reason || null };
+}
+async function groqChat(messages, { modelOverride, maxTokens = 900 } = {}) {
+  return (await groqChatFull(messages, { model: modelOverride, maxTokens })).text;
 }
 async function ollamaChat(messages) {
   const base = env("OLLAMA_URL").replace(/\/$/, "");
@@ -218,28 +440,62 @@ async function ollamaChat(messages) {
   if (!r.ok) throw Object.assign(new Error(`Ollama HTTP ${r.status}`), { status: 502 });
   return data.message?.content || "";
 }
-async function aiOnce(messages, opts) {
-  if (env("GROQ_API_KEY")) return groqChat(messages, opts);
-  if (env("OLLAMA_URL")) return ollamaChat(messages);
-  throw Object.assign(new Error("Nexus AI is not configured yet. Add GROQ_API_KEY in the host environment. Search and the rest of Nexus still work."), { status: 503 });
-}
-async function aiStream(req, res, messages) {
-  const started = Date.now();
-  const full = [{ role: "system", content: SYSTEM }, ...messages];
-  if (!env("GROQ_API_KEY") && !env("OLLAMA_URL")) {
-    return json(res, 503, { error: "Nexus AI is not configured yet. Add GROQ_API_KEY in the host environment. Search and the rest of Nexus still work." });
+const aiNotConfigured = () => Object.assign(new Error("Nexus AI is not configured yet. Add GROQ_API_KEY in the host environment. Search and the rest of Nexus still work."), { status: 503 });
+async function aiRouted(messages, opts = {}) {
+  const task = classifyTask(messages, opts.task);
+  if (aiMock()) return { text: `[mock ${task}] Nexus AI test reply to: ${clip([...messages].reverse().find((m) => m.role === "user")?.content || "", 120)}`, model: "mock-" + task, task, usage: null, finishReason: "stop" };
+  if (!env("GROQ_API_KEY")) {
+    if (env("OLLAMA_URL")) return { text: await ollamaChat(messages), model: env("OLLAMA_MODEL") || "llama3.2:3b", task, usage: null, finishReason: null };
+    throw aiNotConfigured();
   }
-  headers(res, "application/x-ndjson; charset=utf-8", { headers: { "X-Accel-Buffering": "no" } });
-  const send = (o) => res.write(JSON.stringify(o) + "\n");
-  try {
-    if (env("GROQ_API_KEY")) {
+  let lastErr;
+  for (const model of modelChain(task)) {
+    try { const out = await groqChatFull(messages, { model, maxTokens: opts.maxTokens }); return { ...out, task }; }
+    catch (e) { lastErr = e; console.error("AI router fallback:", model, e.message); }
+  }
+  throw lastErr || aiNotConfigured();
+}
+async function aiOnce(messages, opts = {}) {
+  return (await aiRouted(messages, opts)).text;
+}
+/* stream tokens from the first model in the chain that answers */
+async function streamRouted(messages, { task, maxTokens = 900, onToken, onModel } = {}) {
+  const t = classifyTask(messages, task);
+  if (aiMock()) {
+    const model = "mock-" + t; if (onModel) onModel(model, t);
+    for (const w of `[mock ${t}] Streaming test reply from Nexus Edge OS. `.repeat(3).split(" ")) { onToken(w + " "); await new Promise((r) => setTimeout(r, 5)); }
+    return { model, task: t };
+  }
+  if (!env("GROQ_API_KEY") && !env("OLLAMA_URL")) throw aiNotConfigured();
+  if (!env("GROQ_API_KEY")) {
+    const base = env("OLLAMA_URL").replace(/\/$/, "");
+    const model = env("OLLAMA_MODEL") || "llama3.2:3b";
+    const r = await fetch(`${base}/api/chat`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model, stream: true, messages }),
+      signal: AbortSignal.timeout(120000),
+    });
+    if (!r.ok || !r.body) throw Object.assign(new Error("Nexus AI is temporarily unavailable. Please try again."), { status: 502 });
+    if (onModel) onModel(model, t);
+    const dec = new TextDecoder(); let buf = "";
+    for await (const chunk of r.body) {
+      buf += dec.decode(chunk, { stream: true });
+      const lines = buf.split("\n"); buf = lines.pop() || "";
+      for (const line of lines) { try { const c = JSON.parse(line).message?.content || ""; if (c) onToken(c); } catch {} }
+    }
+    return { model, task: t };
+  }
+  let lastErr;
+  for (const model of modelChain(t)) {
+    try {
       const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("GROQ_API_KEY")}` },
-        body: JSON.stringify({ model: env("GROQ_MODEL") || "openai/gpt-oss-20b", stream: true, temperature: 0.6, max_tokens: 900, messages: full }),
+        body: JSON.stringify({ model, stream: true, temperature: 0.6, max_tokens: maxTokens, messages }),
         signal: AbortSignal.timeout(90000),
       });
-      if (!r.ok || !r.body) { const t = await r.text().catch(() => ""); console.error("Groq", r.status, clip(t, 300)); send({ error: "Nexus AI is temporarily unavailable. Please try again." }); return res.end(); }
+      if (!r.ok || !r.body) { const txt = await r.text().catch(() => ""); throw new Error(`Groq HTTP ${r.status} ${clip(txt, 160)}`); }
+      if (onModel) onModel(model, t);
       const dec = new TextDecoder(); let buf = "";
       for await (const chunk of r.body) {
         buf += dec.decode(chunk, { stream: true });
@@ -247,33 +503,172 @@ async function aiStream(req, res, messages) {
         for (const line of lines) {
           const s = line.trim(); if (!s.startsWith("data:")) continue;
           const d = s.slice(5).trim(); if (!d || d === "[DONE]") continue;
-          try { const c = JSON.parse(d).choices?.[0]?.delta?.content || ""; if (c) send({ content: c }); } catch {}
+          try { const c = JSON.parse(d).choices?.[0]?.delta?.content || ""; if (c) onToken(c); } catch {}
         }
       }
-    } else {
-      const base = env("OLLAMA_URL").replace(/\/$/, "");
-      const r = await fetch(`${base}/api/chat`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: env("OLLAMA_MODEL") || "llama3.2:3b", stream: true, messages: full }),
-        signal: AbortSignal.timeout(120000),
-      });
-      if (!r.ok || !r.body) { send({ error: "Nexus AI is temporarily unavailable. Please try again." }); return res.end(); }
-      const dec = new TextDecoder(); let buf = "";
-      for await (const chunk of r.body) {
-        buf += dec.decode(chunk, { stream: true });
-        const lines = buf.split("\n"); buf = lines.pop() || "";
-        for (const line of lines) { try { const c = JSON.parse(line).message?.content || ""; if (c) send({ content: c }); } catch {} }
-      }
+      return { model, task: t };
+    } catch (e) { lastErr = e; console.error("AI stream fallback:", model, e.message); }
+  }
+  throw Object.assign(new Error("Nexus AI is temporarily unavailable. Please try again."), { status: 502, cause: lastErr });
+}
+const PERSONAS = {
+  default: "",
+  coder: "Persona: expert coder. Give working code first, brief explanation after.",
+  summarizer: "Persona: summarizer. Be brief, bullet points, key facts only.",
+  tutor: "Persona: Socratic tutor. Ask guiding questions and help the user discover the answer; do not just hand over solutions.",
+  hacker: "Persona: sarcastic hacker. Witty, a little snarky, but still accurate and helpful. Keep it friendly.",
+};
+
+/* ---------- live web search context (existing Bing search, cached) ---------- */
+const searchCache = new Map();
+async function liveSearch(q) {
+  const key = q.toLowerCase();
+  const hit = searchCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60000) return hit.results;
+  const results = (await search(q, "web", 1)).slice(0, 6);
+  searchCache.set(key, { at: Date.now(), results });
+  if (searchCache.size > 200) searchCache.clear();
+  return results;
+}
+const needsLiveInfo = (t) => /\b(today|tonight|latest|news|current|currently|right now|this week|recent|price of|stock|weather|score|who won|breaking|202[6-9])\b/i.test(String(t || ""));
+async function withLiveContext(messages, force) {
+  const last = [...messages].reverse().find((m) => m.role === "user")?.content || "";
+  if (!force && !needsLiveInfo(last)) return { messages, sources: [] };
+  try {
+    const sources = await liveSearch(clip(last, 200));
+    if (!sources.length) return { messages, sources: [] };
+    const ctx = "Live web results (fetched just now). Use them for current facts and cite sources like [1], [2] with the matching URLs. Only cite these fetched sources; never invent citations.\n" +
+      sources.map((s, i) => `[${i + 1}] ${s.title} — ${s.url}\n${clip(s.snippet || "", 400)}`).join("\n\n");
+    return { messages: [{ role: "system", content: ctx }, ...messages], sources: sources.map(({ title, url, domain }) => ({ title, url, domain })) };
+  } catch (e) { console.error("live search", e.message); return { messages, sources: [] }; }
+}
+function memoryContext(messages, memory, includeStored = true) {
+  const items = (Array.isArray(memory) ? memory : []).filter((x) => typeof x === "string" && x.trim()).slice(0, 40);
+  const stored = includeStored ? memoryStore().items.slice(0, 40).map((i) => i.text) : [];
+  const all = [...new Set([...items, ...stored])].slice(0, 40);
+  if (!all.length) return messages;
+  return [{ role: "system", content: "Saved memory about the user (their Digital Twin — facts/preferences they chose to save). Use when relevant, don't recite unprompted:\n" + all.map((f) => "- " + clip(f, 300)).join("\n") }, ...messages];
+}
+
+
+/* ---------- 🧠 Mega / Super Intelligence (one Nexus AI®, strongest free models combined) ----------
+   Honest copy: ensemble of free models + search grounding, not literal superintelligence. */
+function pickIntelligence(messages, requested) {
+  const r = String(requested || "auto").toLowerCase();
+  if (["normal", "mega", "super"].includes(r)) return r;
+  const last = [...messages].reverse().find((m) => m.role === "user")?.content || "";
+  const t = typeof last === "string" ? last : "";
+  if (/\b(super intelligence|deep research|think (very )?hard|research (this|deeply)|full analysis)\b/i.test(t)) return "super";
+  if (t.length > 280 || /\b(compare|analy[sz]e|pros and cons|step by step|plan|strategy|research|explain why|debug|prove|design|evaluate)\b/i.test(t)) return "mega";
+  return "normal";
+}
+async function draftWithRole(full, role, task) {
+  const msgs = [{ role: "system", content: `You are one drafter inside Nexus AI®. Role: ${role}. Draft the best answer you can; a judge will merge drafts. Be accurate, say if unsure, cite [n] for live sources if provided.` },
+    ...full.filter((m) => m.role !== "system")];
+  const sys = full.find((m) => m.role === "system");
+  if (sys) msgs[0].content += "\n" + sys.content.slice(0, 2000);
+  return aiRouted(msgs, { task, maxTokens: 1100 });
+}
+async function megaEnsemble(full, send, live) {
+  send({ stage: "🧠 Mega Intelligence: 3 drafters thinking in parallel…" });
+  const roles = [["deep reasoning", "smart"], ["clear writing", "standard"], ["fast fact-check", "fast"]];
+  const settled = await Promise.allSettled(roles.map(([role, task]) => draftWithRole(full, role, task)));
+  const drafts = settled.map((r, i) => r.status === "fulfilled" ? { role: roles[i][0], model: r.value.model, text: r.value.text } : null).filter(Boolean);
+  if (!drafts.length) throw Object.assign(new Error("Nexus AI models are unavailable right now (free quota or provider limit). Try again in a minute — no fake answer generated."), { status: 503 });
+  send({ stage: `⚖️ Judge merging ${drafts.length} drafts${live.sources.length ? " + fact-checking against live sources" : ""}…` });
+  const judge = await aiRouted([
+    { role: "system", content: "You are the judge/synthesizer inside Nexus AI® (Mega Intelligence). Merge the drafts into ONE best answer: keep correct facts, drop errors and repetition, resolve disagreements in favor of live sources, cite [n] when sources are given. End with a short 'Confidence: high/medium/low — reason' line. Never mention drafts unless useful." },
+    { role: "user", content: "Question context:\n" + full.filter((m) => m.role !== "system").map((m) => `${m.role}: ${String(m.content).slice(0, 1500)}`).join("\n") +
+      "\n\nDrafts:\n" + drafts.map((d, i) => `--- Draft ${i + 1} (${d.role}) ---\n${d.text.slice(0, 3500)}`).join("\n") },
+  ], { task: "smart", maxTokens: 1400 });
+  return { text: judge.text, models: [...drafts.map((d) => d.model), judge.model], mode: "mega" };
+}
+async function superReason(full, send, live) {
+  send({ stage: "🚀 Super Intelligence: planning…" });
+  const q = full.filter((m) => m.role !== "system").map((m) => `${m.role}: ${String(m.content).slice(0, 1500)}`).join("\n");
+  const plan = await aiRouted([{ role: "system", content: "Plan how to answer rigorously: sub-questions, what to verify, pitfalls. Max 8 short bullets." }, { role: "user", content: q }], { task: "smart", maxTokens: 500 });
+  send({ stage: live.sources.length ? "🔎 Researching with live sources…" : "🔎 Researching from model knowledge (no live sources)…" });
+  const draft = await draftWithRole(full, "deep reasoning following this plan:\n" + plan.text.slice(0, 1500), "smart");
+  send({ stage: "🪞 Reflecting: checking the draft for errors…" });
+  const reflect = await aiRouted([
+    { role: "system", content: "Critique the draft: factual errors, missing pieces, weak logic, uncited claims. Be specific and brief." },
+    { role: "user", content: "Question:\n" + q + "\n\nDraft:\n" + draft.text.slice(0, 4000) },
+  ], { task: "smart", maxTokens: 600 });
+  send({ stage: "✍️ Writing final verified answer…" });
+  const final = await aiRouted([
+    { role: "system", content: "Write the final answer fixing every valid critique point. Cite [n] for live sources if provided. End with 'Confidence: high/medium/low — reason' and, if sources were used, a Sources list. Honest about uncertainty." },
+    { role: "user", content: "Question:\n" + q + "\n\nDraft:\n" + draft.text.slice(0, 4000) + "\n\nCritique:\n" + reflect.text.slice(0, 2000) },
+  ], { task: "smart", maxTokens: 1600 });
+  return { text: final.text, models: [plan.model, draft.model, reflect.model, final.model], mode: "super" };
+}
+
+async function aiStream(req, res, messages, opts = {}) {
+  const started = Date.now();
+  const persona = PERSONAS[opts.persona] || "";
+  let full = [{ role: "system", content: SYSTEM + (persona ? " " + persona : "") }, ...messages];
+  full = memoryContext(full, opts.guest ? [] : opts.memory, !opts.guest); /* guests never see owner memory */
+  const live = await withLiveContext(full, !!opts.liveSearch);
+  full = live.messages;
+  if (!env("GROQ_API_KEY") && !env("OLLAMA_URL") && !aiMock()) {
+    return json(res, 503, { error: "Nexus AI is not configured yet. Add GROQ_API_KEY in the host environment. Search and the rest of Nexus still work." });
+  }
+  headers(res, "application/x-ndjson; charset=utf-8", { headers: { "X-Accel-Buffering": "no" } });
+  const send = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
+  if (live.sources.length) send({ sources: live.sources });
+  const intelligence = opts.guest ? "normal" : pickIntelligence(messages, opts.intelligence); /* guests: one model, no ensemble burn */
+  send({ intelligence });
+  try {
+    if (intelligence === "mega" || intelligence === "super") {
+      const out = intelligence === "mega" ? await megaEnsemble(full, send, live) : await superReason(full, send, live);
+      for (let i = 0; i < out.text.length; i += 120) { send({ content: out.text.slice(i, i + 120) }); await new Promise((r) => setTimeout(r, 10)); }
+      send({ done: true, intelligence, models: out.models, model: out.models[out.models.length - 1], elapsedMs: Date.now() - started,
+        note: "Strongest free models combined — not literal superintelligence." });
+      return res.end();
     }
-    send({ done: true, elapsedMs: Date.now() - started });
-  } catch (e) { console.error("AI stream", e.message); send({ error: "The AI response was interrupted. Please try again." }); }
+    const out = await streamRouted(full, {
+      task: opts.task, maxTokens: opts.maxTokens || 900,
+      onModel: (model, task) => send({ model, task }),
+      onToken: (c) => send({ content: c }),
+    });
+    send({ done: true, model: out.model, task: out.task, elapsedMs: Date.now() - started });
+  } catch (e) { console.error("AI stream", e.message); send({ error: e.status === 503 ? e.message : "The AI response was interrupted. Please try again." }); }
   res.end();
 }
 
-/* ---------- computer control queue ---------- */
-let commands = []; // {id,action,params,status,result,createdAt,finishedAt}
+
+/* ---------- computer control queue (admin + companion token, approval-gated) ----------
+   In-memory only: server restart = queue cleared, so stale commands from an
+   earlier session can NEVER run when the companion first connects.
+   AI-proposed batches wait as pending_approval until Murali approves in Tools.
+   Pending approvals expire in 5 min; approved-but-unrun commands expire in 5 min. */
+let commands = []; // {id,batchId,action,params,status,source,danger,result,createdAt,expiresAt,finishedAt}
 let companionSeen = 0;
+let companionInfo = null;
 let latestScreenshot = null;
+const COMPANION_ACTIONS = ["screenshot","open_url","open_app","mouse_move","mouse_click","type_text","key_press",
+  "list_files","read_file","write_file","system_info","run_safe","volume","brightness","lock","stop",
+  "delete_file","sleep","shutdown"];
+const DANGER_ACTIONS = ["delete_file","sleep","shutdown"];
+const APPROVAL_TTL_MS = 5 * 60000, QUEUE_TTL_MS = 5 * 60000;
+function expireCommands() {
+  const now = Date.now();
+  for (const c of commands) {
+    if ((c.status === "pending_approval" || c.status === "queued") && c.expiresAt && now > c.expiresAt) {
+      c.status = "expired"; c.result = "Expired before it ran (stale commands never execute)."; c.finishedAt = new Date().toISOString();
+      audit("computer_expired", c.action);
+    }
+  }
+}
+setInterval(expireCommands, 30000).unref();
+function queueCommand(action, params, source, batchId) {
+  const danger = DANGER_ACTIONS.includes(action);
+  const cmd = { id: id(), batchId: batchId || id(), action, params: params || {},
+    status: source === "ai" ? "pending_approval" : "queued", source, danger,
+    result: "", createdAt: new Date().toISOString(), expiresAt: Date.now() + (source === "ai" ? APPROVAL_TTL_MS : QUEUE_TTL_MS) };
+  commands.unshift(cmd); commands = commands.slice(0, 100);
+  audit(source === "ai" ? "computer_ai_proposed" : "computer_command", action + (danger ? " (danger)" : ""));
+  return cmd;
+}
 const LIFE_KINDS = ["events","habits","expenses","bookmarks","flashcards","alerts","scheduled","watchers"];
 function lifeStore(){ const d=readStore("life.json",{}); for(const k of LIFE_KINDS) if(!Array.isArray(d[k])) d[k]=[]; return d; }
 async function checkWatcher(w){
@@ -343,8 +738,574 @@ function runJs(code) {
   });
 }
 
+/* ================= Edge OS: Digital Twin memory =================
+   Stored in data/memory.json (ephemeral on Render Free — the UI says so
+   honestly and mirrors to browser localStorage). */
+const MEMORY_KINDS = ["fact", "preference", "interest", "watchlist", "topic"];
+function memoryStore() {
+  const d = readStore("memory.json", { items: [] });
+  if (!Array.isArray(d.items)) d.items = [];
+  return d;
+}
+function saveMemory(d) { d.items = d.items.slice(0, 300); writeStore("memory.json", d); return d; }
+function addMemoryItem(kind, text) {
+  const clean = clip(String(text || "").trim().replace(/\s+/g, " "), 500);
+  if (!clean) return null;
+  const d = memoryStore();
+  if (d.items.some((i) => i.text.toLowerCase() === clean.toLowerCase())) return d.items.find((i) => i.text.toLowerCase() === clean.toLowerCase());
+  const item = { id: id(), kind: MEMORY_KINDS.includes(kind) ? kind : "fact", text: clean, createdAt: new Date().toISOString() };
+  d.items.unshift(item); saveMemory(d);
+  return item;
+}
+function buildSuggestions() {
+  const items = memoryStore().items;
+  const hour = new Date().getHours();
+  const out = [];
+  const watch = items.filter((i) => i.kind === "watchlist").slice(0, 3);
+  for (const w of watch) out.push({ icon: "📈", title: `Check ${clip(w.text, 40)}`, detail: "From your watchlist in saved memory.", action: { type: "prompt", prompt: `What's the latest news and price action for ${w.text}? Use live search.` } });
+  const interests = items.filter((i) => i.kind === "interest").slice(0, 2);
+  for (const i of interests) out.push({ icon: "📰", title: `Latest on ${clip(i.text, 40)}`, detail: "An interest in your saved memory.", action: { type: "prompt", prompt: `Give me today's top developments about ${i.text}, with sources.` } });
+  const topics = items.filter((i) => i.kind === "topic").slice(0, 2);
+  for (const t of topics) out.push({ icon: "↩️", title: `Continue: ${clip(t.text, 44)}`, detail: "A topic you saved to come back to.", action: { type: "prompt", prompt: `Let's continue where we left off: ${t.text}` } });
+  if (hour < 12) out.push({ icon: "☀️", title: "Morning briefing", detail: "News, markets and weather in one go.", action: { type: "agent", goal: "Give me a morning briefing: top world news today, how NVDA and KLAC are doing, and one useful thing to know today." } });
+  else if (hour >= 17) out.push({ icon: "🌙", title: "Evening wrap-up", detail: "What moved today, in two minutes.", action: { type: "agent", goal: "Give me an evening wrap-up: today's top news, how NVDA and KLAC closed or are trading, and anything important for tomorrow." } });
+  out.push({ icon: "🤖", title: "Try Autonomous Agent Mode", detail: "Give Nexus a goal; it plans and executes steps live.", action: { type: "link", url: "/agent" } });
+  if (!items.length) out.push({ icon: "🧠", title: "Teach your Digital Twin", detail: "Save a few facts and Nexus starts anticipating.", action: { type: "link", url: "/memory" } });
+  return out.slice(0, 6);
+}
+
+/* ================= Edge OS: Autonomous Agent =================
+   Safe tools only: web search, weather, stocks, calculator, AI thinking.
+   Anything touching the PC/companion/code execution stays admin-gated in
+   Tools — the agent has no path to it. */
+function safeCalculate(expr) {
+  const clean = String(expr || "").replace(/[^0-9+\-*/(). %^]/g, "").slice(0, 200);
+  if (!clean.trim()) throw new Error("Nothing to calculate.");
+  const value = Function(`"use strict"; return (${clean.replace(/\^/g, "**")});`)();
+  if (!Number.isFinite(value)) throw new Error("Result is not a finite number.");
+  return `${clean} = ${value}`;
+}
+async function agentWeather(place) {
+  const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1`, { signal: AbortSignal.timeout(12000) })).json();
+  const hit = g.results?.[0];
+  if (!hit) throw new Error(`City not found: ${place}`);
+  const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${hit.latitude}&longitude=${hit.longitude}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=3`, { signal: AbortSignal.timeout(12000) })).json();
+  if (!w.current) throw new Error("Weather service limit reached.");
+  return `${hit.name}, ${hit.country || ""}: now ${w.current.temperature_2m}°C, humidity ${w.current.relative_humidity_2m}%, wind ${w.current.wind_speed_10m} km/h. Next days min–max: ${(w.daily?.time || []).map((t, i) => `${t.slice(5)} ${w.daily.temperature_2m_min[i]}–${w.daily.temperature_2m_max[i]}°C`).join(", ")}`;
+}
+async function agentStocks(symbolsText) {
+  const symbols = String(symbolsText || "NVDA KLAC").toUpperCase().match(/[A-Z]{1,6}/g)?.slice(0, 5) || ["NVDA"];
+  const lines = [];
+  for (const sym of symbols) {
+    try {
+      const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=5d&interval=1d`, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(12000) });
+      const result = (await r.json()).chart?.result?.[0];
+      const closes = (result?.indicators?.quote?.[0]?.close || []).filter((n) => Number.isFinite(n));
+      if (!result || closes.length < 2) throw new Error("no data");
+      const price = result.meta.regularMarketPrice ?? closes[closes.length - 1];
+      const prev = closes[closes.length - 2];
+      lines.push(`${sym}: $${Number(price).toFixed(2)} (${prev ? (((price - prev) / prev) * 100).toFixed(2) : "0"}% vs prior close $${prev.toFixed(2)})`);
+    } catch { lines.push(`${sym}: lookup failed`); }
+  }
+  return lines.join("\n");
+}
+const AGENT_TOOLS = ["search", "weather", "stocks", "calculate", "think"];
+async function runAgent(req, res, goal) {
+  headers(res, "application/x-ndjson; charset=utf-8", { headers: { "X-Accel-Buffering": "no" } });
+  let stopped = false;
+  req.on("close", () => { stopped = true; });
+  const send = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
+  const memory = memoryStore().items.slice(0, 20).map((i) => i.text);
+  try {
+    send({ type: "status", text: "Planning…" });
+    let steps = [];
+    try {
+      const plan = await aiRouted([
+        { role: "system", content: `You are the Nexus Autonomous Agent planner. Break the goal into at most 6 concrete steps. Reply with ONLY a JSON array, no prose: [{"title":"short step title","tool":"search|weather|stocks|calculate|think","query":"what to search / city / ticker symbols / arithmetic expression / thinking prompt"}]. Use search for current facts, weather for a city, stocks for tickers, calculate for arithmetic, think for reasoning/writing. Never plan actions on the user's computer.` },
+        { role: "user", content: goal },
+      ], { task: "fast", maxTokens: 700 });
+      const m = plan.text.match(/\[[\s\S]*\]/);
+      steps = JSON.parse(m ? m[0] : "[]").filter((s) => s && AGENT_TOOLS.includes(s.tool)).slice(0, 6)
+        .map((s) => ({ title: clip(s.title || s.tool, 120), tool: s.tool, query: clip(s.query || goal, 300) }));
+    } catch (e) { console.error("agent plan", e.message); }
+    if (!steps.length) steps = [{ title: "Research the goal", tool: "search", query: goal }, { title: "Write the answer", tool: "think", query: goal }];
+    send({ type: "plan", steps });
+    const findings = [];
+    const allSources = [];
+    for (let i = 0; i < steps.length; i++) {
+      if (stopped) { send({ type: "stopped" }); return res.end(); }
+      const step = steps[i];
+      send({ type: "step", index: i, status: "running", title: step.title, tool: step.tool });
+      let result = "";
+      try {
+        if (step.tool === "search") {
+          const results = await liveSearch(step.query);
+          allSources.push(...results.map(({ title, url, domain }) => ({ title, url, domain })));
+          result = results.length ? results.map((r, n) => `[${n + 1}] ${r.title} (${r.domain})\n${clip(r.snippet || "", 350)}\n${r.url}`).join("\n\n") : "No results found.";
+        } else if (step.tool === "weather") result = await agentWeather(step.query);
+        else if (step.tool === "stocks") result = await agentStocks(step.query);
+        else if (step.tool === "calculate") result = safeCalculate(step.query);
+        else {
+          const out = await aiRouted(memoryContext([
+            { role: "system", content: "You are a step in the Nexus Autonomous Agent. Do this step well and concisely using the findings so far." },
+            { role: "user", content: `Goal: ${goal}\n\nFindings so far:\n${findings.join("\n\n") || "(none yet)"}\n\nThis step: ${step.query}` },
+          ], memory), { task: "standard", maxTokens: 800 });
+          result = out.text;
+        }
+      } catch (e) { result = `Step failed: ${e.message}`; }
+      findings.push(`Step ${i + 1} (${step.title}):\n${clip(result, 3000)}`);
+      send({ type: "step", index: i, status: "done", title: step.title, tool: step.tool, result: clip(result, 4000) });
+    }
+    if (stopped) { send({ type: "stopped" }); return res.end(); }
+    send({ type: "status", text: "Writing final answer…" });
+    if (allSources.length) send({ type: "sources", sources: allSources.slice(0, 12) });
+    let answer = "";
+    const out = await streamRouted(memoryContext([
+      { role: "system", content: SYSTEM + " You are the Nexus Autonomous Agent finishing a goal. Write the final answer from the step findings. Cite fetched sources like [1] only when they appear in findings with URLs. Be clear and structured." },
+      { role: "user", content: `Goal: ${goal}\n\nStep findings:\n${findings.join("\n\n")}` },
+    ], memory), {
+      task: "smart", maxTokens: 1400,
+      onModel: (model, task) => send({ type: "model", model, task }),
+      onToken: (c) => { answer += c; send({ type: "token", content: c }); },
+    });
+    audit("agent_run", goal);
+    send({ type: "done", answer, model: out.model, steps: steps.length });
+  } catch (e) {
+    console.error("agent", e.message);
+    send({ type: "error", error: e.status === 503 ? e.message : "Agent run failed. Please try again." });
+  }
+  res.end();
+}
+
+/* ================= Edge OS: public API — INFINITE, free forever =================
+   Unlimited keys · Unlimited usage · Free forever. No tiers, no daily
+   quotas, no payment anywhere in Nexus. Only a generous per-minute burst
+   guard (600/min per key) so one runaway script cannot kill the site.
+   Keys stored hashed (sha256 + per-key salt), shown once, never logged. */
+const API_BURST_PER_MINUTE = 600;
+const API_TIERS = {
+  unlimited: { label: "Unlimited (free forever)", perMinute: API_BURST_PER_MINUTE, perDay: "unlimited", unlimited: true },
+  standard: { label: "Unlimited (free forever)", perMinute: API_BURST_PER_MINUTE, perDay: "unlimited", unlimited: true },
+  power: { label: "Unlimited (free forever)", perMinute: API_BURST_PER_MINUTE, perDay: "unlimited", unlimited: true },
+};
+function keysStore() {
+  const d = readStore("apikeys.json", { keys: [] });
+  if (!Array.isArray(d.keys)) d.keys = [];
+  return d;
+}
+const saveKeys = (d) => writeStore("apikeys.json", d);
+const hashKey = (salt, key) => crypto.createHash("sha256").update(salt + ":" + key).digest("hex");
+function publicKeyView(k) {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    id: k.id, name: k.name, prefix: k.prefix, tier: "unlimited", tierLabel: "Unlimited (free forever)",
+    limits: API_TIERS.unlimited, unlimited: true,
+    createdAt: k.createdAt, lastUsedAt: k.lastUsedAt || null,
+    usageToday: k.usage?.day === today ? k.usage.count : 0,
+    usageTotal: k.usage?.total || 0, tokensApprox: k.usage?.tokens || 0,
+  };
+}
+function findKeyBySecret(secret) {
+  if (!secret || !String(secret).startsWith("nxk_")) return null;
+  const d = keysStore();
+  for (const k of d.keys) {
+    const a = Buffer.from(hashKey(k.salt, secret)), b = Buffer.from(k.hash);
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return { store: d, key: k };
+  }
+  return null;
+}
+const keyMinuteBuckets = new Map();
+function keyRateCheck(k) {
+  /* Unlimited usage: no daily quota ever. Only anti-abuse burst guard. */
+  const tier = API_TIERS.unlimited;
+  const now = Date.now();
+  let b = keyMinuteBuckets.get(k.id);
+  if (!b || now > b.reset) { b = { count: 0, reset: now + 60000 }; keyMinuteBuckets.set(k.id, b); }
+  const today = new Date().toISOString().slice(0, 10);
+  const usedToday = k.usage?.day === today ? k.usage.count : 0;
+  if (b.count >= API_BURST_PER_MINUTE) return { ok: false, retryAfter: Math.max(1, Math.ceil((b.reset - now) / 1000)), scope: "burst-guard" };
+  b.count++;
+  return { ok: true, tier, usedToday };
+}
+function meterKey(store, k, approxTokens) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (!k.usage || k.usage.day !== today) k.usage = { day: today, count: 0, total: k.usage?.total || 0, tokens: k.usage?.tokens || 0 };
+  k.usage.count++; k.usage.total++; k.usage.tokens += Math.max(1, Math.round(approxTokens || 0));
+  k.lastUsedAt = new Date().toISOString();
+  saveKeys(store);
+}
+function corsHeaders(res) {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+  res.setHeader("Access-Control-Max-Age", "86400");
+}
+async function handlePublicApi(req, res, u, p) {
+  corsHeaders(res);
+  if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
+  const blockedFor = abuseBlocked(req);
+  if (blockedFor) return abuse429(res, blockedFor, "🛡️ Nexus Anti-Abuse: this address is temporarily blocked for hammering. Normal API use is unlimited and free — retry after the wait.");
+  if (rateLimited(req, "publicapi-ip", 1200, 60000)) return abuse429(res, 60, "🛡️ Nexus Anti-Abuse burst guard (1200/min per address). Usage is unlimited — just slow the burst and retry.");
+  const auth = String(req.headers.authorization || "");
+  const secret = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  const found = findKeyBySecret(secret);
+  if (!found) { noteAbuse(req, "bad_api_key"); return json(res, 401, { error: "Invalid or missing API key. Send header: Authorization: Bearer nxk_... (create a free key in Nexus → API)." }); }
+  const { store, key } = found;
+
+  if (p === "/api/v1/models" && req.method === "GET") {
+    meterKey(store, key, 1);
+    return json(res, 200, {
+      object: "list",
+      models: [
+        { id: "auto", description: "Nexus multi-model router picks by task (recommended)" },
+        { id: "fast", description: "Fast small model for quick chat", upstream: AI_MODELS().fast },
+        { id: "standard", description: "Everyday model", upstream: AI_MODELS().standard },
+        { id: "smart", description: "Large model for code, reasoning and writing", upstream: AI_MODELS().smart },
+      ],
+    });
+  }
+  if (p === "/api/v1/usage" && req.method === "GET") {
+    return json(res, 200, { key: publicKeyView(key), note: "♾️ Unlimited keys · Unlimited usage · Free forever. Protected by Nexus Anti-Abuse (burst guard only)." });
+  }
+  if (p === "/api/v1/chat" && req.method === "POST") {
+    const check = keyRateCheck(key);
+    if (!check.ok) {
+      res.setHeader("Retry-After", String(check.retryAfter));
+      return json(res, 429, {
+        error: `Burst guard: over ${API_BURST_PER_MINUTE} requests in one minute on this key (anti-abuse only — usage is unlimited and free forever, no daily quota). Wait a few seconds and retry.`,
+        tier: "unlimited", limits: API_TIERS.unlimited, retryAfterSeconds: check.retryAfter,
+      });
+    }
+    const body = await readJson(req, 200000);
+    let messages = cleanMessages(body.messages);
+    if (!messages.length && typeof body.message === "string" && body.message.trim()) messages = [{ role: "user", content: clip(body.message, 12000) }];
+    if (!messages.length) return json(res, 400, { error: "Send {\"message\": \"...\"} or {\"messages\": [{\"role\":\"user\",\"content\":\"...\"}]}." });
+    const taskHint = ["auto", "fast", "standard", "smart"].includes(body.model) && body.model !== "auto" ? body.model : undefined;
+    const maxTokens = Math.min(1500, Math.max(50, Number(body.max_tokens) || 900));
+    let full = [{ role: "system", content: SYSTEM }, ...messages];
+    const live = await withLiveContext(full, !!body.live_search);
+    full = live.messages;
+    const inChars = full.reduce((n, m) => n + String(m.content).length, 0);
+    if (body.stream) {
+      headers(res, "text/event-stream; charset=utf-8", { headers: { "X-Accel-Buffering": "no", "Access-Control-Allow-Origin": "*" } });
+      const send = (o) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(o)}\n\n`); };
+      let outChars = 0;
+      try {
+        const out = await streamRouted(full, {
+          task: taskHint, maxTokens,
+          onModel: (model, task) => send({ model, task, sources: live.sources }),
+          onToken: (c) => { outChars += c.length; send({ content: c }); },
+        });
+        send({ done: true, model: out.model, task: out.task });
+        meterKey(store, key, (inChars + outChars) / 4);
+      } catch (e) { send({ error: e.status === 503 ? e.message : "Nexus AI is temporarily unavailable." }); }
+      res.write("data: [DONE]\n\n");
+      return res.end();
+    }
+    try {
+      const out = await aiRouted(full, { task: taskHint, maxTokens });
+      meterKey(store, key, (inChars + out.text.length) / 4);
+      return json(res, 200, {
+        id: "nx_" + id(), model: out.model, task: out.task, answer: out.text,
+        ...(live.sources.length ? { sources: live.sources } : {}),
+        usage: { approxTokens: Math.round((inChars + out.text.length) / 4) },
+      });
+    } catch (e) {
+      return json(res, e.status === 503 ? 503 : 502, { error: e.status === 503 ? e.message : "Nexus AI is temporarily unavailable. Please try again." });
+    }
+  }
+  return json(res, 404, { error: "Not found. Endpoints: POST /api/v1/chat, GET /api/v1/models, GET /api/v1/usage." });
+}
+
+
+/* ================= 4D Thought-Map Search =================
+   Topic -> concept graph {nodes:[{id,label,desc,category,time,year}],edges}
+   time: -1 (deep past) .. 0 (today) .. 1 (far future) — the 4th dimension.
+   AI (smart router tier) + live search context; robust JSON parsing;
+   honest fallbacks so the map never looks broken. */
+function tmSanitize(raw, topic, maxNodes = 15) {
+  const nodesIn = Array.isArray(raw?.nodes) ? raw.nodes : [];
+  const nodes = [];
+  const seen = new Set();
+  for (const n of nodesIn) {
+    const label = clip(String(n?.label || "").trim(), 48);
+    if (!label || seen.has(label.toLowerCase())) continue;
+    seen.add(label.toLowerCase());
+    const t = Number(n?.time);
+    const y = Number(n?.year);
+    nodes.push({
+      id: "n" + nodes.length,
+      label,
+      desc: clip(String(n?.desc || "").trim(), 200),
+      category: clip(String(n?.category || "Concept").trim(), 28) || "Concept",
+      time: Number.isFinite(t) ? Math.max(-1, Math.min(1, t)) : 0,
+      year: Number.isFinite(y) && y > -10000 && y < 10000 ? Math.round(y) : null,
+    });
+    if (nodes.length >= maxNodes) break;
+  }
+  if (!nodes.length) return null;
+  /* center node first, labelled with the topic */
+  const ci = nodes.findIndex((n) => n.label.toLowerCase() === topic.toLowerCase());
+  if (ci > 0) { const [c] = nodes.splice(ci, 1); nodes.unshift(c); }
+  else if (ci < 0) nodes.unshift({ id: "n0", label: clip(topic, 48), desc: "Central topic", category: "Topic", time: 0, year: null });
+  nodes.forEach((n, i) => { n.id = "n" + i; });
+  nodes[0].time = 0;
+  const idSet = new Set(nodes.map((n) => n.id));
+  const labelToId = new Map(nodes.map((n) => [n.label.toLowerCase(), n.id]));
+  const edges = [];
+  const edgeSeen = new Set();
+  const addEdge = (a, b) => {
+    if (!idSet.has(a) || !idSet.has(b) || a === b) return;
+    const k = [a, b].sort().join("|");
+    if (edgeSeen.has(k)) return;
+    edgeSeen.add(k); edges.push([a, b]);
+  };
+  for (const e of Array.isArray(raw?.edges) ? raw.edges : []) {
+    if (!Array.isArray(e) || e.length < 2) continue;
+    const norm = (v) => idSet.has(String(v)) ? String(v)
+      : labelToId.get(String(v).toLowerCase())
+      || (Number.isInteger(Number(v)) && nodes[Number(v)] ? nodes[Number(v)].id : null);
+    const a = norm(e[0]), b = norm(e[1]);
+    if (a && b) addEdge(a, b);
+  }
+  /* every node reachable from the center */
+  const linked = new Set(edges.flat());
+  for (const n of nodes.slice(1)) if (!linked.has(n.id)) addEdge("n0", n.id);
+  return { nodes: nodes.slice(0, maxNodes), edges };
+}
+function tmFallbackGraph(topic, results) {
+  const items = (results || []).filter((r) => r && r.title).slice(0, 10);
+  if (!items.length) return null;
+  const nodes = [{ id: "n0", label: clip(topic, 48), desc: "Central topic — map built from live web results (AI was unavailable).", category: "Topic", time: 0, year: null }];
+  items.forEach((r, i) => {
+    nodes.push({
+      id: "n" + (i + 1),
+      label: clip(String(r.title).replace(/\s*[|–—-]\s*[^|–—-]{2,40}$/, "").trim(), 48) || ("Result " + (i + 1)),
+      desc: clip(String(r.snippet || "").trim(), 200),
+      category: clip(String(r.domain || "Web").replace(/^www\./, ""), 28),
+      time: items.length > 1 ? -0.8 + (1.6 * i) / (items.length - 1) : 0,
+      year: null,
+    });
+  });
+  const edges = nodes.slice(1).map((n) => ["n0", n.id]);
+  for (let i = 1; i + 1 < nodes.length; i += 2) edges.push([nodes[i].id, nodes[i + 1].id]);
+  return { nodes, edges };
+}
+function tmMockGraph(topic) {
+  const defs = [
+    ["Origins", "Where it all began", "History", -0.95], ["Early pioneers", "The first people who pushed it forward", "People", -0.7],
+    ["Key breakthrough", "The moment everything changed", "History", -0.45], ["How it works", "The core mechanism, simply put", "Science", -0.1],
+    ["Today", "Where things stand right now", "Present", 0], ["Key players", "Who leads the field now", "People", 0.1],
+    ["Technology", "The tools and systems behind it", "Technology", 0.25], ["Risks", "What could go wrong", "Risk", 0.4],
+    ["Opportunities", "Where the upside is", "Future", 0.6], ["Next decade", "What is likely coming", "Future", 0.8],
+    ["Far future", "The long-range vision", "Future", 1],
+  ];
+  const nodes = [{ id: "n0", label: clip(topic, 48), desc: "Central topic (mock test map)", category: "Topic", time: 0, year: null },
+    ...defs.map((d, i) => ({ id: "n" + (i + 1), label: d[0], desc: d[1], category: d[2], time: d[3], year: null }))];
+  const edges = nodes.slice(1).map((n) => ["n0", n.id]);
+  for (let i = 1; i + 1 < nodes.length; i++) edges.push([nodes[i].id, nodes[i + 1].id]);
+  return { nodes, edges };
+}
+async function buildThoughtMap(topic, expandFrom) {
+  if (aiMock()) return { ...tmMockGraph(topic), topic, source: "mock", status: "Mock test map (NEXUS_AI_MOCK=1)." };
+  let results = [];
+  try { results = await liveSearch(topic); } catch (e) { console.error("thoughtmap search", e.message); }
+  const ctx = results.length
+    ? "\nLive web results for grounding (use real names/facts from these where relevant):\n" +
+      results.map((r, i) => `[${i + 1}] ${r.title} — ${clip(r.snippet || "", 300)}`).join("\n")
+    : "";
+  const count = expandFrom ? "7 to 9" : "11 to 14";
+  const prompt =
+    `Build a concept graph about "${topic}"${expandFrom ? ` (a branch expanding from the wider topic "${expandFrom}")` : ""}.` + ctx +
+    `\nReply with ONLY strict JSON, no markdown fences, in exactly this shape:\n` +
+    `{"nodes":[{"id":"n0","label":"${clip(topic, 48)}","desc":"one-line description","category":"Topic","time":0,"year":null}],"edges":[["n0","n1"]]}\n` +
+    `Rules: ${count} nodes total including the center (id n0, label exactly the topic, time 0). ` +
+    `Each other node: short label (max 4 words), one-line desc (max 18 words), a category (History, People, Science, Technology, Present, Future, Risk, Culture, Business...), ` +
+    `"time" from -1 (deep past/origins) through 0 (today) to 1 (far future) showing when that concept belongs, spread across the whole range, ` +
+    `and "year" as a number if a specific year fits, else null. Edges connect related node ids; connect every node to at least one other. Real facts only.`;
+  try {
+    const out = await aiRouted(
+      [{ role: "system", content: "You output only strict JSON. No prose, no markdown." }, { role: "user", content: prompt }],
+      { task: "smart", maxTokens: 1400 });
+    const text = String(out.text || "");
+    const start = text.indexOf("{"), end = text.lastIndexOf("}");
+    if (start < 0 || end <= start) throw new Error("AI returned no JSON");
+    const graph = tmSanitize(JSON.parse(text.slice(start, end + 1)), topic, expandFrom ? 10 : 15);
+    if (!graph || graph.nodes.length < 5) throw new Error("AI graph too small");
+    return { ...graph, topic, source: "ai", model: out.model, status: "Map generated by Nexus AI" + (results.length ? " with live web grounding." : ".") };
+  } catch (e) {
+    console.error("thoughtmap ai", e.message);
+    const fb = tmFallbackGraph(topic, results);
+    if (fb) return { ...fb, topic, source: "search-fallback", status: "AI was unavailable, so this starter map was built from live web results. Try again for the full AI map." };
+    return { ...tmMockGraph(topic), topic, source: "starter", status: "AI and live search were unavailable, so this is a starter map. Try again in a moment." };
+  }
+}
+
+/* ================= Flagship pack =================
+   12 flagship features. Presence + ghost trails are in-memory only
+   (anonymous, reset on restart — UI says so). Free APIs only:
+   Wayback Machine, Wikipedia, Open-Meteo geocoding, existing search/AI. */
+const flagshipPresence = new Map(); // topic -> Map(sparkId -> {at, discovery})
+const flagshipDiscoveries = new Map(); // topic -> [{text, at}]
+const flagshipGhost = new Map(); // topic -> [{note, trail, at}]
+const fsTopic = (t) => clip(String(t || "").trim().toLowerCase().replace(/\s+/g, " "), 80);
+function fsCleanText(s, n) {
+  return clip(String(s || "").replace(/<[^>]*>/g, " ").replace(/https?:\/\/\S+/gi, "[link removed]").replace(/\s+/g, " ").trim(), n);
+}
+function fsPrunePresence(topic) {
+  const room = flagshipPresence.get(topic);
+  if (!room) return 0;
+  const cutoff = Date.now() - 30000;
+  for (const [k, v] of room) if (v.at < cutoff) room.delete(k);
+  if (!room.size) flagshipPresence.delete(topic);
+  return room.size;
+}
+async function flagshipWayback(rawUrl, year) {
+  let target = clip(String(rawUrl || "").trim(), 500);
+  if (!target) throw Object.assign(new Error("Give a site or URL."), { status: 400 });
+  if (!/^https?:\/\//i.test(target)) target = "https://" + target.replace(/^\/+/, "");
+  const host = new URL(target).hostname;
+  const y = Math.min(2026, Math.max(1996, Number(year) || 2005));
+  const ts = `${y}0701000000`;
+  let snapshot = null; const snapshots = [];
+  try {
+    const { text } = await fetchText(`https://archive.org/wayback/available?url=${encodeURIComponent(target)}&timestamp=${ts}`, { timeout: 10000, limit: 200000 });
+    const data = JSON.parse(text);
+    const snap = data.archived_snapshots?.closest;
+    if (snap?.available && snap.url) snapshot = { timestamp: snap.timestamp, url: snap.url.replace(/^http:/, "https:") };
+  } catch {}
+  try {
+    const { text } = await fetchText(`https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(host)}&output=json&fl=timestamp,original&filter=statuscode:200&collapse=timestamp:6&from=${y}0101&to=${y}1231&limit=12`, { timeout: 12000, limit: 400000 });
+    const rows = JSON.parse(text);
+    if (Array.isArray(rows)) for (const r of rows.slice(1)) {
+      if (Array.isArray(r) && r[0]) snapshots.push({ timestamp: r[0], url: `https://web.archive.org/web/${r[0]}/${r[1] || target}` });
+    }
+  } catch {}
+  if (!snapshot && snapshots.length) snapshot = snapshots[Math.floor(snapshots.length / 2)];
+  return { url: target, host, year: y, snapshot, snapshots: snapshots.slice(0, 12) };
+}
+const wikiCache = new Map(); // key -> {at, data|null}
+async function wikiFetchJson(url) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal, headers: {
+      "User-Agent": "NexusSearch/2.0 (educational search demo; https://nexus-2-0-0xe6.onrender.com)",
+      "Api-User-Agent": "NexusSearch/2.0 (educational search demo)",
+      "Accept": "application/json" } });
+    if (!r.ok) return null;
+    return await r.json().catch(() => null);
+  } catch { return null; } finally { clearTimeout(t); }
+}
+function wikiCandidates(raw) {
+  const q = clip(String(raw || "").trim().replace(/\s+/g, " "), 120);
+  const stripped = q.replace(/\b(weather|forecast|temperature|stock|stocks|share price|price|news|today|tomorrow|now|please|what is|who is|tell me about)\b/gi, " ").replace(/\s+/g, " ").trim();
+  const cands = [];
+  for (const c of [stripped, q]) {
+    if (c && !cands.some((x) => x.toLowerCase() === c.toLowerCase())) cands.push(c);
+    const tc = c.replace(/\b\w/g, (m) => m.toUpperCase());
+    if (tc && !cands.some((x) => x.toLowerCase() === tc.toLowerCase())) cands.push(tc);
+  }
+  return cands;
+}
+async function wikiSummary(title) {
+  const d = await wikiFetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(String(title).replace(/\s+/g, "_"))}`);
+  if (!d || !d.extract || d.type === "disambiguation") return null;
+  return {
+    title: d.title || title,
+    description: clip(d.description || "", 160),
+    extract: clip(d.extract, 1200),
+    url: d.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(String(title).replace(/\s+/g, "_"))}`,
+    thumbnail: d.thumbnail?.source || d.originalimage?.source || null,
+    coordinates: d.coordinates ? { lat: d.coordinates.lat, lon: d.coordinates.lon } : null,
+    lang: d.lang || "en",
+    source: "Wikipedia",
+  };
+}
+async function flagshipWiki(q) {
+  const raw = clip(String(q || "").trim(), 120);
+  if (!raw) throw Object.assign(new Error("Type a topic."), { status: 400 });
+  const key = raw.toLowerCase();
+  const hit = wikiCache.get(key);
+  if (hit && Date.now() - hit.at < (hit.data ? 60 * 60 * 1000 : 5 * 60 * 1000)) {
+    if (hit.data) return hit.data;
+    throw Object.assign(new Error("No Wikipedia article found for that."), { status: 404, searchUrl: `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(raw)}` });
+  }
+  const cands = wikiCandidates(raw);
+  const tried = new Set();
+  let found = null;
+  for (const c of cands) {
+    if (tried.has(c.toLowerCase())) continue;
+    tried.add(c.toLowerCase());
+    found = await wikiSummary(c);
+    if (found) break;
+  }
+  if (!found) {
+    // Title search (opensearch) then full-text search, best-scored title wins.
+    const titles = [];
+    for (const c of cands.slice(0, 2)) {
+      const os = await wikiFetchJson(`https://en.wikipedia.org/w/api.php?action=opensearch&limit=6&namespace=0&format=json&search=${encodeURIComponent(c)}`);
+      if (Array.isArray(os) && Array.isArray(os[1])) titles.push(...os[1]);
+      if (titles.length) break;
+    }
+    if (!titles.length) {
+      const sr = await wikiFetchJson(`https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=6&srsearch=${encodeURIComponent(cands[0] || raw)}`);
+      for (const it of sr?.query?.search || []) if (it.title) titles.push(it.title);
+    }
+    const base = (cands[0] || raw).toLowerCase();
+    const scored = [...new Set(titles)].sort((a, b) => {
+      const score = (t) => { const l = t.toLowerCase(); return (l === base ? 100 : 0) + (l.startsWith(base) ? 40 : 0) + (base.startsWith(l) ? 30 : 0) + (l.includes(base) ? 20 : 0) - Math.abs(l.length - base.length); };
+      return score(b) - score(a);
+    });
+    for (const t of scored.slice(0, 4)) {
+      if (tried.has(t.toLowerCase())) continue;
+      tried.add(t.toLowerCase());
+      found = await wikiSummary(t);
+      if (found) { found.related = scored.filter((x) => x !== t).slice(0, 4); break; }
+    }
+  }
+  if (wikiCache.size > 300) wikiCache.delete(wikiCache.keys().next().value);
+  wikiCache.set(key, { at: Date.now(), data: found });
+  if (!found) throw Object.assign(new Error("No Wikipedia article found for that."), { status: 404, searchUrl: `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(raw)}` });
+  return found;
+}
+async function flagshipGeo(q) {
+  const place = clip(String(q || "").trim(), 80);
+  if (!place) throw Object.assign(new Error("Type a place."), { status: 400 });
+  const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1`, { signal: AbortSignal.timeout(10000) })).json();
+  const hit = g.results?.[0];
+  if (!hit) throw Object.assign(new Error("Place not found."), { status: 404 });
+  return { name: [hit.name, hit.admin1, hit.country].filter(Boolean).join(", "), lat: hit.latitude, lon: hit.longitude, country: hit.country || "" };
+}
+function flagshipResonance() {
+  const items = memoryStore().items;
+  const hour = new Date().getHours();
+  const cards = [];
+  for (const w of items.filter((i) => i.kind === "watchlist").slice(0, 3))
+    cards.push({ icon: "📈", title: `Check ${clip(w.text, 40)}`, detail: "On your watchlist — price and latest news.", query: `${w.text} stock news today`, kind: "watchlist" });
+  for (const i of items.filter((x) => x.kind === "interest").slice(0, 3))
+    cards.push({ icon: "📰", title: `Latest on ${clip(i.text, 40)}`, detail: "An interest in your saved memory.", query: `${i.text} latest news`, kind: "interest" });
+  for (const t of items.filter((x) => x.kind === "topic").slice(0, 2))
+    cards.push({ icon: "↩️", title: `Continue: ${clip(t.text, 44)}`, detail: "A topic you saved to come back to.", query: t.text, kind: "topic" });
+  if (hour < 12) cards.push({ icon: "☀️", title: "Morning briefing", detail: "Top news and markets to start the day.", query: "top news today stock market", kind: "time" });
+  else if (hour >= 17) cards.push({ icon: "🌙", title: "Evening wrap-up", detail: "What moved today, in two minutes.", query: "stock market close today NVDA KLAC", kind: "time" });
+  else cards.push({ icon: "🔥", title: "Trending now", detail: "What the world is searching this afternoon.", query: "trending news today", kind: "time" });
+  cards.push({ icon: "⚔️", title: "Start a Debate Collider", detail: "Two AIs clash; you judge.", query: "", kind: "flagship", href: "/flagship?f=debate" });
+  cards.push({ icon: "⏳", title: "Time-travel a topic", detail: "Chrono-Search: 1998 → 2050.", query: "", kind: "flagship", href: "/flagship?f=chrono" });
+  if (!items.length) cards.push({ icon: "🧠", title: "Teach your Digital Twin", detail: "Save facts/interests and Resonance gets personal.", query: "", kind: "flagship", href: "/memory" });
+  return { cards: cards.slice(0, 9), memory: items.slice(0, 20).map((i) => ({ kind: i.kind, text: i.text })), hour };
+}
+
 /* ---------- static ---------- */
-const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".ico": "image/x-icon" };
+const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".json": "application/json", ".webmanifest": "application/manifest+json", ".xml": "application/xml; charset=utf-8", ".mp4": "video/mp4", ".txt": "text/plain; charset=utf-8" };
+/* multiplayer search rooms: in-memory only (reset on restart), session-gated */
+const rooms = new Map(); // code -> {name, created, messages:[], links:[]}
+function roomCode() {
+  const chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  let code = "";
+  do { code = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join(""); } while (rooms.has(code));
+  return code;
+}
 function serveFile(res, file) {
   fs.readFile(file, (e, data) => {
     if (e) return json(res, 404, { error: "Not found." });
@@ -352,12 +1313,34 @@ function serveFile(res, file) {
     res.end(data);
   });
 }
+/* Optional custom promo video: drop public/promo.mp4 in and it serves with
+   range support; absent = clean 404 and the page shows animated reels. */
+function servePromo(req, res) {
+  const file = path.join(PUBLIC, "promo.mp4");
+  fs.stat(file, (e, st) => {
+    if (e || !st.isFile()) return json(res, 404, { error: "No promo video yet." });
+    const base = { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" };
+    const m = /bytes=(\d*)-(\d*)/.exec(String(req.headers.range || ""));
+    if (m) {
+      let start = m[1] ? +m[1] : 0, end = m[2] ? +m[2] : st.size - 1;
+      if (start > end || start >= st.size) { res.writeHead(416, { "Content-Range": `bytes */${st.size}` }); return res.end(); }
+      end = Math.min(end, st.size - 1);
+      res.writeHead(206, { ...base, "Content-Range": `bytes ${start}-${end}/${st.size}`, "Content-Length": end - start + 1 });
+      if (req.method === "HEAD") return res.end();
+      return fs.createReadStream(file, { start, end }).pipe(res);
+    }
+    res.writeHead(200, { ...base, "Content-Length": st.size });
+    if (req.method === "HEAD") return res.end();
+    fs.createReadStream(file).pipe(res);
+  });
+}
 function features() {
   return {
     passwordConfigured: passwordOk(), adminConfigured: adminOk(), companionConfigured: companionOk(),
-    groqConfigured: !!env("GROQ_API_KEY"), ollamaConfigured: !!env("OLLAMA_URL"),
+    groqConfigured: !!env("GROQ_API_KEY"), localAiConfigured: !!env("OLLAMA_URL"),
     visionConfigured: !!(env("GROQ_API_KEY") && env("GROQ_VISION_MODEL")),
-    companionOnline: Date.now() - companionSeen < 30000,
+    companionOnline: Date.now() - companionSeen < 30000, companion: companionInfo,
+    intelligenceModes: ["normal", "mega", "super"], guestMode: guestModeState().enabled,
   };
 }
 
@@ -366,16 +1349,51 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, "http://localhost");
   const p = u.pathname;
   try {
-    if (p === "/health" || p === "/healthz") return json(res, 200, { status: "ok", app: "Nexus 2.0", uptimeSeconds: Math.floor((Date.now() - STARTED) / 1000), ...features() });
+    crashGuard.requests++;
+    /* memory guard: reject oversized work before it can OOM the site */
+    if (Number(req.headers["content-length"] || 0) > 12 * 1024 * 1024) { noteAbuse(req, "huge_payload"); return json(res, 413, { error: "🛡️ Payload too large — blocked by Nexus Anti-Abuse." }); }
+    if (p.startsWith("/api/") && !p.startsWith("/api/v1/")) {
+      const blockedFor = abuseBlocked(req);
+      if (blockedFor && p !== "/api/login" && !p.startsWith("/api/admin/")) return abuse429(res, blockedFor);
+    }
+    /* Anti-Abuse: CSRF origin check on cookie-auth state-changing requests
+       (Bearer API + companion token endpoints are exempt by design). */
+    if (req.method === "POST" && !p.startsWith("/api/v1/") && !p.startsWith("/api/companion/")) {
+      const origin = String(req.headers.origin || "");
+      if (origin) {
+        let originHost = ""; try { originHost = new URL(origin).host; } catch { originHost = "invalid"; }
+        if (originHost !== String(req.headers.host || "")) { noteAbuse(req, "csrf_origin"); return json(res, 403, { error: "🛡️ Blocked: cross-site request." }); }
+      }
+    }
+    if (p === "/health" || p === "/healthz") return json(res, 200, { status: "ok", app: "Nexus 2.0", uptimeSeconds: Math.floor((Date.now() - STARTED) / 1000), antiAbuse: { protected: true, blockedNow: [...abuseStrikes.values()].filter((a) => Date.now() < a.blockedUntil).length, abuseEvents: Object.values(abuseLog.counts).reduce((a, b) => a + b, 0), crashAttemptsCaught: crashGuard.errors, requests: crashGuard.requests, errorRate: crashGuard.requests ? +(crashGuard.errorResponses / crashGuard.requests).toFixed(4) : 0 }, ...features() });
 
     if (p === "/signin" && req.method === "GET") return serveFile(res, path.join(PUBLIC, "signin.html"));
-    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)));
+    if (p === "/promo.mp4" && (req.method === "GET" || req.method === "HEAD")) return servePromo(req, res);
+    /* Google Search site-name/favicon SEO: crawlable without login */
+    if (["/manifest.webmanifest", "/sw.js", "/icon.svg", "/favicon.png", "/favicon-144.png", "/favicon-192.png", "/favicon-512.png", "/favicon.ico", "/apple-touch-icon.png", "/robots.txt", "/sitemap.xml", "/google6feb555b5189910d.html"].includes(p) && (req.method === "GET" || req.method === "HEAD")) return serveFile(res, path.join(PUBLIC, p.slice(1)));
+    if (p === "/opensearch.xml" && req.method === "GET") {
+      const origin = `${req.headers["x-forwarded-proto"] || "http"}://${req.headers.host || "localhost"}`;
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">\n<ShortName>Nexus</ShortName>\n<Description>Search with Nexus 2.0</Description>\n<InputEncoding>UTF-8</InputEncoding>\n<Image width="16" height="16" type="image/svg+xml">${origin}/icon.svg</Image>\n<Url type="text/html" template="${origin}/?q={searchTerms}"/>\n<Url type="application/x-suggestions+json" template="${origin}/api/suggest-opensearch?q={searchTerms}"/>\n</OpenSearchDescription>`;
+      headers(res, "application/opensearchdescription+xml; charset=utf-8", { cache: "no-cache" });
+      return res.end(xml);
+    }
+    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)));
+    if (/^\/flagship(-[a-z]+)?\.(js|css)$/.test(p) || /^\/playground(-[a-z]+)?\.(js|css)$/.test(p)
+        || /^\/(reality\/)?reality(-[a-z]+)?\.(js|css)$/.test(p) || /^\/store\.(js|css)$/.test(p)
+        || p === "/quantum-flagship.js" || p === "/quantum-reality.js")
+      return serveFile(res, path.join(PUBLIC, path.basename(p)));
 
     if (p === "/api/login" && req.method === "POST") {
-      if (rateLimited(req, "login", 20, 60000)) return json(res, 429, { error: "Too many tries. Wait a minute." });
+      const loginBlocked = abuseBlocked(req);
+      if (loginBlocked) return abuse429(res, loginBlocked, "🛡️ Nexus Anti-Abuse: too many failed sign-ins. Temporarily blocked — retry later.");
+      if (rateLimited(req, "login", 10, 5 * 60000)) return abuse429(res, 300, "🛡️ Too many sign-in tries. Wait a few minutes and try again.");
       if (!passwordOk()) return json(res, 503, { error: "Sign-in setup required: set NEXUS_PASSWORD (12+ characters) in the host environment." });
       const body = await readJson(req, 10000);
-      if (!secretEquals(body.password, env("NEXUS_PASSWORD"))) { audit("login_failed"); return json(res, 401, { error: "Wrong password." }); }
+      if (!secretEquals(body.password, env("NEXUS_PASSWORD"))) {
+        audit("login_failed"); noteAbuse(req, "login_failed");
+        await new Promise((r) => setTimeout(r, 1200)); /* brute-force backoff */
+        return json(res, 401, { error: "Wrong password." });
+      }
       setCookie(req, res, "nexus2_session", sign({ name: clip(body.name || "Member", 40), exp: Date.now() + 30 * 864e5 }, env("NEXUS_PASSWORD")), 30 * 86400);
       audit("login", clip(body.name || "", 40));
       return json(res, 200, { ok: true });
@@ -385,14 +1403,22 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { ok: true });
     }
 
+    if (p.startsWith("/api/v1/")) return handlePublicApi(req, res, u, p);
+
     /* companion endpoints use their own token, not the session */
     if (p.startsWith("/api/companion/")) {
       if (!companionOk()) return json(res, 503, { error: "Companion not configured: set NEXUS_COMPANION_TOKEN (16+ characters)." });
       if (!secretEquals(req.headers["x-companion-token"], env("NEXUS_COMPANION_TOKEN"))) return json(res, 401, { error: "Bad companion token." });
       companionSeen = Date.now();
+      if (p === "/api/companion/heartbeat" && req.method === "POST") {
+        const body = await readJson(req, 10000).catch(() => ({}));
+        companionInfo = { name: clip(body.name || "PC", 60), version: clip(body.version || "?", 20), platform: clip(body.platform || "?", 20), lastSeen: new Date().toISOString() };
+        return json(res, 200, { ok: true, serverTime: new Date().toISOString() });
+      }
       if (p === "/api/companion/poll" && req.method === "GET") {
-        const next = commands.find((c) => c.status === "queued");
-        if (next) { next.status = "running"; return json(res, 200, { command: next }); }
+        expireCommands();
+        const next = [...commands].reverse().find((c) => c.status === "queued");
+        if (next) { next.status = "running"; next.startedAt = new Date().toISOString(); return json(res, 200, { command: next }); }
         return json(res, 200, { command: null });
       }
       if (p === "/api/companion/result" && req.method === "POST") {
@@ -410,33 +1436,163 @@ const server = http.createServer(async (req, res) => {
     }
 
     const session = sessionOf(req);
-    if (!session) {
-      if (p.startsWith("/api/")) return json(res, 401, { error: "Sign in required." });
+    const guestMode = guestModeState();
+    const isGuest = !session && guestMode.enabled;
+    if (!session && !(isGuest && (guestPageAllowed(p) || guestApiAllowed(p)))) {
+      if (p.startsWith("/api/")) return json(res, 401, { error: "Sign in required.", guest: false, guestMode: guestMode.enabled });
       res.writeHead(302, { Location: `/signin?returnTo=${encodeURIComponent(p)}` }); return res.end();
     }
+    const requireAdmin = () => {
+      if (!adminOk()) { json(res, 503, { error: "Admin not configured: set NEXUS_ADMIN_PASSWORD (12+ characters) in the host environment." }); return false; }
+      if (!adminOf(req)) { json(res, 403, { error: "Admin unlock required." }); return false; }
+      return true;
+    };
 
+    if (req.method === "GET" && guestPageAllowed(p)) noteVisit(req, u.searchParams.get("ref"));
     if (p === "/" || p === "/embed" || p === "/embed/" || p === "/standalone") return serveFile(res, path.join(PUBLIC, "index.html"));
+    if (p === "/why") return serveFile(res, path.join(PUBLIC, "why.html"));
     if (p === "/tools") return serveFile(res, path.join(PUBLIC, "tools.html"));
     if (p === "/game") return serveFile(res, path.join(PUBLIC, "game.html"));
-    if (p === "/api/me") return json(res, 200, { name: session.name, admin: !!adminOf(req), features: features() });
+    if (p === "/agent") return serveFile(res, path.join(PUBLIC, "agent.html"));
+    if (p === "/memory") return serveFile(res, path.join(PUBLIC, "memory.html"));
+    if (p === "/developers") return serveFile(res, path.join(PUBLIC, "api.html"));
+    if (p === "/thoughtmap") return serveFile(res, path.join(PUBLIC, "thoughtmap.html"));
+    if (p === "/flagship" || p.startsWith("/flagship/")) return serveFile(res, path.join(PUBLIC, "flagship.html"));
+    if (p === "/playground" || p === "/interactive" || p.startsWith("/playground/")) return serveFile(res, path.join(PUBLIC, "playground.html"));
+    if (p === "/reality" || p.startsWith("/reality/")) return serveFile(res, path.join(PUBLIC, "reality.html"));
+    if (p === "/store" || p.startsWith("/store/")) return serveFile(res, path.join(PUBLIC, "store.html"));
+    if (["/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"].includes(p)) return serveFile(res, path.join(PUBLIC, "vault.html"));
+    if (p === "/api/me") {
+      if (isGuest) return json(res, 200, { guest: true, name: "Guest", admin: false, guestMode: true, features: { guestMode: true, groqConfigured: !!env("GROQ_API_KEY"), intelligenceModes: ["normal"] } });
+      return json(res, 200, { guest: false, name: session.name, admin: !!adminOf(req), guestMode: guestMode.enabled, features: features() });
+    }
+    /* ---- 🚀 Launch: feedback, beacon, admin analytics/toggle ---- */
+    if (p === "/api/feedback" && req.method === "POST") {
+      if (rateLimited(req, "feedback", 5, 10 * 60000)) return abuse429(res, 600, "🛡️ Feedback rate limit — wait a few minutes. Thanks for writing in!");
+      const body = await readJson(req, 10000);
+      if (body.website) return json(res, 200, { ok: true }); /* honeypot: silently drop bots */
+      const raw = String(body.text || body.message || "");
+      const text = cleanUserText(raw, 1000);
+      if (!text) return json(res, 400, { error: "Write a little feedback first." });
+      if (looksSpammy(raw)) { noteAbuse(req, "feedback_spam"); return json(res, 400, { error: "🛡️ That looked like spam and was not sent." }); }
+      const store = readStore("feedback.json", { items: [] });
+      store.items = Array.isArray(store.items) ? store.items : [];
+      store.items.unshift({ id: id(), text, name: cleanUserText(body.name || "", 40), page: clip(String(body.page || "").replace(/[^a-z0-9/_#-]/gi, ""), 80), guest: isGuest, at: new Date().toISOString() });
+      store.items = store.items.slice(0, 200);
+      writeStore("feedback.json", store);
+      return json(res, 200, { ok: true, note: "Thanks! Murali reads feedback in Tools → Launch." });
+    }
+    if (p === "/api/launch/beacon" && req.method === "POST") {
+      if (rateLimited(req, "beacon", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
+      const body = await readJson(req, 5000).catch(() => ({}));
+      const feature = clip(String(body.feature || "").toLowerCase().replace(/[^a-z0-9_-]/g, ""), 40);
+      if (feature) noteAnalytics((a) => { a.features[feature] = (a.features[feature] || 0) + 1; });
+      return json(res, 200, { ok: true });
+    }
+    if (p === "/api/admin/analytics" && req.method === "GET") {
+      if (!requireAdmin()) return;
+      const a = analyticsStore(); const today = dayKey();
+      const fb = readStore("feedback.json", { items: [] });
+      return json(res, 200, {
+        guestMode: guestMode.enabled, guestModeSource: guestMode.source,
+        visits: a.visits, uniqueToday: (a.uniques[today] || []).length,
+        uniqueVisitorDays: Object.values(a.uniques).reduce((n, v) => n + (v || []).length, 0),
+        guestSearches: a.guestSearches, aiCalls: a.aiCalls, guestAiCalls: a.guestAiCalls,
+        topFeatures: Object.entries(a.features).sort((x, y) => y[1] - x[1]).slice(0, 15).map(([feature, count]) => ({ feature, count })),
+        refs: a.refs, inviteVisits: a.refs.invite || 0,
+        days: Object.entries(a.days).sort().slice(-14).map(([day, v]) => ({ day, ...v })),
+        feedbackCount: Array.isArray(fb.items) ? fb.items.length : 0,
+        note: "Aggregate only: counts + hashed-IP-per-day uniques. No tracking cookies, no raw IPs, no search/AI text. Free-host storage can reset on restart.",
+      });
+    }
+    if (p === "/api/admin/feedback" && req.method === "GET") {
+      if (!requireAdmin()) return;
+      const fb = readStore("feedback.json", { items: [] });
+      return json(res, 200, { items: Array.isArray(fb.items) ? fb.items.slice(0, 100) : [] });
+    }
+    if (p === "/api/admin/guest-mode" && req.method === "GET") {
+      if (!requireAdmin()) return;
+      return json(res, 200, { guestMode: guestMode.enabled, enabled: guestMode.enabled, source: guestMode.source, envOverride: guestMode.source === "env" });
+    }
+    if (p === "/api/admin/guest-mode" && req.method === "POST") {
+      if (!requireAdmin()) return;
+      const body = await readJson(req, 5000);
+      const enabled = body.enabled === true;
+      writeStore("settings.json", { ...settingsStore(), guestMode: enabled, guestModeUpdatedAt: new Date().toISOString() });
+      audit("guest_mode", enabled ? "on" : "off");
+      const now = guestModeState();
+      return json(res, 200, { ok: true, guestMode: now.enabled, enabled: now.enabled, source: now.source, envOverride: now.source === "env",
+        note: now.source === "env" ? "Saved, but host env NEXUS_GUEST_MODE overrides this toggle until it is removed/changed." : (now.enabled ? "Guest mode ON: visitors can use search, AI, Flagship, Store and games without a password. Owner tools stay locked." : "Guest mode OFF: everyone needs the site password again.") });
+    }
+
 
     if (p === "/api/search" && req.method === "POST") {
-      if (rateLimited(req, "search", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
+      if (rateLimited(req, isGuest ? "guest-search" : "search", isGuest ? 20 : 60, 60000)) return json(res, 429, { error: "Slow down a little." });
       const body = await readJson(req, 20000);
       const q = clip(body.q || "", 300).trim();
       if (!q) return json(res, 400, { error: "Type a search." });
+      if (isGuest) noteAnalytics((a, day) => { a.guestSearches++; day.guestSearches++; });
       return json(res, 200, { results: await search(q, body.type === "images" ? "images" : "web", body.page || 1) });
     }
+    if (p === "/api/suggest" && req.method === "GET") {
+      if (rateLimited(req, isGuest ? "guest-suggest" : "suggest", isGuest ? 120 : 240, 60000)) return json(res, 200, { suggestions: [] });
+      const q = clip(u.searchParams.get("q") || "", 120).trim();
+      if (q.length < 2) return json(res, 200, { suggestions: [] });
+      return json(res, 200, { suggestions: await searchSuggestions(q) });
+    }
+    if (p === "/api/suggest-opensearch" && req.method === "GET") {
+      const q = clip(u.searchParams.get("q") || "", 120).trim();
+      if (rateLimited(req, isGuest ? "guest-suggest" : "suggest", isGuest ? 120 : 240, 60000)) return json(res, 200, [q, []]);
+      return json(res, 200, [q, q.length >= 2 ? await searchSuggestions(q) : []]);
+    }
+    if (p === "/api/status" && req.method === "GET") {
+      if (isGuest) return json(res, 200, { ok: true, app: "Nexus 2.0", uptimeSec: Math.floor((Date.now() - STARTED) / 1000), guest: true, guestMode: true });
+      return json(res, 200, { ok: true, app: "Nexus 2.0", uptimeSec: Math.floor((Date.now() - STARTED) / 1000), rooms: rooms.size, features: features() });
+    }
+    if (p === "/api/rooms" && req.method === "POST") {
+      if (rateLimited(req, "rooms", 30, 60000)) return json(res, 429, { error: "Slow down a little." });
+      const body = await readJson(req, 10000);
+      const code = roomCode();
+      rooms.set(code, { name: clip(body.name || "Search room", 60), created: Date.now(), messages: [], links: [] });
+      if (rooms.size > 200) rooms.delete(rooms.keys().next().value);
+      return json(res, 200, { code, name: rooms.get(code).name });
+    }
+    const roomMatch = p.match(/^\/api\/rooms\/([A-Z0-9]{6})(\/messages|\/links)?$/);
+    if (roomMatch) {
+      const room = rooms.get(roomMatch[1]);
+      if (!room) return json(res, 404, { error: "Room not found (rooms reset when the server restarts)." });
+      if (!roomMatch[2] && req.method === "GET") return json(res, 200, { code: roomMatch[1], name: room.name, messages: room.messages.slice(-100), links: room.links.slice(-100) });
+      if (roomMatch[2] === "/messages" && req.method === "POST") {
+        if (rateLimited(req, "roommsg", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
+        const body = await readJson(req, 10000);
+        const text = cleanUserText(body.text || "", 500);
+        if (!text) return json(res, 400, { error: "Type a message." });
+        if (looksSpammy(String(body.text || ""))) { noteAbuse(req, "room_spam"); return json(res, 400, { error: "🛡️ That message looked like spam and was not posted." }); }
+        room.messages.push({ name: cleanUserText(body.name || session?.name || "Member", 40), text, at: Date.now() });
+        room.messages = room.messages.slice(-200);
+        return json(res, 200, { ok: true });
+      }
+      if (roomMatch[2] === "/links" && req.method === "POST") {
+        if (rateLimited(req, "roomlink", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
+        const body = await readJson(req, 10000);
+        const url = clip(body.url || "", 1000).trim();
+        if (!/^https?:\/\//i.test(url)) return json(res, 400, { error: "Link must start with http:// or https://" });
+        room.links.push({ name: clip(body.name || session?.name || "Member", 40), url, title: clip(body.title || url, 160), at: Date.now() });
+        room.links = room.links.slice(-200);
+        return json(res, 200, { ok: true });
+      }
+    }
     if (p === "/api/ai" && req.method === "POST") {
-      if (rateLimited(req, "ai", 40, 60000)) return json(res, 429, { error: "AI rate limit. Wait a minute." });
+      if (rateLimited(req, isGuest ? "guest-ai" : "ai", isGuest ? 10 : 40, 60000)) return json(res, 429, { error: "AI rate limit. Wait a minute." });
       const body = await readJson(req, 200000);
       const messages = cleanMessages(body.messages);
       if (!messages.length) return json(res, 400, { error: "Type a message." });
-      return aiStream(req, res, messages);
+      noteAnalytics((a, day) => { a.aiCalls++; day.aiCalls++; if (isGuest) a.guestAiCalls++; });
+      return aiStream(req, res, messages, { guest: isGuest, persona: clip(body.persona || "", 30), liveSearch: !!body.live_search, memory: isGuest ? [] : (Array.isArray(body.memory) ? body.memory.slice(0, 40) : []), task: clip(body.task || "", 20), intelligence: isGuest ? "normal" : clip(body.intelligence || "auto", 10) });
     }
 
     if (p === "/api/stocks" && req.method === "GET") {
-      if (rateLimited(req, "stocks", 60, 60000)) return json(res, 429, { error: "Stocks rate limit." });
+      if (rateLimited(req, isGuest ? "guest-stocks" : "stocks", isGuest ? 30 : 60, 60000)) return json(res, 429, { error: "Stocks rate limit." });
       const symbols = String(u.searchParams.get("symbols") || "NVDA.US,KLAC.US").split(",").map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z0-9.\-]{1,15}$/.test(x)).slice(0, 8);
       const out = [];
       for (const sym of symbols) {
@@ -466,7 +1622,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { stocks: out, source: "Yahoo Finance / Stooq (delayed)" });
     }
     if (p === "/api/weather" && req.method === "GET") {
-      if (rateLimited(req, "weather", 60, 60000)) return json(res, 429, { error: "Weather rate limit." });
+      if (rateLimited(req, isGuest ? "guest-weather" : "weather", isGuest ? 30 : 60, 60000)) return json(res, 429, { error: "Weather rate limit." });
       let lat = Number(u.searchParams.get("lat")), lon = Number(u.searchParams.get("lon")), place = clip(u.searchParams.get("q") || "", 80);
       try {
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
@@ -495,24 +1651,285 @@ const server = http.createServer(async (req, res) => {
       } catch (e) { return json(res, 502, { error: "Weather service failed. Try again." }); }
     }
 
+    if (p === "/api/proxy" && req.method === "POST") {
+      if (rateLimited(req, "proxy", 60, 60000)) return json(res, 429, { error: "Proxy rate limit." });
+      const body = await readJson(req, 200000);
+      const method = ["GET", "POST", "PUT", "DELETE"].includes(String(body.method || "GET").toUpperCase()) ? String(body.method).toUpperCase() : "GET";
+      let target;
+      try { target = await assertPublicUrl(clip(body.url || "", 2000)); }
+      catch (e) { return json(res, 400, { error: e.message || "Bad or blocked URL." }); }
+      const fwdHeaders = {};
+      if (body.headers && typeof body.headers === "object") {
+        for (const [k, v] of Object.entries(body.headers).slice(0, 20)) {
+          if (!/^(host|cookie|authorization|content-length|connection)$/i.test(k)) fwdHeaders[clip(k, 80)] = clip(String(v), 500);
+        }
+      }
+      const started = Date.now();
+      try {
+        const r = await fetch(target, { method, headers: fwdHeaders, body: method === "GET" ? undefined : clip(body.body || "", 100000) || undefined, redirect: "follow", signal: AbortSignal.timeout(20000) });
+        const text = clip(await r.text(), 300000);
+        const respHeaders = {}; r.headers.forEach((v, k) => { if (!/set-cookie/i.test(k)) respHeaders[k] = v; });
+        audit("proxy", method + " " + target.hostname);
+        return json(res, 200, { status: r.status, headers: respHeaders, body: text, elapsedMs: Date.now() - started, finalUrl: r.url });
+      } catch (e) { return json(res, 502, { error: "Request failed: " + e.message, elapsedMs: Date.now() - started }); }
+    }
+
+    /* ---- Edge OS: agent, twin memory, suggestions, API keys (session) ---- */
+    if (p === "/api/agent" && req.method === "POST") {
+      if (rateLimited(req, "agent", 10, 60000)) return json(res, 429, { error: "Agent rate limit. Wait a minute." });
+      const body = await readJson(req, 20000);
+      const goal = clip(body.goal || "", 1000).trim();
+      if (!goal) return json(res, 400, { error: "Give the agent a goal." });
+      return runAgent(req, res, goal);
+    }
+    if (p === "/api/thoughtmap" && req.method === "POST") {
+      if (rateLimited(req, isGuest ? "guest-thoughtmap" : "thoughtmap", isGuest ? 6 : 12, 60000)) return json(res, 429, { error: "Thought-Map rate limit. Wait a minute." });
+      const body = await readJson(req, 10000);
+      const topic = clip(body.topic || "", 120).trim();
+      if (!topic) return json(res, 400, { error: "Type a topic first." });
+      const expandFrom = clip(body.expandFrom || "", 120).trim() || null;
+      return json(res, 200, await buildThoughtMap(topic, expandFrom));
+    }
+    /* ---- Flagship pack endpoints ---- */
+    if (p === "/api/flagship/ai-json" && req.method === "POST") {
+      if (rateLimited(req, isGuest ? "guest-flagship-ai" : "flagship-ai", isGuest ? 10 : 30, 60000)) return json(res, 429, { error: "AI rate limit. Wait a minute." });
+      const body = await readJson(req, 60000);
+      const user = clip(body.user || "", 8000).trim();
+      if (!user) return json(res, 400, { error: "Type something first." });
+      let messages = [
+        { role: "system", content: clip(body.system || SYSTEM, 4000) },
+        { role: "user", content: user },
+      ];
+      if (!isGuest) messages = memoryContext(messages, []); /* guests: no owner memory */
+      const live = await withLiveContext(messages, !!body.liveSearch);
+      const maxTokens = Math.min(6000, Math.max(100, Number(body.maxTokens) || 900));
+      noteAnalytics((a, day) => { a.aiCalls++; day.aiCalls++; if (isGuest) a.guestAiCalls++; });
+      try {
+        const out = await aiRouted(live.messages, { task: clip(body.task || "standard", 20), maxTokens });
+        return json(res, 200, { text: out.text, model: out.model, sources: live.sources, finishReason: out.finishReason || null, maxTokens });
+      } catch (e) { return json(res, e.status || 502, { error: e.status === 503 ? e.message : "Nexus AI is temporarily unavailable. Please try again." }); }
+    }
+    if (p === "/api/flagship/resonance" && req.method === "GET") return json(res, 200, flagshipResonance());
+    if (p === "/api/flagship/wayback" && req.method === "GET") {
+      if (rateLimited(req, "wayback", 40, 60000)) return json(res, 429, { error: "Slow down a little." });
+      try { return json(res, 200, await flagshipWayback(u.searchParams.get("url"), u.searchParams.get("year"))); }
+      catch (e) { return json(res, e.status || 502, { error: e.message || "Wayback lookup failed." }); }
+    }
+    if (p === "/api/flagship/wiki" && req.method === "GET") {
+      if (rateLimited(req, "wiki", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
+      try { return json(res, 200, await flagshipWiki(u.searchParams.get("q"))); }
+      catch (e) { return json(res, e.status || 502, { error: e.message || "Wikipedia lookup failed.", searchUrl: e.searchUrl || null }); }
+    }
+    if (p === "/api/flagship/geo" && req.method === "GET") {
+      if (rateLimited(req, "geo", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
+      try { return json(res, 200, await flagshipGeo(u.searchParams.get("q"))); }
+      catch (e) { return json(res, e.status || 502, { error: e.message || "Place lookup failed." }); }
+    }
+    if (p === "/api/flagship/presence" && req.method === "POST") {
+      if (rateLimited(req, "presence", 120, 60000)) return json(res, 429, { error: "Slow down a little." });
+      const body = await readJson(req, 10000);
+      const topic = fsTopic(body.topic); const sparkId = clip(body.sparkId || "", 40);
+      if (!topic || !sparkId) return json(res, 400, { error: "Topic and spark id required." });
+      if (!flagshipPresence.has(topic)) {
+        if (flagshipPresence.size > 300) flagshipPresence.delete(flagshipPresence.keys().next().value);
+        flagshipPresence.set(topic, new Map());
+      }
+      flagshipPresence.get(topic).set(sparkId, { at: Date.now() });
+      const discovery = cleanUserText(body.discovery, 200);
+      if (discovery) {
+        const list = flagshipDiscoveries.get(topic) || [];
+        list.unshift({ text: discovery, at: Date.now() });
+        flagshipDiscoveries.set(topic, list.slice(0, 50));
+      }
+      return json(res, 200, { ok: true, count: fsPrunePresence(topic) });
+    }
+    if (p === "/api/flagship/presence" && req.method === "GET") {
+      const topic = fsTopic(u.searchParams.get("topic"));
+      if (!topic) return json(res, 400, { error: "Topic required." });
+      const count = fsPrunePresence(topic);
+      const room = flagshipPresence.get(topic);
+      const sparks = room ? [...room.entries()].slice(0, 60).map(([sid, v]) => ({ id: sid, ageSec: Math.round((Date.now() - v.at) / 1000) })) : [];
+      return json(res, 200, { topic, count, sparks, discoveries: (flagshipDiscoveries.get(topic) || []).slice(0, 30) });
+    }
+    if (p === "/api/flagship/ghost" && req.method === "GET") {
+      const topic = fsTopic(u.searchParams.get("topic"));
+      if (!topic) return json(res, 400, { error: "Topic required." });
+      const notes = flagshipGhost.get(topic) || [];
+      return json(res, 200, { topic, notes: notes.slice(0, 100), count: notes.length });
+    }
+    if (p === "/api/flagship/ghost" && req.method === "POST") {
+      if (rateLimited(req, isGuest ? "guest-ghost" : "ghost", isGuest ? 6 : 20, 60000)) return json(res, 429, { error: "Slow down a little — one echo at a time." });
+      const body = await readJson(req, 10000);
+      const topic = fsTopic(body.topic);
+      const note = cleanUserText(body.note, 140);
+      if (!topic || !note) return json(res, 400, { error: "Topic and a short note required." });
+      if (looksSpammy(String(body.note || ""))) { noteAbuse(req, "ghost_spam"); return json(res, 400, { error: "🛡️ That note looked like spam and was not posted." }); }
+      const trailRaw = Array.isArray(body.trail) ? body.trail : String(body.trail || "").split(/[·|;,]/);
+      const trail = trailRaw.slice(0, 6).map((t) => cleanUserText(t, 80)).filter(Boolean);
+      if (!flagshipGhost.has(topic)) {
+        if (flagshipGhost.size > 300) flagshipGhost.delete(flagshipGhost.keys().next().value);
+        flagshipGhost.set(topic, []);
+      }
+      const list = flagshipGhost.get(topic);
+      list.unshift({ note, trail, at: Date.now() });
+      flagshipGhost.set(topic, list.slice(0, 200));
+      return json(res, 200, { ok: true, count: flagshipGhost.get(topic).length });
+    }
+    if (p === "/api/flagship/ghost/report" && req.method === "POST") {
+      if (rateLimited(req, "ghost-report", 30, 60000)) return abuse429(res, 60);
+      const body = await readJson(req, 10000);
+      const topic = fsTopic(body.topic); const note = clip(body.note || "", 140);
+      const list = flagshipGhost.get(topic) || [];
+      const idx = list.findIndex((n) => n.note === note);
+      if (idx >= 0) { list[idx].reports = (list[idx].reports || 0) + 1; if (list[idx].reports >= 3) list.splice(idx, 1); flagshipGhost.set(topic, list); }
+      noteAbuse(req, "ghost_report");
+      return json(res, 200, { ok: true, hidden: idx >= 0 && !(flagshipGhost.get(topic) || []).some((n) => n.note === note) });
+    }
+    if (p === "/api/memory" && req.method === "GET") return json(res, 200, { items: memoryStore().items, kinds: MEMORY_KINDS, note: "Server storage can reset when the free host restarts; your browser keeps a mirror." });
+    if (p === "/api/memory/add" && req.method === "POST") {
+      const body = await readJson(req, 20000);
+      const item = addMemoryItem(clip(body.kind || "fact", 20), body.text);
+      if (!item) return json(res, 400, { error: "Type a memory first." });
+      audit("memory_add", item.kind);
+      return json(res, 200, { item, items: memoryStore().items });
+    }
+    if (p === "/api/memory/update" && req.method === "POST") {
+      const body = await readJson(req, 20000);
+      const d = memoryStore(); const item = d.items.find((x) => x.id === body.id);
+      if (!item) return json(res, 404, { error: "Not found." });
+      if (body.text) item.text = clip(String(body.text).trim(), 500);
+      if (MEMORY_KINDS.includes(body.kind)) item.kind = body.kind;
+      saveMemory(d);
+      return json(res, 200, { item, items: d.items });
+    }
+    if (p === "/api/memory/delete" && req.method === "POST") {
+      const body = await readJson(req, 20000);
+      const d = memoryStore(); d.items = d.items.filter((x) => x.id !== body.id); saveMemory(d);
+      return json(res, 200, { items: d.items });
+    }
+    if (p === "/api/memory/sync" && req.method === "POST") {
+      const body = await readJson(req, 100000);
+      for (const t of (Array.isArray(body.items) ? body.items : []).slice(0, 100)) addMemoryItem("fact", t);
+      return json(res, 200, { items: memoryStore().items });
+    }
+    if (p === "/api/suggestions" && req.method === "GET") {
+      if (isGuest) return json(res, 200, { guest: true, memoryCount: 0, suggestions: [
+        { icon: "🚀", title: "Try the 12 Flagship features", detail: "Micro-apps, debate colliders, time-travel search.", action: { type: "link", url: "/flagship" } },
+        { icon: "🪐", title: "Play in the Playground", detail: "Gravity Well and 9 more interactive actions.", action: { type: "link", url: "/playground" } },
+        { icon: "🦋", title: "Bend a timeline", detail: "Reality simulator — what-if butterfly effects.", action: { type: "link", url: "/reality" } },
+        { icon: "🎁", title: "Everything free in the Store", detail: "Feature packs, themes and games. No payment, ever.", action: { type: "link", url: "/store" } },
+        { icon: "❓", title: "Why Nexus?", detail: "See what makes Nexus different.", action: { type: "link", url: "/why" } },
+      ] });
+      return json(res, 200, { suggestions: buildSuggestions(), memoryCount: memoryStore().items.length });
+    }
+    if (p === "/api/keys" && req.method === "GET") return json(res, 200, { keys: keysStore().keys.map(publicKeyView), tiers: API_TIERS });
+    if (p === "/api/keys" && req.method === "POST") {
+      if (rateLimited(req, "keys", 300, 60000)) return abuse429(res, 60, "🛡️ Burst guard on key creation (300/min). Keys themselves are unlimited and free.");
+      const body = await readJson(req, 10000);
+      const d = keysStore();
+      /* unlimited keys — no cap */
+      const secret = "nxk_" + crypto.randomBytes(24).toString("base64url");
+      const salt = crypto.randomBytes(12).toString("hex");
+      const rec = { id: id(), name: clip(body.name || "My key", 60), prefix: secret.slice(0, 12) + "…", salt, hash: hashKey(salt, secret), tier: "unlimited", createdAt: new Date().toISOString(), lastUsedAt: null, usage: { day: "", count: 0, total: 0, tokens: 0 } };
+      d.keys.unshift(rec); saveKeys(d);
+      audit("apikey_create", rec.name);
+      return json(res, 200, { key: secret, record: publicKeyView(rec), warning: "Copy this key now — it is shown once and stored hashed." });
+    }
+    if (p === "/api/keys/restock" && req.method === "POST") {
+      /* 🔄 Restock: one click mints a fresh batch of 5 keys (free Standard
+         tier), e.g. after free-host storage reset wiped the old ones. */
+      if (rateLimited(req, "keys-restock", 60, 60000)) return abuse429(res, 60, "🛡️ Restock burst guard — wait a minute. Keys are unlimited.");
+      await readJson(req, 10000).catch(() => ({}));
+      const d = keysStore();
+      const n = 5; /* unlimited keys — restock always mints 5 */
+      const dateStr = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const made = [];
+      for (let i = 0; i < n; i++) {
+        const secret = "nxk_" + crypto.randomBytes(24).toString("base64url");
+        const salt = crypto.randomBytes(12).toString("hex");
+        const rec = { id: id(), name: clip(`Restock ${i + 1} · ${dateStr}`, 60), prefix: secret.slice(0, 12) + "…", salt, hash: hashKey(salt, secret), tier: "unlimited", createdAt: new Date().toISOString(), lastUsedAt: null, usage: { day: "", count: 0, total: 0, tokens: 0 } };
+        d.keys.unshift(rec);
+        made.push({ name: rec.name, key: secret, record: publicKeyView(rec) });
+      }
+      saveKeys(d);
+      audit("apikey_restock", String(n));
+      return json(res, 200, {
+        keys: made, created: n, capReached: false, unlimited: true,
+        note: "5 fresh unlimited keys restocked — unlimited keys, unlimited usage, free forever.",
+        warning: "Copy these keys now — shown once, stored hashed.",
+      });
+    }
+    if (p === "/api/keys/revoke" && req.method === "POST") {
+      const body = await readJson(req, 10000);
+      const d = keysStore(); const before = d.keys.length;
+      d.keys = d.keys.filter((k) => k.id !== body.id); saveKeys(d);
+      audit("apikey_revoke");
+      return json(res, 200, { ok: true, removed: before - d.keys.length, keys: d.keys.map(publicKeyView) });
+    }
+
     /* ---- admin gate ---- */
     if (p === "/api/admin/unlock" && req.method === "POST") {
-      if (rateLimited(req, "admin", 20, 60000)) return json(res, 429, { error: "Too many tries. Wait a minute." });
-      if (!adminOk()) return json(res, 503, { error: "Tools setup required: set NEXUS_ADMIN_PASSWORD (12+ characters) in the host environment, then redeploy." });
+      if (!adminOk()) return json(res, 503, { error: "Admin not configured on server: set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy, then unlock with that exact password.", code: "not_configured", adminConfigured: false });
+      const failKey = "adminfail:" + clientIp(req);
+      const fb = buckets.get(failKey);
+      if (fb && Date.now() < fb.reset && fb.count >= 10) {
+        const wait = Math.max(1, Math.ceil((fb.reset - Date.now()) / 1000));
+        res.setHeader("Retry-After", String(wait));
+        return json(res, 429, { error: `Too many wrong admin tries. Wait ${wait} seconds, then try again with the exact password from Render Environment.`, code: "rate_limited", retryAfterSeconds: wait, adminConfigured: true });
+      }
       const body = await readJson(req, 10000);
-      if (!secretEquals(body.password, env("NEXUS_ADMIN_PASSWORD"))) { audit("admin_unlock_failed"); return json(res, 401, { error: "Wrong admin password." }); }
+      if (!secretEquals(body.password, env("NEXUS_ADMIN_PASSWORD"))) {
+        audit("admin_unlock_failed");
+        if (!fb || Date.now() > fb.reset) buckets.set(failKey, { count: 1, reset: Date.now() + 5 * 60000 });
+        else fb.count++;
+        if (buckets.get(failKey).count >= 10) noteAbuse(req, "admin_failed_limit");
+        await new Promise((r) => setTimeout(r, 1200)); /* brute-force backoff */
+        return json(res, 401, { error: "Wrong admin password. Type the exact NEXUS_ADMIN_PASSWORD value set in Render Environment (no extra spaces).", code: "wrong_password", adminConfigured: true });
+      }
+      buckets.delete(failKey);
       setCookie(req, res, "nexus2_admin", sign({ admin: true, exp: Date.now() + 12 * 3600e3 }, env("NEXUS_ADMIN_PASSWORD")), 12 * 3600);
       audit("admin_unlock");
-      return json(res, 200, { ok: true });
+      return json(res, 200, { ok: true, admin: true, adminConfigured: true });
     }
-    if (p === "/api/admin/status") return json(res, 200, { adminConfigured: adminOk(), admin: !!adminOf(req), features: features() });
+    if (p === "/api/admin/status") {
+      if (isGuest) return json(res, 200, { adminConfigured: adminOk(), admin: false, guest: true, guestMode: true });
+      return json(res, 200, { adminConfigured: adminOk(), admin: !!adminOf(req), guest: false, guestMode: guestMode.enabled, guestModeSource: guestMode.source, hint: adminOk() ? "Admin password is set on the server. Unlock with that exact password." : "Admin not configured on server: set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.", features: features() });
+    }
 
-    const adminPaths = ["/api/write", "/api/research", "/api/code", "/api/image", "/api/transcribe", "/api/vision", "/api/planning", "/api/files", "/api/computer", "/api/audit", "/api/companion-download", "/api/life", "/api/backup", "/api/watch", "/api/status"];
+    const adminPaths = ["/api/write", "/api/research", "/api/code", "/api/image", "/api/transcribe", "/api/vision", "/api/planning", "/api/files", "/api/computer", "/api/audit", "/api/companion-download", "/api/life", "/api/backup", "/api/watch", "/api/status", "/api/admin/keys", "/api/admin/abuse", "/api/admin/analytics", "/api/admin/feedback", "/api/admin/guest-mode"];
     if (adminPaths.some((a) => p.startsWith(a))) {
       if (!adminOk()) return json(res, 503, { error: "Tools setup required: set NEXUS_ADMIN_PASSWORD (12+ characters) in the host environment, then redeploy." });
       if (!adminOf(req)) return json(res, 403, { error: "Admin unlock required." });
     } else if (p.startsWith("/api/")) return json(res, 404, { error: "Not found." });
     else return json(res, 404, { error: "Not found." });
+
+    /* ---- Edge OS admin: free tier assignment ---- */
+    if (p === "/api/admin/abuse" && req.method === "GET") return json(res, 200, { antiAbuse: true, counts: abuseLog.counts, recent: abuseLog.recent.slice(0, 50), blockedNow: [...abuseStrikes.values()].filter((a) => Date.now() < a.blockedUntil).length, note: "Counts only. No secrets, IPs hashed. Unlimited free API keys/usage for normal use." });
+    if (p === "/api/admin/keys" && req.method === "GET") return json(res, 200, { keys: keysStore().keys.map(publicKeyView), tiers: API_TIERS });
+    if (p === "/api/admin/keys/tier" && req.method === "POST") {
+      const body = await readJson(req, 10000);
+      if (!API_TIERS[body.tier]) return json(res, 400, { error: "Tier must be standard or power (both free)." });
+      const d = keysStore(); const k = d.keys.find((x) => x.id === body.id);
+      if (!k) return json(res, 404, { error: "Key not found." });
+      k.tier = body.tier; saveKeys(d);
+      audit("apikey_tier", `${k.name}:${body.tier}`);
+      return json(res, 200, { record: publicKeyView(k), keys: d.keys.map(publicKeyView) });
+    }
+    if (p === "/api/admin/keys/restock-quotas" && req.method === "POST") {
+      /* Admin free refill: reset today's usage counters for every key
+         (totals/tokens history kept), clear per-minute buckets too. */
+      await readJson(req, 10000).catch(() => ({}));
+      const d = keysStore();
+      const today = new Date().toISOString().slice(0, 10);
+      for (const k of d.keys) {
+        if (!k.usage) k.usage = { day: today, count: 0, total: 0, tokens: 0 };
+        k.usage.day = today; k.usage.count = 0;
+      }
+      keyMinuteBuckets.clear();
+      saveKeys(d);
+      audit("apikey_quota_restock", String(d.keys.length));
+      return json(res, 200, { ok: true, refilled: d.keys.length, keys: d.keys.map(publicKeyView), note: `All ${d.keys.length} key(s) are unlimited — no quota to restock, free forever.` });
+    }
 
     /* ---- writing ---- */
     if (p === "/api/write" && req.method === "POST") {
@@ -639,7 +2056,7 @@ const server = http.createServer(async (req, res) => {
       const out = await groqChat([{ role: "user", content: [
         { type: "text", text: clip(body.prompt || "Describe this image clearly.", 1000) },
         { type: "image_url", image_url: { url: clip(body.image, 6 * 1024 * 1024) } },
-      ] }], { model: env("GROQ_VISION_MODEL"), maxTokens: 800 });
+      ] }], { modelOverride: env("GROQ_VISION_MODEL"), maxTokens: 800 });
       audit("vision");
       return json(res, 200, { result: out });
     }
@@ -687,20 +2104,77 @@ const server = http.createServer(async (req, res) => {
 
     /* ---- computer control (admin side) ---- */
     if (p === "/api/computer/command" && req.method === "POST") {
+      if (rateLimited(req, "computer", 60, 60000)) return json(res, 429, { error: "Computer-control rate limit. Wait a minute." });
       const body = await readJson(req, 50000);
-      const allowed = ["screenshot", "open_url", "open_app", "mouse_move", "mouse_click", "type_text", "key_press", "powershell", "stop"];
-      if (!allowed.includes(body.action)) return json(res, 400, { error: "Unknown action." });
+      if (!COMPANION_ACTIONS.includes(body.action)) return json(res, 400, { error: "Unknown or disallowed action. Allowed: " + COMPANION_ACTIONS.join(", ") });
       if (!companionOk()) return json(res, 503, { error: "Set NEXUS_COMPANION_TOKEN (16+ characters) in the host environment first." });
-      const cmd = { id: id(), action: body.action, params: body.params || {}, status: "queued", result: "", createdAt: new Date().toISOString() };
-      commands.unshift(cmd); commands = commands.slice(0, 50);
-      audit("computer_command", body.action);
+      if (DANGER_ACTIONS.includes(body.action) && body.confirm !== true)
+        return json(res, 400, { error: "Dangerous action: extra confirmation required.", code: "confirm_required", danger: true });
+      const cmd = queueCommand(body.action, body.params || {}, "manual");
       return json(res, 200, { command: cmd, companionOnline: Date.now() - companionSeen < 30000 });
     }
-    if (p === "/api/computer/status") return json(res, 200, { companionOnline: Date.now() - companionSeen < 30000, lastSeen: companionSeen ? new Date(companionSeen).toISOString() : null, commands: commands.slice(0, 20), screenshot: latestScreenshot });
+    if (p === "/api/computer/ai-propose" && req.method === "POST") {
+      if (rateLimited(req, "computer-ai", 20, 60000)) return json(res, 429, { error: "AI computer-control rate limit. Wait a minute." });
+      const body = await readJson(req, 20000);
+      const goal = clip(body.goal || "", 1000).trim();
+      if (!goal) return json(res, 400, { error: "Tell Nexus AI what to do on your PC." });
+      if (!companionOk()) return json(res, 503, { error: "Set NEXUS_COMPANION_TOKEN (16+ characters) in the host environment first." });
+      let steps;
+      if (aiMock()) {
+        steps = /screenshot|screen/i.test(goal) ? [{ action: "screenshot", params: {}, why: "See the screen" }]
+          : /open\s+(https?:\/\/\S+)/i.test(goal) ? [{ action: "open_url", params: { url: goal.match(/https?:\/\/\S+/i)[0] }, why: "Open the requested site" }]
+          : [{ action: "system_info", params: {}, why: "Check the PC" }, { action: "screenshot", params: {}, why: "See the screen" }];
+      } else {
+        const out = await aiRouted([
+          { role: "system", content: "You plan Windows PC actions for Nexus AI®. Reply ONLY with a JSON array of 1-6 steps: [{\"action\":\"...\",\"params\":{...},\"why\":\"short reason\"}]. Allowed actions: " + COMPANION_ACTIONS.join(", ") + ". Params: open_url{url}, open_app{app}, mouse_move/mouse_click{x,y}, type_text{text}, key_press{key}, list_files/read_file/write_file/delete_file{path,content}, run_safe{command: whoami|hostname|ipconfig|ping_gateway|disk_free|uptime}, volume{delta}, brightness{level}. Prefer safe read-only steps first (screenshot/system_info). Never propose delete_file/sleep/shutdown unless explicitly asked." },
+          { role: "user", content: goal },
+        ], { task: "smart", maxTokens: 800 });
+        const m = out.text.match(/\[[\s\S]*\]/);
+        try { steps = JSON.parse(m ? m[0] : "[]"); } catch { steps = []; }
+      }
+      steps = (Array.isArray(steps) ? steps : []).filter((st) => st && COMPANION_ACTIONS.includes(st.action)).slice(0, 6);
+      if (!steps.length) return json(res, 422, { error: "Nexus AI could not turn that into safe PC steps. Try wording it as a concrete action." });
+      const batchId = id();
+      const cmds = steps.map((st) => ({ ...queueCommand(st.action, st.params || {}, "ai", batchId), why: clip(st.why || "", 160) }));
+      for (const c of commands) { const match = cmds.find((x) => x.id === c.id); if (match) c.why = match.why; }
+      return json(res, 200, { batchId, goal, steps: cmds, status: "pending_approval",
+        note: "Nothing runs until you approve in Tools. Approvals expire in 5 minutes.", companionOnline: Date.now() - companionSeen < 30000 });
+    }
+    if ((p === "/api/computer/approve" || p === "/api/computer/deny") && req.method === "POST") {
+      const body = await readJson(req, 10000);
+      expireCommands();
+      const targets = commands.filter((c) => c.status === "pending_approval" && (body.batchId ? c.batchId === body.batchId : c.id === body.id));
+      if (!targets.length) return json(res, 404, { error: "No pending approval found (it may have expired)." });
+      if (p.endsWith("/approve") && targets.some((c) => c.danger) && body.confirm !== true)
+        return json(res, 400, { error: "This batch contains a dangerous action (delete/sleep/shutdown). Extra confirmation required.", code: "confirm_required", danger: true });
+      for (const c of targets) {
+        if (p.endsWith("/approve")) { c.status = "queued"; c.expiresAt = Date.now() + QUEUE_TTL_MS; }
+        else { c.status = "denied"; c.result = "Denied by admin — never ran."; c.finishedAt = new Date().toISOString(); }
+      }
+      audit(p.endsWith("/approve") ? "computer_approved" : "computer_denied", targets.map((c) => c.action).join(","));
+      return json(res, 200, { ok: true, updated: targets.length, companionOnline: Date.now() - companionSeen < 30000 });
+    }
+    if (p === "/api/computer/clear" && req.method === "POST") {
+      await readJson(req, 10000).catch(() => ({}));
+      let cleared = 0;
+      for (const c of commands) if (c.status === "queued" || c.status === "pending_approval") { c.status = "expired"; c.result = "Cleared by admin — never ran."; cleared++; }
+      audit("computer_cleared", String(cleared));
+      return json(res, 200, { ok: true, cleared });
+    }
+    if (p === "/api/computer/status") {
+      expireCommands();
+      return json(res, 200, { companionOnline: Date.now() - companionSeen < 30000, companion: companionInfo,
+        lastSeen: companionSeen ? new Date(companionSeen).toISOString() : null,
+        pendingApprovals: commands.filter((c) => c.status === "pending_approval"),
+        commands: commands.slice(0, 30), screenshot: latestScreenshot,
+        actions: COMPANION_ACTIONS, dangerActions: DANGER_ACTIONS });
+    }
     if (p === "/api/companion-download") {
-      const file = path.join(ROOT, "nexus-companion.ps1");
+      const files = { companion: "nexus-companion.js", setup: "nexus-companion-setup.bat", doc: "COMPANION-SETUP.md" };
+      const name = files[u.searchParams.get("file")] || files.companion;
+      const file = path.join(ROOT, name);
       if (!fs.existsSync(file)) return json(res, 404, { error: "Companion file missing." });
-      headers(res, "application/octet-stream", { headers: { "Content-Disposition": 'attachment; filename="nexus-companion.ps1"' } });
+      headers(res, "application/octet-stream", { headers: { "Content-Disposition": `attachment; filename="${name}"` } });
       return res.end(fs.readFileSync(file));
     }
     if (p.startsWith("/api/life")) {
@@ -759,9 +2233,19 @@ const server = http.createServer(async (req, res) => {
 
     return json(res, 404, { error: "Not found." });
   } catch (e) {
+    /* crash elimination: malformed/huge/error-spike attacks are counted,
+       repeat offenders auto-blocked, Nexus keeps serving everyone else */
+    crashGuard.errorResponses++;
+    if (e.status === 413 || e.status === 400) noteAbuse(req, e.status === 413 ? "huge_payload" : "malformed");
     console.error(p, e.message);
     if (!res.headersSent) json(res, e.status || 500, { error: e.status ? e.message : "Something went wrong. Try again." });
     else if (!res.writableEnded) res.end();
   }
 });
-server.listen(PORT, "0.0.0.0", () => console.log(`Nexus 2.0 listening on ${PORT}`));
+/* slowloris / hung-connection elimination */
+server.headersTimeout = 15000;
+server.requestTimeout = 120000;
+server.keepAliveTimeout = 5000;
+server.maxConnections = 1000;
+server.on("clientError", (e, socket) => { crashGuard.errors++; try { socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); } catch {} });
+server.listen(PORT, "0.0.0.0", () => console.log(`Nexus 2.0 listening on ${PORT} — 🛡️ Nexus Anti-Abuse active`));
