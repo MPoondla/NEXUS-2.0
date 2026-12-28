@@ -1,7 +1,7 @@
 /* Nexus service worker — NETWORK-FIRST always.
    Fresh code wins every time; cache is only an offline fallback.
    API calls are never cached. Bump VERSION to force-clear old caches. */
-const VERSION = "nexus-v24959-grand-circuit-1";
+const VERSION = "nexus-v24967-stocks-jeeva-1";
 const CACHE = VERSION;
 self.addEventListener("install", (e) => { self.skipWaiting(); });
 self.addEventListener("activate", (e) => {
