@@ -170,6 +170,54 @@ function writeStore(name, value) {
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
   fs.renameSync(tmp, path.join(DATA_DIR, name));
 }
+/* ================= 🚀 Launch: guest mode, analytics, feedback =================
+   Guest mode DEFAULT ON (Murali: get first 100 users). Turn OFF in
+   Tools -> unlock admin -> Launch tab -> Guest mode toggle, or set host env
+   NEXUS_GUEST_MODE=off (env overrides the Tools toggle). Guests only reach
+   the allowlists below; everything else stays sign-in/admin locked. */
+function settingsStore() { const s = readStore("settings.json", {}); return (s && typeof s === "object" && !Array.isArray(s)) ? s : {}; }
+function guestModeState() {
+  const e = env("NEXUS_GUEST_MODE").toLowerCase();
+  if (["off", "0", "false", "no"].includes(e)) return { enabled: false, source: "env" };
+  if (["on", "1", "true", "yes"].includes(e)) return { enabled: true, source: "env" };
+  const s = settingsStore();
+  return { enabled: s.guestMode !== false, source: typeof s.guestMode === "boolean" ? "settings" : "default" };
+}
+const GUEST_PAGES = new Set(["/", "/embed", "/embed/", "/standalone", "/game", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why"]);
+function guestPageAllowed(p) { return GUEST_PAGES.has(p) || p.startsWith("/flagship/") || p.startsWith("/playground/") || p.startsWith("/reality/") || p.startsWith("/store/"); }
+function guestApiAllowed(p) {
+  if (["/api/me", "/api/search", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon"].includes(p)) return true;
+  return p.startsWith("/api/flagship/");
+}
+/* Aggregate-only analytics: counts + hashed-IP-per-day uniques. No tracking
+   cookies, no raw IPs, no search/AI text stored. Capped sizes. */
+function analyticsStore() {
+  const a = readStore("analytics.json", null);
+  const base = { visits: 0, uniques: {}, guestSearches: 0, aiCalls: 0, guestAiCalls: 0, features: {}, refs: {}, days: {} };
+  return (a && typeof a === "object" && !Array.isArray(a)) ? { ...base, ...a } : base;
+}
+function saveAnalytics(a) {
+  const uk = Object.keys(a.uniques || {}).sort(); while (uk.length > 14) delete a.uniques[uk.shift()];
+  for (const d of Object.keys(a.uniques)) a.uniques[d] = (a.uniques[d] || []).slice(-5000);
+  a.features = Object.fromEntries(Object.entries(a.features || {}).sort((x, y) => y[1] - x[1]).slice(0, 60));
+  a.refs = Object.fromEntries(Object.entries(a.refs || {}).sort((x, y) => y[1] - x[1]).slice(0, 30));
+  const dk = Object.keys(a.days || {}).sort(); while (dk.length > 60) delete a.days[dk.shift()];
+  writeStore("analytics.json", a);
+}
+const dayKey = () => new Date().toISOString().slice(0, 10);
+function analyticsDay(a) { const d = dayKey(); a.days[d] = a.days[d] || { visits: 0, guestSearches: 0, aiCalls: 0 }; return a.days[d]; }
+function noteAnalytics(fn) { try { const a = analyticsStore(); fn(a, analyticsDay(a)); saveAnalytics(a); } catch {} }
+function noteVisit(req, ref) {
+  noteAnalytics((a, day) => {
+    a.visits++; day.visits++;
+    const d = dayKey();
+    const h = crypto.createHash("sha256").update(d + ":" + clientIp(req)).digest("hex").slice(0, 16);
+    a.uniques[d] = a.uniques[d] || [];
+    if (!a.uniques[d].includes(h) && a.uniques[d].length < 5000) a.uniques[d].push(h);
+    const r = clip(String(ref || "").toLowerCase().replace(/[^a-z0-9_-]/g, ""), 30);
+    if (r) a.refs[r] = (a.refs[r] || 0) + 1;
+  });
+}
 function audit(action, detail = "") {
   const log = readStore("audit.json", []);
   log.unshift({ at: new Date().toISOString(), action, detail: clip(detail, 300) });
@@ -376,7 +424,7 @@ async function groqChatFull(messages, { model, maxTokens = 900 } = {}) {
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.error?.message || `Groq HTTP ${r.status}`), { status: 502, groqStatus: r.status });
-  return { text: data.choices?.[0]?.message?.content || "", model: data.model || model, usage: data.usage || null };
+  return { text: data.choices?.[0]?.message?.content || "", model: data.model || model, usage: data.usage || null, finishReason: data.choices?.[0]?.finish_reason || null };
 }
 async function groqChat(messages, { modelOverride, maxTokens = 900 } = {}) {
   return (await groqChatFull(messages, { model: modelOverride, maxTokens })).text;
@@ -395,9 +443,9 @@ async function ollamaChat(messages) {
 const aiNotConfigured = () => Object.assign(new Error("Nexus AI is not configured yet. Add GROQ_API_KEY in the host environment. Search and the rest of Nexus still work."), { status: 503 });
 async function aiRouted(messages, opts = {}) {
   const task = classifyTask(messages, opts.task);
-  if (aiMock()) return { text: `[mock ${task}] Nexus AI test reply to: ${clip([...messages].reverse().find((m) => m.role === "user")?.content || "", 120)}`, model: "mock-" + task, task, usage: null };
+  if (aiMock()) return { text: `[mock ${task}] Nexus AI test reply to: ${clip([...messages].reverse().find((m) => m.role === "user")?.content || "", 120)}`, model: "mock-" + task, task, usage: null, finishReason: "stop" };
   if (!env("GROQ_API_KEY")) {
-    if (env("OLLAMA_URL")) return { text: await ollamaChat(messages), model: env("OLLAMA_MODEL") || "llama3.2:3b", task, usage: null };
+    if (env("OLLAMA_URL")) return { text: await ollamaChat(messages), model: env("OLLAMA_MODEL") || "llama3.2:3b", task, usage: null, finishReason: null };
     throw aiNotConfigured();
   }
   let lastErr;
@@ -494,9 +542,9 @@ async function withLiveContext(messages, force) {
     return { messages: [{ role: "system", content: ctx }, ...messages], sources: sources.map(({ title, url, domain }) => ({ title, url, domain })) };
   } catch (e) { console.error("live search", e.message); return { messages, sources: [] }; }
 }
-function memoryContext(messages, memory) {
+function memoryContext(messages, memory, includeStored = true) {
   const items = (Array.isArray(memory) ? memory : []).filter((x) => typeof x === "string" && x.trim()).slice(0, 40);
-  const stored = memoryStore().items.slice(0, 40).map((i) => i.text);
+  const stored = includeStored ? memoryStore().items.slice(0, 40).map((i) => i.text) : [];
   const all = [...new Set([...items, ...stored])].slice(0, 40);
   if (!all.length) return messages;
   return [{ role: "system", content: "Saved memory about the user (their Digital Twin — facts/preferences they chose to save). Use when relevant, don't recite unprompted:\n" + all.map((f) => "- " + clip(f, 300)).join("\n") }, ...messages];
@@ -558,7 +606,7 @@ async function aiStream(req, res, messages, opts = {}) {
   const started = Date.now();
   const persona = PERSONAS[opts.persona] || "";
   let full = [{ role: "system", content: SYSTEM + (persona ? " " + persona : "") }, ...messages];
-  full = memoryContext(full, opts.memory);
+  full = memoryContext(full, opts.guest ? [] : opts.memory, !opts.guest); /* guests never see owner memory */
   const live = await withLiveContext(full, !!opts.liveSearch);
   full = live.messages;
   if (!env("GROQ_API_KEY") && !env("OLLAMA_URL") && !aiMock()) {
@@ -567,7 +615,7 @@ async function aiStream(req, res, messages, opts = {}) {
   headers(res, "application/x-ndjson; charset=utf-8", { headers: { "X-Accel-Buffering": "no" } });
   const send = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
   if (live.sources.length) send({ sources: live.sources });
-  const intelligence = pickIntelligence(messages, opts.intelligence);
+  const intelligence = opts.guest ? "normal" : pickIntelligence(messages, opts.intelligence); /* guests: one model, no ensemble burn */
   send({ intelligence });
   try {
     if (intelligence === "mega" || intelligence === "super") {
@@ -1136,20 +1184,90 @@ async function flagshipWayback(rawUrl, year) {
   if (!snapshot && snapshots.length) snapshot = snapshots[Math.floor(snapshots.length / 2)];
   return { url: target, host, year: y, snapshot, snapshots: snapshots.slice(0, 12) };
 }
-async function flagshipWiki(q) {
-  const title = clip(String(q || "").trim(), 120);
-  if (!title) throw Object.assign(new Error("Type a topic."), { status: 400 });
+const wikiCache = new Map(); // key -> {at, data|null}
+async function wikiFetchJson(url) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const { text, status } = await fetchText(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/\s+/g, "_"))}`, { timeout: 10000, limit: 400000 });
-    if (status === 200) {
-      const d = JSON.parse(text);
-      if (d.extract) return { title: d.title || title, extract: clip(d.extract, 1200), url: d.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(title)}`, thumbnail: d.thumbnail?.source || null };
+    const r = await fetch(url, { signal: ctrl.signal, headers: {
+      "User-Agent": "NexusSearch/2.0 (educational search demo; https://nexus-2-0-0xe6.onrender.com)",
+      "Api-User-Agent": "NexusSearch/2.0 (educational search demo)",
+      "Accept": "application/json" } });
+    if (!r.ok) return null;
+    return await r.json().catch(() => null);
+  } catch { return null; } finally { clearTimeout(t); }
+}
+function wikiCandidates(raw) {
+  const q = clip(String(raw || "").trim().replace(/\s+/g, " "), 120);
+  const stripped = q.replace(/\b(weather|forecast|temperature|stock|stocks|share price|price|news|today|tomorrow|now|please|what is|who is|tell me about)\b/gi, " ").replace(/\s+/g, " ").trim();
+  const cands = [];
+  for (const c of [stripped, q]) {
+    if (c && !cands.some((x) => x.toLowerCase() === c.toLowerCase())) cands.push(c);
+    const tc = c.replace(/\b\w/g, (m) => m.toUpperCase());
+    if (tc && !cands.some((x) => x.toLowerCase() === tc.toLowerCase())) cands.push(tc);
+  }
+  return cands;
+}
+async function wikiSummary(title) {
+  const d = await wikiFetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(String(title).replace(/\s+/g, "_"))}`);
+  if (!d || !d.extract || d.type === "disambiguation") return null;
+  return {
+    title: d.title || title,
+    description: clip(d.description || "", 160),
+    extract: clip(d.extract, 1200),
+    url: d.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(String(title).replace(/\s+/g, "_"))}`,
+    thumbnail: d.thumbnail?.source || d.originalimage?.source || null,
+    coordinates: d.coordinates ? { lat: d.coordinates.lat, lon: d.coordinates.lon } : null,
+    lang: d.lang || "en",
+    source: "Wikipedia",
+  };
+}
+async function flagshipWiki(q) {
+  const raw = clip(String(q || "").trim(), 120);
+  if (!raw) throw Object.assign(new Error("Type a topic."), { status: 400 });
+  const key = raw.toLowerCase();
+  const hit = wikiCache.get(key);
+  if (hit && Date.now() - hit.at < (hit.data ? 60 * 60 * 1000 : 5 * 60 * 1000)) {
+    if (hit.data) return hit.data;
+    throw Object.assign(new Error("No Wikipedia article found for that."), { status: 404, searchUrl: `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(raw)}` });
+  }
+  const cands = wikiCandidates(raw);
+  const tried = new Set();
+  let found = null;
+  for (const c of cands) {
+    if (tried.has(c.toLowerCase())) continue;
+    tried.add(c.toLowerCase());
+    found = await wikiSummary(c);
+    if (found) break;
+  }
+  if (!found) {
+    // Title search (opensearch) then full-text search, best-scored title wins.
+    const titles = [];
+    for (const c of cands.slice(0, 2)) {
+      const os = await wikiFetchJson(`https://en.wikipedia.org/w/api.php?action=opensearch&limit=6&namespace=0&format=json&search=${encodeURIComponent(c)}`);
+      if (Array.isArray(os) && Array.isArray(os[1])) titles.push(...os[1]);
+      if (titles.length) break;
     }
-  } catch {}
-  // fallback: opensearch -> summary of best match
-  const items = await searchSuggestions(title);
-  if (items.length && items[0].toLowerCase() !== title.toLowerCase()) return flagshipWiki(items[0]);
-  throw Object.assign(new Error("No Wikipedia summary found for that."), { status: 404 });
+    if (!titles.length) {
+      const sr = await wikiFetchJson(`https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=6&srsearch=${encodeURIComponent(cands[0] || raw)}`);
+      for (const it of sr?.query?.search || []) if (it.title) titles.push(it.title);
+    }
+    const base = (cands[0] || raw).toLowerCase();
+    const scored = [...new Set(titles)].sort((a, b) => {
+      const score = (t) => { const l = t.toLowerCase(); return (l === base ? 100 : 0) + (l.startsWith(base) ? 40 : 0) + (base.startsWith(l) ? 30 : 0) + (l.includes(base) ? 20 : 0) - Math.abs(l.length - base.length); };
+      return score(b) - score(a);
+    });
+    for (const t of scored.slice(0, 4)) {
+      if (tried.has(t.toLowerCase())) continue;
+      tried.add(t.toLowerCase());
+      found = await wikiSummary(t);
+      if (found) { found.related = scored.filter((x) => x !== t).slice(0, 4); break; }
+    }
+  }
+  if (wikiCache.size > 300) wikiCache.delete(wikiCache.keys().next().value);
+  wikiCache.set(key, { at: Date.now(), data: found });
+  if (!found) throw Object.assign(new Error("No Wikipedia article found for that."), { status: 404, searchUrl: `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(raw)}` });
+  return found;
 }
 async function flagshipGeo(q) {
   const place = clip(String(q || "").trim(), 80);
@@ -1179,7 +1297,7 @@ function flagshipResonance() {
 }
 
 /* ---------- static ---------- */
-const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".json": "application/json", ".webmanifest": "application/manifest+json", ".xml": "application/xml; charset=utf-8" };
+const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".json": "application/json", ".webmanifest": "application/manifest+json", ".xml": "application/xml; charset=utf-8", ".mp4": "video/mp4" };
 /* multiplayer search rooms: in-memory only (reset on restart), session-gated */
 const rooms = new Map(); // code -> {name, created, messages:[], links:[]}
 function roomCode() {
@@ -1195,13 +1313,34 @@ function serveFile(res, file) {
     res.end(data);
   });
 }
+/* Optional custom promo video: drop public/promo.mp4 in and it serves with
+   range support; absent = clean 404 and the page shows animated reels. */
+function servePromo(req, res) {
+  const file = path.join(PUBLIC, "promo.mp4");
+  fs.stat(file, (e, st) => {
+    if (e || !st.isFile()) return json(res, 404, { error: "No promo video yet." });
+    const base = { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" };
+    const m = /bytes=(\d*)-(\d*)/.exec(String(req.headers.range || ""));
+    if (m) {
+      let start = m[1] ? +m[1] : 0, end = m[2] ? +m[2] : st.size - 1;
+      if (start > end || start >= st.size) { res.writeHead(416, { "Content-Range": `bytes */${st.size}` }); return res.end(); }
+      end = Math.min(end, st.size - 1);
+      res.writeHead(206, { ...base, "Content-Range": `bytes ${start}-${end}/${st.size}`, "Content-Length": end - start + 1 });
+      if (req.method === "HEAD") return res.end();
+      return fs.createReadStream(file, { start, end }).pipe(res);
+    }
+    res.writeHead(200, { ...base, "Content-Length": st.size });
+    if (req.method === "HEAD") return res.end();
+    fs.createReadStream(file).pipe(res);
+  });
+}
 function features() {
   return {
     passwordConfigured: passwordOk(), adminConfigured: adminOk(), companionConfigured: companionOk(),
     groqConfigured: !!env("GROQ_API_KEY"), localAiConfigured: !!env("OLLAMA_URL"),
     visionConfigured: !!(env("GROQ_API_KEY") && env("GROQ_VISION_MODEL")),
     companionOnline: Date.now() - companionSeen < 30000, companion: companionInfo,
-    intelligenceModes: ["normal", "mega", "super"],
+    intelligenceModes: ["normal", "mega", "super"], guestMode: guestModeState().enabled,
   };
 }
 
@@ -1229,6 +1368,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/health" || p === "/healthz") return json(res, 200, { status: "ok", app: "Nexus 2.0", uptimeSeconds: Math.floor((Date.now() - STARTED) / 1000), antiAbuse: { protected: true, blockedNow: [...abuseStrikes.values()].filter((a) => Date.now() < a.blockedUntil).length, abuseEvents: Object.values(abuseLog.counts).reduce((a, b) => a + b, 0), crashAttemptsCaught: crashGuard.errors, requests: crashGuard.requests, errorRate: crashGuard.requests ? +(crashGuard.errorResponses / crashGuard.requests).toFixed(4) : 0 }, ...features() });
 
     if (p === "/signin" && req.method === "GET") return serveFile(res, path.join(PUBLIC, "signin.html"));
+    if (p === "/promo.mp4" && (req.method === "GET" || req.method === "HEAD")) return servePromo(req, res);
     if (p === "/manifest.webmanifest" || p === "/sw.js" || p === "/icon.svg") return serveFile(res, path.join(PUBLIC, p.slice(1)));
     if (p === "/opensearch.xml" && req.method === "GET") {
       const origin = `${req.headers["x-forwarded-proto"] || "http"}://${req.headers.host || "localhost"}`;
@@ -1236,7 +1376,7 @@ const server = http.createServer(async (req, res) => {
       headers(res, "application/opensearchdescription+xml; charset=utf-8", { cache: "no-cache" });
       return res.end(xml);
     }
-    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)));
+    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)));
     if (/^\/flagship(-[a-z]+)?\.(js|css)$/.test(p) || /^\/playground(-[a-z]+)?\.(js|css)$/.test(p)
         || /^\/(reality\/)?reality(-[a-z]+)?\.(js|css)$/.test(p) || /^\/store\.(js|css)$/.test(p)
         || p === "/quantum-flagship.js" || p === "/quantum-reality.js")
@@ -1295,12 +1435,21 @@ const server = http.createServer(async (req, res) => {
     }
 
     const session = sessionOf(req);
-    if (!session) {
-      if (p.startsWith("/api/")) return json(res, 401, { error: "Sign in required." });
+    const guestMode = guestModeState();
+    const isGuest = !session && guestMode.enabled;
+    if (!session && !(isGuest && (guestPageAllowed(p) || guestApiAllowed(p)))) {
+      if (p.startsWith("/api/")) return json(res, 401, { error: "Sign in required.", guest: false, guestMode: guestMode.enabled });
       res.writeHead(302, { Location: `/signin?returnTo=${encodeURIComponent(p)}` }); return res.end();
     }
+    const requireAdmin = () => {
+      if (!adminOk()) { json(res, 503, { error: "Admin not configured: set NEXUS_ADMIN_PASSWORD (12+ characters) in the host environment." }); return false; }
+      if (!adminOf(req)) { json(res, 403, { error: "Admin unlock required." }); return false; }
+      return true;
+    };
 
+    if (req.method === "GET" && guestPageAllowed(p)) noteVisit(req, u.searchParams.get("ref"));
     if (p === "/" || p === "/embed" || p === "/embed/" || p === "/standalone") return serveFile(res, path.join(PUBLIC, "index.html"));
+    if (p === "/why") return serveFile(res, path.join(PUBLIC, "why.html"));
     if (p === "/tools") return serveFile(res, path.join(PUBLIC, "tools.html"));
     if (p === "/game") return serveFile(res, path.join(PUBLIC, "game.html"));
     if (p === "/agent") return serveFile(res, path.join(PUBLIC, "agent.html"));
@@ -1312,27 +1461,91 @@ const server = http.createServer(async (req, res) => {
     if (p === "/reality" || p.startsWith("/reality/")) return serveFile(res, path.join(PUBLIC, "reality.html"));
     if (p === "/store" || p.startsWith("/store/")) return serveFile(res, path.join(PUBLIC, "store.html"));
     if (["/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"].includes(p)) return serveFile(res, path.join(PUBLIC, "vault.html"));
-    if (p === "/api/me") return json(res, 200, { name: session.name, admin: !!adminOf(req), features: features() });
+    if (p === "/api/me") {
+      if (isGuest) return json(res, 200, { guest: true, name: "Guest", admin: false, guestMode: true, features: { guestMode: true, groqConfigured: !!env("GROQ_API_KEY"), intelligenceModes: ["normal"] } });
+      return json(res, 200, { guest: false, name: session.name, admin: !!adminOf(req), guestMode: guestMode.enabled, features: features() });
+    }
+    /* ---- 🚀 Launch: feedback, beacon, admin analytics/toggle ---- */
+    if (p === "/api/feedback" && req.method === "POST") {
+      if (rateLimited(req, "feedback", 5, 10 * 60000)) return abuse429(res, 600, "🛡️ Feedback rate limit — wait a few minutes. Thanks for writing in!");
+      const body = await readJson(req, 10000);
+      if (body.website) return json(res, 200, { ok: true }); /* honeypot: silently drop bots */
+      const raw = String(body.text || body.message || "");
+      const text = cleanUserText(raw, 1000);
+      if (!text) return json(res, 400, { error: "Write a little feedback first." });
+      if (looksSpammy(raw)) { noteAbuse(req, "feedback_spam"); return json(res, 400, { error: "🛡️ That looked like spam and was not sent." }); }
+      const store = readStore("feedback.json", { items: [] });
+      store.items = Array.isArray(store.items) ? store.items : [];
+      store.items.unshift({ id: id(), text, name: cleanUserText(body.name || "", 40), page: clip(String(body.page || "").replace(/[^a-z0-9/_#-]/gi, ""), 80), guest: isGuest, at: new Date().toISOString() });
+      store.items = store.items.slice(0, 200);
+      writeStore("feedback.json", store);
+      return json(res, 200, { ok: true, note: "Thanks! Murali reads feedback in Tools → Launch." });
+    }
+    if (p === "/api/launch/beacon" && req.method === "POST") {
+      if (rateLimited(req, "beacon", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
+      const body = await readJson(req, 5000).catch(() => ({}));
+      const feature = clip(String(body.feature || "").toLowerCase().replace(/[^a-z0-9_-]/g, ""), 40);
+      if (feature) noteAnalytics((a) => { a.features[feature] = (a.features[feature] || 0) + 1; });
+      return json(res, 200, { ok: true });
+    }
+    if (p === "/api/admin/analytics" && req.method === "GET") {
+      if (!requireAdmin()) return;
+      const a = analyticsStore(); const today = dayKey();
+      const fb = readStore("feedback.json", { items: [] });
+      return json(res, 200, {
+        guestMode: guestMode.enabled, guestModeSource: guestMode.source,
+        visits: a.visits, uniqueToday: (a.uniques[today] || []).length,
+        uniqueVisitorDays: Object.values(a.uniques).reduce((n, v) => n + (v || []).length, 0),
+        guestSearches: a.guestSearches, aiCalls: a.aiCalls, guestAiCalls: a.guestAiCalls,
+        topFeatures: Object.entries(a.features).sort((x, y) => y[1] - x[1]).slice(0, 15).map(([feature, count]) => ({ feature, count })),
+        refs: a.refs, inviteVisits: a.refs.invite || 0,
+        days: Object.entries(a.days).sort().slice(-14).map(([day, v]) => ({ day, ...v })),
+        feedbackCount: Array.isArray(fb.items) ? fb.items.length : 0,
+        note: "Aggregate only: counts + hashed-IP-per-day uniques. No tracking cookies, no raw IPs, no search/AI text. Free-host storage can reset on restart.",
+      });
+    }
+    if (p === "/api/admin/feedback" && req.method === "GET") {
+      if (!requireAdmin()) return;
+      const fb = readStore("feedback.json", { items: [] });
+      return json(res, 200, { items: Array.isArray(fb.items) ? fb.items.slice(0, 100) : [] });
+    }
+    if (p === "/api/admin/guest-mode" && req.method === "GET") {
+      if (!requireAdmin()) return;
+      return json(res, 200, { guestMode: guestMode.enabled, enabled: guestMode.enabled, source: guestMode.source, envOverride: guestMode.source === "env" });
+    }
+    if (p === "/api/admin/guest-mode" && req.method === "POST") {
+      if (!requireAdmin()) return;
+      const body = await readJson(req, 5000);
+      const enabled = body.enabled === true;
+      writeStore("settings.json", { ...settingsStore(), guestMode: enabled, guestModeUpdatedAt: new Date().toISOString() });
+      audit("guest_mode", enabled ? "on" : "off");
+      const now = guestModeState();
+      return json(res, 200, { ok: true, guestMode: now.enabled, enabled: now.enabled, source: now.source, envOverride: now.source === "env",
+        note: now.source === "env" ? "Saved, but host env NEXUS_GUEST_MODE overrides this toggle until it is removed/changed." : (now.enabled ? "Guest mode ON: visitors can use search, AI, Flagship, Store and games without a password. Owner tools stay locked." : "Guest mode OFF: everyone needs the site password again.") });
+    }
 
 
     if (p === "/api/search" && req.method === "POST") {
-      if (rateLimited(req, "search", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
+      if (rateLimited(req, isGuest ? "guest-search" : "search", isGuest ? 20 : 60, 60000)) return json(res, 429, { error: "Slow down a little." });
       const body = await readJson(req, 20000);
       const q = clip(body.q || "", 300).trim();
       if (!q) return json(res, 400, { error: "Type a search." });
+      if (isGuest) noteAnalytics((a, day) => { a.guestSearches++; day.guestSearches++; });
       return json(res, 200, { results: await search(q, body.type === "images" ? "images" : "web", body.page || 1) });
     }
     if (p === "/api/suggest" && req.method === "GET") {
-      if (rateLimited(req, "suggest", 240, 60000)) return json(res, 200, { suggestions: [] });
+      if (rateLimited(req, isGuest ? "guest-suggest" : "suggest", isGuest ? 120 : 240, 60000)) return json(res, 200, { suggestions: [] });
       const q = clip(u.searchParams.get("q") || "", 120).trim();
       if (q.length < 2) return json(res, 200, { suggestions: [] });
       return json(res, 200, { suggestions: await searchSuggestions(q) });
     }
     if (p === "/api/suggest-opensearch" && req.method === "GET") {
       const q = clip(u.searchParams.get("q") || "", 120).trim();
+      if (rateLimited(req, isGuest ? "guest-suggest" : "suggest", isGuest ? 120 : 240, 60000)) return json(res, 200, [q, []]);
       return json(res, 200, [q, q.length >= 2 ? await searchSuggestions(q) : []]);
     }
     if (p === "/api/status" && req.method === "GET") {
+      if (isGuest) return json(res, 200, { ok: true, app: "Nexus 2.0", uptimeSec: Math.floor((Date.now() - STARTED) / 1000), guest: true, guestMode: true });
       return json(res, 200, { ok: true, app: "Nexus 2.0", uptimeSec: Math.floor((Date.now() - STARTED) / 1000), rooms: rooms.size, features: features() });
     }
     if (p === "/api/rooms" && req.method === "POST") {
@@ -1354,7 +1567,7 @@ const server = http.createServer(async (req, res) => {
         const text = cleanUserText(body.text || "", 500);
         if (!text) return json(res, 400, { error: "Type a message." });
         if (looksSpammy(String(body.text || ""))) { noteAbuse(req, "room_spam"); return json(res, 400, { error: "🛡️ That message looked like spam and was not posted." }); }
-        room.messages.push({ name: cleanUserText(body.name || session.name || "Member", 40), text, at: Date.now() });
+        room.messages.push({ name: cleanUserText(body.name || session?.name || "Member", 40), text, at: Date.now() });
         room.messages = room.messages.slice(-200);
         return json(res, 200, { ok: true });
       }
@@ -1363,21 +1576,22 @@ const server = http.createServer(async (req, res) => {
         const body = await readJson(req, 10000);
         const url = clip(body.url || "", 1000).trim();
         if (!/^https?:\/\//i.test(url)) return json(res, 400, { error: "Link must start with http:// or https://" });
-        room.links.push({ name: clip(body.name || session.name || "Member", 40), url, title: clip(body.title || url, 160), at: Date.now() });
+        room.links.push({ name: clip(body.name || session?.name || "Member", 40), url, title: clip(body.title || url, 160), at: Date.now() });
         room.links = room.links.slice(-200);
         return json(res, 200, { ok: true });
       }
     }
     if (p === "/api/ai" && req.method === "POST") {
-      if (rateLimited(req, "ai", 40, 60000)) return json(res, 429, { error: "AI rate limit. Wait a minute." });
+      if (rateLimited(req, isGuest ? "guest-ai" : "ai", isGuest ? 10 : 40, 60000)) return json(res, 429, { error: "AI rate limit. Wait a minute." });
       const body = await readJson(req, 200000);
       const messages = cleanMessages(body.messages);
       if (!messages.length) return json(res, 400, { error: "Type a message." });
-      return aiStream(req, res, messages, { persona: clip(body.persona || "", 30), liveSearch: !!body.live_search, memory: Array.isArray(body.memory) ? body.memory.slice(0, 40) : [], task: clip(body.task || "", 20), intelligence: clip(body.intelligence || "auto", 10) });
+      noteAnalytics((a, day) => { a.aiCalls++; day.aiCalls++; if (isGuest) a.guestAiCalls++; });
+      return aiStream(req, res, messages, { guest: isGuest, persona: clip(body.persona || "", 30), liveSearch: !!body.live_search, memory: isGuest ? [] : (Array.isArray(body.memory) ? body.memory.slice(0, 40) : []), task: clip(body.task || "", 20), intelligence: isGuest ? "normal" : clip(body.intelligence || "auto", 10) });
     }
 
     if (p === "/api/stocks" && req.method === "GET") {
-      if (rateLimited(req, "stocks", 60, 60000)) return json(res, 429, { error: "Stocks rate limit." });
+      if (rateLimited(req, isGuest ? "guest-stocks" : "stocks", isGuest ? 30 : 60, 60000)) return json(res, 429, { error: "Stocks rate limit." });
       const symbols = String(u.searchParams.get("symbols") || "NVDA.US,KLAC.US").split(",").map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z0-9.\-]{1,15}$/.test(x)).slice(0, 8);
       const out = [];
       for (const sym of symbols) {
@@ -1407,7 +1621,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { stocks: out, source: "Yahoo Finance / Stooq (delayed)" });
     }
     if (p === "/api/weather" && req.method === "GET") {
-      if (rateLimited(req, "weather", 60, 60000)) return json(res, 429, { error: "Weather rate limit." });
+      if (rateLimited(req, isGuest ? "guest-weather" : "weather", isGuest ? 30 : 60, 60000)) return json(res, 429, { error: "Weather rate limit." });
       let lat = Number(u.searchParams.get("lat")), lon = Number(u.searchParams.get("lon")), place = clip(u.searchParams.get("q") || "", 80);
       try {
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
@@ -1468,7 +1682,7 @@ const server = http.createServer(async (req, res) => {
       return runAgent(req, res, goal);
     }
     if (p === "/api/thoughtmap" && req.method === "POST") {
-      if (rateLimited(req, "thoughtmap", 12, 60000)) return json(res, 429, { error: "Thought-Map rate limit. Wait a minute." });
+      if (rateLimited(req, isGuest ? "guest-thoughtmap" : "thoughtmap", isGuest ? 6 : 12, 60000)) return json(res, 429, { error: "Thought-Map rate limit. Wait a minute." });
       const body = await readJson(req, 10000);
       const topic = clip(body.topic || "", 120).trim();
       if (!topic) return json(res, 400, { error: "Type a topic first." });
@@ -1477,7 +1691,7 @@ const server = http.createServer(async (req, res) => {
     }
     /* ---- Flagship pack endpoints ---- */
     if (p === "/api/flagship/ai-json" && req.method === "POST") {
-      if (rateLimited(req, "flagship-ai", 30, 60000)) return json(res, 429, { error: "AI rate limit. Wait a minute." });
+      if (rateLimited(req, isGuest ? "guest-flagship-ai" : "flagship-ai", isGuest ? 10 : 30, 60000)) return json(res, 429, { error: "AI rate limit. Wait a minute." });
       const body = await readJson(req, 60000);
       const user = clip(body.user || "", 8000).trim();
       if (!user) return json(res, 400, { error: "Type something first." });
@@ -1485,11 +1699,13 @@ const server = http.createServer(async (req, res) => {
         { role: "system", content: clip(body.system || SYSTEM, 4000) },
         { role: "user", content: user },
       ];
-      messages = memoryContext(messages, []);
+      if (!isGuest) messages = memoryContext(messages, []); /* guests: no owner memory */
       const live = await withLiveContext(messages, !!body.liveSearch);
+      const maxTokens = Math.min(6000, Math.max(100, Number(body.maxTokens) || 900));
+      noteAnalytics((a, day) => { a.aiCalls++; day.aiCalls++; if (isGuest) a.guestAiCalls++; });
       try {
-        const out = await aiRouted(live.messages, { task: clip(body.task || "standard", 20), maxTokens: Math.min(3000, Math.max(100, Number(body.maxTokens) || 900)) });
-        return json(res, 200, { text: out.text, model: out.model, sources: live.sources });
+        const out = await aiRouted(live.messages, { task: clip(body.task || "standard", 20), maxTokens });
+        return json(res, 200, { text: out.text, model: out.model, sources: live.sources, finishReason: out.finishReason || null, maxTokens });
       } catch (e) { return json(res, e.status || 502, { error: e.status === 503 ? e.message : "Nexus AI is temporarily unavailable. Please try again." }); }
     }
     if (p === "/api/flagship/resonance" && req.method === "GET") return json(res, 200, flagshipResonance());
@@ -1501,7 +1717,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/flagship/wiki" && req.method === "GET") {
       if (rateLimited(req, "wiki", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
       try { return json(res, 200, await flagshipWiki(u.searchParams.get("q"))); }
-      catch (e) { return json(res, e.status || 502, { error: e.message || "Wikipedia lookup failed." }); }
+      catch (e) { return json(res, e.status || 502, { error: e.message || "Wikipedia lookup failed.", searchUrl: e.searchUrl || null }); }
     }
     if (p === "/api/flagship/geo" && req.method === "GET") {
       if (rateLimited(req, "geo", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
@@ -1541,7 +1757,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { topic, notes: notes.slice(0, 100), count: notes.length });
     }
     if (p === "/api/flagship/ghost" && req.method === "POST") {
-      if (rateLimited(req, "ghost", 20, 60000)) return json(res, 429, { error: "Slow down a little — one echo at a time." });
+      if (rateLimited(req, isGuest ? "guest-ghost" : "ghost", isGuest ? 6 : 20, 60000)) return json(res, 429, { error: "Slow down a little — one echo at a time." });
       const body = await readJson(req, 10000);
       const topic = fsTopic(body.topic);
       const note = cleanUserText(body.note, 140);
@@ -1595,7 +1811,16 @@ const server = http.createServer(async (req, res) => {
       for (const t of (Array.isArray(body.items) ? body.items : []).slice(0, 100)) addMemoryItem("fact", t);
       return json(res, 200, { items: memoryStore().items });
     }
-    if (p === "/api/suggestions" && req.method === "GET") return json(res, 200, { suggestions: buildSuggestions(), memoryCount: memoryStore().items.length });
+    if (p === "/api/suggestions" && req.method === "GET") {
+      if (isGuest) return json(res, 200, { guest: true, memoryCount: 0, suggestions: [
+        { icon: "🚀", title: "Try the 12 Flagship features", detail: "Micro-apps, debate colliders, time-travel search.", action: { type: "link", url: "/flagship" } },
+        { icon: "🪐", title: "Play in the Playground", detail: "Gravity Well and 9 more interactive actions.", action: { type: "link", url: "/playground" } },
+        { icon: "🦋", title: "Bend a timeline", detail: "Reality simulator — what-if butterfly effects.", action: { type: "link", url: "/reality" } },
+        { icon: "🎁", title: "Everything free in the Store", detail: "Feature packs, themes and games. No payment, ever.", action: { type: "link", url: "/store" } },
+        { icon: "❓", title: "Why Nexus?", detail: "See what makes Nexus different.", action: { type: "link", url: "/why" } },
+      ] });
+      return json(res, 200, { suggestions: buildSuggestions(), memoryCount: memoryStore().items.length });
+    }
     if (p === "/api/keys" && req.method === "GET") return json(res, 200, { keys: keysStore().keys.map(publicKeyView), tiers: API_TIERS });
     if (p === "/api/keys" && req.method === "POST") {
       if (rateLimited(req, "keys", 300, 60000)) return abuse429(res, 60, "🛡️ Burst guard on key creation (300/min). Keys themselves are unlimited and free.");
@@ -1665,9 +1890,12 @@ const server = http.createServer(async (req, res) => {
       audit("admin_unlock");
       return json(res, 200, { ok: true, admin: true, adminConfigured: true });
     }
-    if (p === "/api/admin/status") return json(res, 200, { adminConfigured: adminOk(), admin: !!adminOf(req), hint: adminOk() ? "Admin password is set on the server. Unlock with that exact password." : "Admin not configured on server: set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.", features: features() });
+    if (p === "/api/admin/status") {
+      if (isGuest) return json(res, 200, { adminConfigured: adminOk(), admin: false, guest: true, guestMode: true });
+      return json(res, 200, { adminConfigured: adminOk(), admin: !!adminOf(req), guest: false, guestMode: guestMode.enabled, guestModeSource: guestMode.source, hint: adminOk() ? "Admin password is set on the server. Unlock with that exact password." : "Admin not configured on server: set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.", features: features() });
+    }
 
-    const adminPaths = ["/api/write", "/api/research", "/api/code", "/api/image", "/api/transcribe", "/api/vision", "/api/planning", "/api/files", "/api/computer", "/api/audit", "/api/companion-download", "/api/life", "/api/backup", "/api/watch", "/api/status", "/api/admin/keys", "/api/admin/abuse"];
+    const adminPaths = ["/api/write", "/api/research", "/api/code", "/api/image", "/api/transcribe", "/api/vision", "/api/planning", "/api/files", "/api/computer", "/api/audit", "/api/companion-download", "/api/life", "/api/backup", "/api/watch", "/api/status", "/api/admin/keys", "/api/admin/abuse", "/api/admin/analytics", "/api/admin/feedback", "/api/admin/guest-mode"];
     if (adminPaths.some((a) => p.startsWith(a))) {
       if (!adminOk()) return json(res, 503, { error: "Tools setup required: set NEXUS_ADMIN_PASSWORD (12+ characters) in the host environment, then redeploy." });
       if (!adminOf(req)) return json(res, 403, { error: "Admin unlock required." });
