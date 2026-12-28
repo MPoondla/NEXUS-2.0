@@ -26,7 +26,7 @@ async function checkAdmin() {
     const ind = $("#adminConfigured");
     if (ind) ind.textContent = d.adminConfigured ? "Admin configured on server: yes ✅ — unlock with the exact NEXUS_ADMIN_PASSWORD from Render Environment." : "Admin configured on server: NO ❌ — set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.";
     if (!d.adminConfigured) { $("#unlockMsg").textContent = d.hint || "Admin not configured on server."; return; }
-    if (d.admin) { $("#unlockCard").style.display = "none"; $("#toolsArea").style.display = "block"; loadPlanning(); loadAudit(); compStatus(); }
+    if (d.admin) { $("#unlockCard").style.display = "none"; $("#toolsArea").style.display = "block"; loadPlanning(); loadAudit(); compStatus(); loadLaunch(); }
     else { $("#unlockCard").style.display = ""; $("#toolsArea").style.display = "none"; }
   } catch (err) { $("#unlockMsg").textContent = "Could not check admin status: " + err.message + " (try refreshing / signing in again)"; }
 }
@@ -708,3 +708,43 @@ function drawQr(canvas, text) {
   ctx.fillStyle = "#000";
   modules.forEach((row, y) => row.forEach((v, x) => { if (v) ctx.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale); }));
 }
+
+
+/* ---- 🚀 Launch panel: guest toggle, analytics, feedback ---- */
+let launchGuest = null;
+async function loadLaunch() {
+  try {
+    const [a, f] = await Promise.all([api("/api/admin/analytics", null, "GET"), api("/api/admin/feedback", null, "GET")]);
+    launchGuest = a.guestMode;
+    const st = $("#launchGuestStatus");
+    if (st) st.textContent = `Guest mode: ${a.guestMode ? "ON ✅ — anyone can try Nexus without a password (owner tools locked)" : "OFF 🔒 — site password required for everyone"} (source: ${a.guestModeSource}${a.guestModeSource === "env" ? " — host env NEXUS_GUEST_MODE overrides this toggle" : ""})`;
+    const tg = $("#launchGuestToggle");
+    if (tg) tg.textContent = a.guestMode ? "Turn guest mode OFF" : "Turn guest mode ON";
+    const top = (a.topFeatures || []).map((x) => `${x.feature}: ${x.count}`).join("\n") || "(none yet)";
+    const days = (a.days || []).map((d) => `${d.day}  visits ${d.visits || 0} · guest searches ${d.guestSearches || 0} · AI calls ${d.aiCalls || 0}`).join("\n");
+    const el = $("#launchStats");
+    if (el) el.textContent = `Visits: ${a.visits}\nUnique visitors today (hashed IP/day): ${a.uniqueToday}\nUnique visitor-days (last 14 days kept): ${a.uniqueVisitorDays}\nInvite-link visits (?ref=invite): ${a.inviteVisits}\nGuest searches: ${a.guestSearches}\nAI calls: ${a.aiCalls} (guests: ${a.guestAiCalls})\nFeedback messages: ${a.feedbackCount}\n\nTop features:\n${top}\n\nLast days:\n${days || "(none yet)"}\n\n${a.note || ""}`;
+    const fb = $("#launchFeedback");
+    if (fb) fb.innerHTML = (f.items || []).length
+      ? f.items.map((i) => `<div style="border-top:1px solid var(--line,#333);padding:8px 0"><b>${esc(i.name || (i.guest ? "Guest" : "Member"))}</b> <span class="muted">${esc((i.at || "").slice(0, 16).replace("T", " "))}${i.page ? " · " + esc(i.page) : ""}</span><br>${esc(i.text)}</div>`).join("")
+      : "No feedback yet. Visitors use the 💬 Feedback button on the homepage.";
+  } catch (e) { const el = $("#launchStats"); if (el) el.textContent = e.message; }
+}
+const launchToggleBtn = $("#launchGuestToggle");
+if (launchToggleBtn) launchToggleBtn.onclick = async () => {
+  const next = !launchGuest;
+  if (!next && !confirm("Turn guest mode OFF? Visitors will need the site password again.")) return;
+  try {
+    const d = await api("/api/admin/guest-mode", { enabled: next });
+    $("#launchMsg").textContent = d.note || (d.guestMode ? "Guest mode ON." : "Guest mode OFF.");
+    loadLaunch();
+  } catch (e) { $("#launchMsg").textContent = e.message; }
+};
+const launchRefreshBtn = $("#launchRefresh");
+if (launchRefreshBtn) launchRefreshBtn.onclick = loadLaunch;
+const launchInviteBtn = $("#launchInviteCopy");
+if (launchInviteBtn) launchInviteBtn.onclick = async () => {
+  const link = location.origin + "/?ref=invite";
+  try { await navigator.clipboard.writeText(link); $("#launchMsg").textContent = "Invite link copied: " + link; }
+  catch { $("#launchMsg").textContent = "Invite link: " + link; }
+};

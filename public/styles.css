@@ -78,8 +78,8 @@ a{color:#8fc2ff}
 .suggestions button{padding:6px 10px;border:1px solid #26374e;border-radius:3px;background:#0e1827;color:#b8c8dd;font-size:11px}
 .suggestions button:hover{border-color:#5682b5;color:var(--text)}
 .results-meta{min-height:18px;margin:14px 0;color:var(--muted);font-family:var(--mono);font-size:10px;text-align:left}
-.results{display:grid;gap:14px;text-align:left}
-.result{padding:14px 16px;border:1px solid #26374e;border-radius:4px;background:linear-gradient(145deg,rgba(18,31,49,.78),rgba(11,20,33,.83))}
+.results{display:grid;gap:14px;text-align:left;padding:6px;box-sizing:border-box;max-width:100%;overflow-x:clip}
+.result{padding:14px 16px;border:1px solid #26374e;border-radius:4px;background:linear-gradient(145deg,rgba(18,31,49,.78),rgba(11,20,33,.83));box-sizing:border-box;min-width:0;max-width:100%;overflow:hidden;overflow-wrap:anywhere;transform-origin:center center}
 .result h3{margin:0 0 4px;font-size:16px;font-weight:500}
 .result h3 a{color:#91c2ff;text-decoration:none}
 .result h3 a:hover{text-decoration:underline}
@@ -691,3 +691,7 @@ body.president-light kbd{background:#f8f9fa;border-color:#dadce0;color:#3c4043}
 body.president-light .auto-pill{background:#fff;border-color:#dadce0;color:#3c4043}
 body.president-light .suggestions button{background:#f8f9fa;border-color:#dadce0;color:#3c4043}
 body.president-light .weekend-bar a,body.president-light .weekend-bar button{background:#fff;border-color:#dadce0;color:#3c4043}
+
+.result h3,.result p{overflow-wrap:anywhere}
+.wiki-panel .wiki-thumb{float:right;width:110px;max-width:38%;border-radius:12px;margin:0 0 8px 12px;border:1px solid #26374e}
+@media(max-width:640px){.results{padding:4px}.result{padding:12px}.wiki-panel .wiki-thumb{width:84px}}

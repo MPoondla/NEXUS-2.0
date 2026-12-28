@@ -27,6 +27,39 @@ fetch("/api/me").then((r) => r.json()).then((d) => {
   $("#statusGrid").innerHTML = cards.map(([t, v]) => `<div class="card"><div class="muted small">${esc(t)}</div><strong>${esc(v)}</strong></div>`).join("");
 }).catch(() => {});
 
+
+/* ---- Wikipedia panel on search results (never blank) ---- */
+let wikiPanelSeq = 0;
+async function loadWikiPanel(q) {
+  const seq = ++wikiPanelSeq;
+  const slot = document.createElement("div");
+  slot.className = "result wiki-panel";
+  slot.innerHTML = `<div class="muted small">📚 Wikipedia</div><p class="muted">Loading Wikipedia…</p>`;
+  const resultsEl = $("#results");
+  resultsEl.prepend(slot);
+  const searchUrl = "https://en.wikipedia.org/w/index.php?search=" + encodeURIComponent(q);
+  try {
+    const r = await fetch("/api/flagship/wiki?q=" + encodeURIComponent(q), { credentials: "same-origin" });
+    const d = await r.json().catch(() => ({}));
+    if (seq !== wikiPanelSeq || !slot.isConnected) return;
+    if (!r.ok || !d.extract) {
+      slot.innerHTML = `<div class="muted small">📚 Wikipedia</div><p class="muted">No Wikipedia article found for “${esc(q)}”.</p><p><a href="${esc(d.searchUrl || searchUrl)}" target="_blank" rel="noopener">Search Wikipedia ↗</a></p>`;
+      return;
+    }
+    const thumb = d.thumbnail && /^https:\/\//.test(d.thumbnail) ? d.thumbnail : "";
+    const url = /^https:\/\//.test(d.url || "") ? d.url : searchUrl;
+    slot.innerHTML = `<div class="muted small">📚 Wikipedia${d.description ? " · " + esc(d.description) : ""}</div>` +
+      (thumb ? `<img class="wiki-thumb" src="${esc(thumb)}" alt="${esc(d.title || q)}" loading="lazy" referrerpolicy="no-referrer">` : "") +
+      `<h3>${esc(d.title || q)}</h3><p>${esc(String(d.extract).slice(0, 700))}</p>` +
+      `<p><a href="${esc(url)}" target="_blank" rel="noopener">Read more on Wikipedia ↗</a></p>`;
+    const img = slot.querySelector("img");
+    if (img) img.addEventListener("error", () => img.remove());
+  } catch {
+    if (seq !== wikiPanelSeq || !slot.isConnected) return;
+    slot.innerHTML = `<div class="muted small">📚 Wikipedia</div><p class="muted">Wikipedia is unavailable right now.</p><p><a href="${esc(searchUrl)}" target="_blank" rel="noopener">Search Wikipedia ↗</a></p>`;
+  }
+}
+
 $("#searchForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const rawQ = $("#q").value.trim(), type = $("#type").value;
@@ -47,6 +80,7 @@ $("#searchForm").addEventListener("submit", async (e) => {
       ? `<div class="imgs">${d.results.map((r) => `<a href="${esc(r.url)}" data-view-image="${esc(r.image)}" data-view-title="${esc(r.title)}" data-page-url="${esc(r.url)}"><img src="${esc(r.image)}" alt="${esc(r.title)}" loading="lazy"></a>`).join("")}</div>`
       : d.results.map((r) => `<div class="result"><h3><a href="${esc(r.url)}" target="_blank" rel="noopener" data-view-title="${esc(r.title)}">${esc(r.title)}</a></h3><div class="muted small">${esc(r.domain)}</div><p>${esc(r.snippet)}</p></div>`).join(""));
     if (!d.results.length && !calc) $("#results").innerHTML = "<p class='muted'>No results came back from the search service.</p>" + externalHtml;
+    if (type !== "images" && rawQ) loadWikiPanel(rawQ);
     $("#results").scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (err) {
     $("#searchMsg").textContent = "Search failed: " + err.message;

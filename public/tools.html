@@ -168,6 +168,20 @@
 <p id="backupMsg" class="muted small">Covers planning + life/study data. Saved chats export from the AI page history below.</p>
 <div class="row"><button class="btn ghost" id="chatExport">Export saved chats</button></div><div id="savedChats"></div></div></section>
 
+<section class="panel" data-panel="Launch"><div class="card"><h3>🚀 Launch — guest mode, visitors &amp; feedback</h3>
+<p class="muted small">Guest mode lets anyone use search, Nexus AI®, Flagship/Playground/Reality, Quantum, Store, App Builder, the game and Thought-Map <b>without a password</b>. Tools, Agent, Memory, Developers, vaults and all owner APIs stay locked. Guests get stricter rate limits and never see your saved memory.</p>
+<p id="launchGuestStatus" class="small">Guest mode: checking…</p>
+<div class="row"><button class="btn" id="launchGuestToggle">Toggle guest mode</button>
+<button class="btn ghost" id="launchInviteCopy">Copy invite link (?ref=invite)</button>
+<button class="btn ghost" id="launchRefresh">Refresh stats &amp; feedback</button></div>
+<p class="muted small">To turn guest mode <b>off</b>: Tools → unlock admin → Launch tab → Guest mode toggle (this button). Hard override: set host env <code>NEXUS_GUEST_MODE=off</code> and redeploy — env wins over this toggle. Default is ON.</p>
+<p id="launchMsg" class="small"></p></div>
+<div class="card" style="margin-top:14px"><h3>📊 Visitors (aggregate only)</h3>
+<pre id="launchStats">Unlock admin, then Refresh.</pre>
+<p class="muted small">Counts + hashed-IP-per-day uniques. No tracking cookies, no raw IPs, no search/AI text stored. Free-host storage can reset on restart.</p></div>
+<div class="card" style="margin-top:14px"><h3>💬 Feedback from visitors</h3>
+<div id="launchFeedback" class="small muted">No feedback loaded yet.</div></div></section>
+
 <section class="panel" data-panel="Security"><div class="card"><h3>Security &amp; monitoring</h3>
 <div class="row"><button class="btn ghost" id="auditRefresh">Refresh</button></div>
 <pre id="auditOut"></pre></div></section>

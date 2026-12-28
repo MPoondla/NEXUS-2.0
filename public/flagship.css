@@ -1,7 +1,7 @@
 /* 🚀 Nexus Flagship hub — dark everywhere, Google-dark base */
 :root{--fs-bg:#17181a;--fs-card:#202124;--fs-card2:#26272b;--fs-text:#e8eaed;--fs-muted:#9aa0a6;--fs-border:#3c4043;--fs-accent:#78b2ff;--fs-accent2:#c084fc;--fs-good:#34d399;--fs-bad:#f87171;--fs-gold:#fbbf24}
 body.fs-body{background:var(--fs-bg);color:var(--fs-text);font-family:Arial,Helvetica,sans-serif;margin:0}
-.fs-wrap{max-width:1080px;margin:0 auto;padding:20px 16px 80px}
+.fs-wrap{max-width:1080px;margin:0 auto;padding:20px 16px 80px;box-sizing:border-box;overflow-x:clip}
 .fs-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 0}
 .fs-top a{color:var(--fs-accent);text-decoration:none}
 .fs-logo{font-size:34px;font-weight:700;letter-spacing:.5px}
@@ -10,7 +10,7 @@ body.fs-body{background:var(--fs-bg);color:var(--fs-text);font-family:Arial,Helv
 .fs-nav{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 26px}
 .fs-nav a{border:1px solid var(--fs-border);border-radius:999px;padding:7px 13px;color:var(--fs-text);text-decoration:none;font-size:14px;background:var(--fs-card)}
 .fs-nav a:hover{border-color:var(--fs-accent)}
-.fs-section{background:var(--fs-card);border:1px solid var(--fs-border);border-radius:20px;padding:22px;margin:0 0 26px;scroll-margin-top:16px}
+.fs-section{background:var(--fs-card);border:1px solid var(--fs-border);border-radius:20px;padding:22px;margin:0 0 26px;scroll-margin-top:16px;box-sizing:border-box;max-width:100%;overflow-x:clip}
 .fs-section h2{margin:0 0 6px;font-size:26px}
 .fs-section .fs-tag{color:var(--fs-accent2);font-size:13px;text-transform:uppercase;letter-spacing:1.2px}
 .fs-section p.fs-desc{color:var(--fs-muted);line-height:1.55;margin:6px 0 16px}
