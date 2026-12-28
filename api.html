@@ -48,27 +48,28 @@
     </div>
     <p id="keyMsg" class="edge-muted" role="status"></p>
     <div style="overflow:auto"><table class="edge-table" id="keysTable">
-      <thead><tr><th>Name</th><th>Key</th><th>Free tier</th><th>Today</th><th>Total</th><th>~Tokens</th><th>Last used</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Key</th><th>Plan</th><th>Today</th><th>Total</th><th>~Tokens</th><th>Last used</th><th></th></tr></thead>
       <tbody><tr><td colspan="8" class="edge-muted">Loading…</td></tr></tbody>
     </table></div>
     <p class="edge-muted">Honest note: keys live in server storage, which can reset when the free host restarts — if keys stop working, hit <b>🔄 Restock API keys</b> above to mint 5 fresh free ones in one click.</p>
   </section>
 
   <section class="edge-card">
-    <h2>Free limit tiers</h2>
+    <h2>♾️ Unlimited keys · Unlimited usage · Free forever</h2>
+    <p class="edge-muted"><b>No key limit. No daily quota. No tiers. No paywall — ever.</b> Generate as many real API keys as you want and use them as much as you want. The only guard is anti-abuse: max 600 requests/minute per key so one runaway script can't kill the site (you'll get a clear 429 and can retry seconds later).</p>
     <table class="edge-table">
       <thead><tr><th>Tier</th><th>Per minute</th><th>Per day</th><th>Cost</th></tr></thead>
       <tbody>
-        <tr><td><b>Standard</b></td><td>10 requests</td><td>60 requests</td><td>Free forever</td></tr>
-        <tr><td><b>Power</b></td><td>60 requests</td><td>2,000 requests</td><td>Free forever (admin assigns)</td></tr>
+        <tr><td><b>Unlimited</b></td><td>600 requests (burst guard)</td><td>♾️ Unlimited</td><td>Free forever</td></tr>
+        <tr><td><b>Keys per account</b></td><td colspan="2">♾️ Unlimited — restock mints 5 more anytime</td><td>Free forever</td></tr>
       </tbody>
     </table>
-    <p class="edge-muted">Hit a limit and the API returns <b>429</b> with a retry time. Need more? The Nexus admin can raise a key to Power for free below.</p>
-    <h3>Admin: assign free tiers</h3>
+    <p class="edge-muted">Keys are real and working: <code>POST /api/v1/chat</code> with <code>Authorization: Bearer nxk_…</code> from anywhere (CORS open). Usage counts below are just stats — they never block you.</p>
+    <h3>Admin: keys</h3><p class="edge-muted">Every key is already Unlimited — nothing to assign.</p>
     <div class="edge-row">
       <input id="adminPw" type="password" class="edge-input" placeholder="Admin password" autocomplete="current-password">
       <button id="adminUnlock" class="edge-btn ghost" type="button">Unlock admin</button>
-      <button id="restockQuotas" class="edge-btn ghost" type="button" title="Admin free refill: reset today's usage counters for every key">🔄 Restock quotas (admin)</button>
+      <button id="restockQuotas" class="edge-btn ghost" type="button" title="All keys are unlimited; this just resets today's usage stats">🔄 Reset usage stats (admin)</button>
       <span id="adminMsg" class="edge-muted"></span>
     </div>
     <div id="adminKeys" style="margin-top:10px"></div>
@@ -157,7 +158,7 @@ for (;;) {
       const d = await api("/api/keys");
       const tb = document.querySelector("#keysTable tbody");
       tb.innerHTML = d.keys.length ? d.keys.map((k) =>
-        `<tr><td><b>${esc(k.name)}</b></td><td><code>${esc(k.prefix)}</code></td><td>${esc(k.tierLabel)}<br><span class="edge-muted">${k.limits.perMinute}/min · ${k.limits.perDay}/day</span></td>` +
+        `<tr><td><b>${esc(k.name)}</b></td><td><code>${esc(k.prefix)}</code></td><td>${esc(k.tierLabel)}<br><span class="edge-muted">♾️ unlimited usage · ${k.limits.perMinute}/min burst guard</span></td>` +
         `<td>${k.usageToday}</td><td>${k.usageTotal}</td><td>${k.tokensApprox}</td>` +
         `<td>${k.lastUsedAt ? esc(new Date(k.lastUsedAt).toLocaleString()) : "never"}</td>` +
         `<td><button type="button" class="edge-btn danger" data-revoke="${esc(k.id)}">Revoke</button></td></tr>`).join("")
@@ -172,7 +173,7 @@ for (;;) {
       document.querySelector("#newKeyText").textContent = d.key;
       document.querySelector("#tryOut").hidden = true;
       examples(d.key);
-      msg.textContent = "✅ Key created on the free Standard tier. Examples below now use your real key.";
+      msg.textContent = "✅ Real unlimited key created — free forever. Examples below now use your real key.";
       loadKeys();
     } catch (e) { msg.textContent = "⚠ " + e.message; }
   };
@@ -247,8 +248,7 @@ for (;;) {
     const d = await api("/api/admin/keys");
     adminKeys.innerHTML = d.keys.length ? d.keys.map((k) =>
       `<div class="edge-mem-item"><span class="txt"><b>${esc(k.name)}</b> <code>${esc(k.prefix)}</code> — ${esc(k.tierLabel)}, ${k.usageToday} today</span>` +
-      `<button type="button" class="edge-btn ghost" data-tier="${esc(k.id)}:standard">Standard</button>` +
-      `<button type="button" class="edge-btn" data-tier="${esc(k.id)}:power">Power (free)</button></div>`).join("")
+      `<span class="edge-muted">♾️ Unlimited</span></div>`).join("")
       : `<p class="edge-muted">No keys yet.</p>`;
   }
   document.querySelector("#adminUnlock").onclick = async () => {
@@ -281,5 +281,5 @@ for (;;) {
 })();
 </script>
 <script src="/chameleon.js"></script>
-</body>
+<p class="edge-muted" style="text-align:center">🛡️ Protected by Nexus Anti-Abuse — crash attempts are eliminated and hammering is auto-blocked, so Nexus stays up. Normal use: unlimited keys, unlimited usage, free forever.</p></body>
 </html>

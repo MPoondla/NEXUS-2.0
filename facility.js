@@ -243,7 +243,7 @@
     host.classList.add("nexus-facility");
     host.innerHTML =
       '<div class="nexus-facility-head"><span class="nexus-facility-title">🏭 NEXUS® Facility</span>' +
-      '<span class="nexus-facility-hint">Click a building to go there — or tap a person to talk.</span>' +
+      '<span class="nexus-facility-hint">Click a building to go there — or tap a person to talk, or go first-person in their body.</span>' +
       '<span class="nexus-facility-controls">' +
       '<label class="nexus-facility-picker">Background <select class="nexus-facility-bg" aria-label="Facility background">' +
       '<option value="auto">🌗 Auto (time)</option><option value="day">☀️ Day</option>' +
@@ -260,7 +260,24 @@
       '<button type="button" class="nexus-facility-talk">💬 Talk to someone</button>' +
       "</span>" +
       '<button type="button" class="nexus-facility-toggle" aria-expanded="true"></button></div>' +
-      '<canvas role="img" aria-label="Animated NEXUS facility campus with clickable buildings and people you can tap to talk"></canvas>' +
+      '<div class="nexus-facility-stage">' +
+      '<canvas tabindex="0" role="img" aria-label="Animated NEXUS facility campus with clickable buildings and people you can tap to talk or go first-person"></canvas>' +
+      '<div class="nexus-facility-choice" hidden role="dialog" aria-label="Talk, or go first-person">' +
+      '<button type="button" class="nch-close" aria-label="Close choices">✕</button>' +
+      '<div class="nch-name"></div><div class="nch-role"></div>' +
+      '<div class="nch-btns">' +
+      '<button type="button" class="nch-talk">💬 Talk</button>' +
+      '<button type="button" class="nch-fp">👁️ Go first-person</button>' +
+      "</div></div>" +
+      '<div class="nexus-facility-fp" hidden>' +
+      '<div class="nfp-top"><div class="nfp-who"><div class="nfp-name"></div><div class="nfp-role"></div></div>' +
+      '<button type="button" class="nfp-exit">✕ Exit body</button></div>' +
+      '<div class="nfp-joy" role="application" aria-label="Walk joystick — drag up to walk forward, sideways to turn"><div class="nfp-joy-knob"></div></div>' +
+      '<div class="nfp-turn">' +
+      '<button type="button" data-turn="-1" aria-label="Turn left">◀</button>' +
+      '<button type="button" data-turn="1" aria-label="Turn right">▶</button></div>' +
+      '<div class="nfp-hint">WASD / arrows walk · A/D, Q/E or drag to turn · Shift fast · Esc exit body</div>' +
+      "</div></div>" +
       '<div class="nexus-facility-chat" hidden>' +
       '<div class="nfc-head"><div class="nfc-avatar" aria-hidden="true"></div>' +
       '<div class="nfc-who"><div class="nfc-name"></div><div class="nfc-role"></div></div>' +
@@ -294,12 +311,15 @@
     /* ---- scene actors ---- */
     function randDoor() { return ZONES[Math.floor(Math.random() * ZONES.length)].doorX; }
     var people = CHARACTERS.map(function (ch, i) {
+      var lane = 306 + Math.random() * 14;
+      var z = 95 + (lane - 306) * 3; /* first-person depth: 0 = building fronts, ~95-137 = sidewalk */
       return {
         char: ch, name: ch.name, first: ch.name.split(" ")[0], role: ch.role, color: ch.color,
-        x: 40 + Math.random() * (VW - 80), lane: 306 + Math.random() * 14,
+        x: 40 + Math.random() * (VW - 80), lane: lane, z: z, targetZ: z,
         target: randDoor(), speed: 22 + Math.random() * 26,
         phase: Math.random() * 6.28, pause: 0, scale: 0.85 + Math.random() * 0.35,
-        talking: false, lineIdx: Math.floor(Math.random() * ch.lines.length)
+        talking: false, lineIdx: Math.floor(Math.random() * ch.lines.length),
+        fpBubble: "", fpBubbleUntil: 0, greetCdUntil: 0
       };
     });
     var carColors = ["#d9534f", "#4a90d9", "#e8b93e", "#5cb87a", "#b8c4d4"];
@@ -693,7 +713,15 @@
     }
 
     var hover = null, hoverPerson = null;
+    /* first-person possession state (see the FP block below the chat code) */
+    var choicePerson = null;
+    var fp = {
+      active: false, person: null, x: 0, z: 120, angle: -Math.PI / 2, pitch: 0,
+      horizon: 186, keys: {}, joyX: 0, joyY: 0, turnBtn: 0,
+      moving: false, bobPhase: 0, dragging: false, dragX: 0, dragY: 0
+    };
     function draw(t) {
+      if (fp.active) { drawFirstPerson(t); return; }
       var scene = resolveScene(), sky = scene.pal, lit = scene.lit, hol = effHoliday();
       var g = ctx.createLinearGradient(0, 0, 0, BASE);
       g.addColorStop(0, sky[0]); g.addColorStop(1, sky[1]);
@@ -881,8 +909,8 @@
         var still = p.pause > 0 || p.talking;
         var swing = still ? 0 : Math.sin(t * 9 + p.phase) * 5;
         var bob = still ? 0 : Math.abs(Math.sin(t * 9 + p.phase)) * 1.6;
-        if (hoverPerson === p || p.talking) {
-          ctx.strokeStyle = p.talking ? "#ffd94d" : "rgba(255,217,77,.75)";
+        if (hoverPerson === p || p.talking || choicePerson === p) {
+          ctx.strokeStyle = (p.talking || choicePerson === p) ? "#ffd94d" : "rgba(255,217,77,.75)";
           ctx.lineWidth = 2;
           ctx.beginPath(); ctx.ellipse(p.x, p.lane + 2, 13, 4.5, 0, 0, 6.29); ctx.stroke();
         }
@@ -922,12 +950,21 @@
     }
 
     function step(dt) {
+      if (fp.active) fpStep(dt);
       people.forEach(function (p) {
-        if (p.talking) return;
-        if (p.pause > 0) { p.pause -= dt; if (p.pause <= 0) p.target = randDoor(); return; }
+        if (p.talking || p === choicePerson || (fp.active && p === fp.person)) return;
+        if (p.pause > 0) {
+          p.pause -= dt;
+          if (p.pause <= 0) { p.target = randDoor(); p.targetZ = 92 + Math.random() * 48; }
+          return;
+        }
         var dx = p.target - p.x;
         if (Math.abs(dx) < 4) { p.pause = 0.6 + Math.random() * 2.2; return; }
-        p.x += Math.sign(dx) * p.speed * dt;
+        p.x += Math.sign(dx) * p.speed * (fp.active && reduced ? 0.45 : 1) * dt;
+        if (fp.active) { /* wander in depth too, so the sidewalk feels alive in first-person */
+          var dz = p.targetZ - p.z;
+          if (Math.abs(dz) > 2) p.z += Math.sign(dz) * Math.min(Math.abs(dz), 9 * dt);
+        }
       });
       cars.forEach(function (car) {
         car.x += car.dir * car.speed * dt;
@@ -957,10 +994,12 @@
       raf = requestAnimationFrame(frame);
     }
     function updateRunning() {
-      var want = shown && onScreen && !document.hidden && !reduced;
+      /* first-person is user-driven movement, so it animates even under
+         prefers-reduced-motion (head-bob is what gets switched off there) */
+      var want = shown && onScreen && !document.hidden && (!reduced || fp.active);
       if (want && !running) { running = true; last = performance.now(); raf = requestAnimationFrame(frame); }
       else if (!want && running) { running = false; cancelAnimationFrame(raf); }
-      if (shown && reduced) draw(performance.now() / 1000);
+      if (shown && reduced && !fp.active) draw(performance.now() / 1000);
     }
     function paintToggle() {
       host.classList.toggle("is-hidden", !shown);
@@ -970,7 +1009,7 @@
     toggle.addEventListener("click", function () {
       shown = !shown;
       store("nexus2-facility", shown ? "1" : "0");
-      if (!shown) closeChat();
+      if (!shown) { hideChoice(); if (fp.active) exitFirstPerson(); closeChat(); }
       paintToggle(); resize(); updateRunning();
     });
     document.addEventListener("visibilitychange", updateRunning);
@@ -1052,9 +1091,13 @@
     }
     host.querySelector(".nfc-close").addEventListener("click", closeChat);
     document.addEventListener("keydown", function (ev) {
-      if (ev.key === "Escape" && current) closeChat();
+      if (ev.key !== "Escape" || fp.active) return; /* FP has its own Esc handler */
+      if (choicePerson) hideChoice();
+      else if (current) closeChat();
     });
     talkBtn.addEventListener("click", function () {
+      hideChoice();
+      if (fp.active) exitFirstPerson();
       talkIdx = (talkIdx + 1) % people.length;
       if (people[talkIdx] === current) talkIdx = (talkIdx + 1) % people.length;
       openChat(people[talkIdx]);
@@ -1188,6 +1231,577 @@
       if (b) sendChat(b.dataset.q);
     });
 
+    /* ---- tap a person: 💬 Talk, or 👁️ go first-person in their body ---- */
+    var choiceEl = host.querySelector(".nexus-facility-choice");
+    var choiceName = host.querySelector(".nch-name");
+    var choiceRole = host.querySelector(".nch-role");
+    var fpHud = host.querySelector(".nexus-facility-fp");
+    var fpHudName = host.querySelector(".nfp-name");
+    var fpHudRole = host.querySelector(".nfp-role");
+    var joyBase = host.querySelector(".nfp-joy");
+    var joyKnob = host.querySelector(".nfp-joy-knob");
+
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    function showChoice(p) {
+      if (!p || fp.active) return;
+      choicePerson = p;
+      if (choiceEl) {
+        choiceName.textContent = p.name;
+        choiceRole.textContent = p.role;
+        /* anchor near the person (percentages track canvas resizes) */
+        choiceEl.style.left = clamp(p.x / VW * 100, 17, 83) + "%";
+        choiceEl.style.top = clamp((p.lane - 46) / VH * 100, 26, 94) + "%";
+        choiceEl.hidden = false;
+        var talkChoice = host.querySelector(".nch-talk");
+        if (talkChoice && talkChoice.focus) talkChoice.focus({ preventScroll: true });
+      }
+      redrawStatic();
+    }
+    function hideChoice() {
+      if (!choicePerson && (!choiceEl || choiceEl.hidden)) return;
+      choicePerson = null;
+      if (choiceEl) choiceEl.hidden = true;
+      redrawStatic();
+    }
+    if (choiceEl) {
+      host.querySelector(".nch-talk").addEventListener("click", function () {
+        var p = choicePerson; hideChoice();
+        if (p) openChat(p); /* exactly the old tap-to-talk behaviour */
+      });
+      host.querySelector(".nch-fp").addEventListener("click", function () {
+        enterFirstPerson(choicePerson);
+      });
+      host.querySelector(".nch-close").addEventListener("click", hideChoice);
+      document.addEventListener("click", function (ev) {
+        if (choicePerson && !host.contains(ev.target)) hideChoice();
+      });
+    }
+
+    /* ---- first-person possession ----
+       Pseudo-3D on the same canvas: world x matches the 2D scene
+       (0..1200 along the campus), world z is depth (0 = building
+       fronts, ~95-140 sidewalk, ~185-205 road). Same sky palette,
+       holiday tint/snow/fireworks and brightness filter as 2D. */
+    var FP_FOCAL = 360, FP_EYE = 24; /* wide-angle eye height, world units */
+
+    function enterFirstPerson(p) {
+      if (!p || fp.active) return;
+      hideChoice();
+      closeChat();
+      fp.active = true;
+      fp.person = p;
+      fp.x = p.x; fp.z = p.z; fp.pitch = 0; fp.bobPhase = 0;
+      var doorX = ZONES[3].doorX, best = 1e9;
+      ZONES.forEach(function (z) {
+        var d = Math.abs(z.doorX - p.x);
+        if (d < best) { best = d; doorX = z.doorX; }
+      });
+      fp.angle = Math.atan2(0 - fp.z, doorX - fp.x); /* face the nearest building */
+      fp.keys = {}; fp.joyX = 0; fp.joyY = 0; fp.turnBtn = 0; fp.moving = false; fp.dragging = false;
+      p.talking = false;
+      hover = null; hoverPerson = null;
+      if (fpHud) {
+        fpHudName.textContent = "👁️ You are " + p.name;
+        fpHudRole.textContent = p.role + " — walk up to people and they'll say hi";
+        fpHud.hidden = false;
+      }
+      host.classList.add("is-fp");
+      canvas.title = "First-person as " + p.first + " — WASD to walk, drag to look, Esc to exit body";
+      canvas.style.cursor = "grab";
+      document.addEventListener("keydown", fpKeyDown);
+      document.addEventListener("keyup", fpKeyUp);
+      window.addEventListener("blur", fpClearKeys);
+      canvas.addEventListener("pointerdown", fpPointerDown);
+      canvas.addEventListener("pointermove", fpPointerMove);
+      canvas.addEventListener("pointerup", fpPointerUp);
+      canvas.addEventListener("pointercancel", fpPointerUp);
+      updateRunning();
+      draw(performance.now() / 1000);
+    }
+
+    function exitFirstPerson() {
+      if (!fp.active) return;
+      var p = fp.person;
+      if (p) { /* hand the body back where you left it */
+        p.x = clamp(fp.x, 24, VW - 24);
+        p.z = fp.z; p.targetZ = fp.z;
+        p.lane = clamp(306 + (fp.z - 95) / 3, 306, 320);
+        p.target = randDoor(); p.pause = 0.4; p.talking = false;
+      }
+      fp.active = false; fp.person = null;
+      fp.keys = {}; fp.joyX = 0; fp.joyY = 0; fp.turnBtn = 0; fp.moving = false; fp.dragging = false;
+      resetJoystick();
+      if (fpHud) fpHud.hidden = true;
+      host.classList.remove("is-fp");
+      canvas.title = ""; canvas.style.cursor = "";
+      document.removeEventListener("keydown", fpKeyDown);
+      document.removeEventListener("keyup", fpKeyUp);
+      window.removeEventListener("blur", fpClearKeys);
+      canvas.removeEventListener("pointerdown", fpPointerDown);
+      canvas.removeEventListener("pointermove", fpPointerMove);
+      canvas.removeEventListener("pointerup", fpPointerUp);
+      canvas.removeEventListener("pointercancel", fpPointerUp);
+      updateRunning();
+      redrawStatic(); /* back to the normal facility view, exactly as before */
+    }
+
+    function fpClearKeys() { fp.keys = {}; fp.turnBtn = 0; }
+    function fpKeyDown(ev) {
+      if (!fp.active) return;
+      if (ev.key === "Escape") { ev.preventDefault(); exitFirstPerson(); return; }
+      var tag = ev.target && ev.target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      var k = String(ev.key || "").toLowerCase();
+      if (k.indexOf("arrow") === 0 || k === " ") ev.preventDefault();
+      fp.keys[k] = true;
+    }
+    function fpKeyUp(ev) {
+      fp.keys[String(ev.key || "").toLowerCase()] = false;
+    }
+    function fpPointerDown(ev) {
+      if (!fp.active) return;
+      fp.dragging = true; fp.dragX = ev.clientX; fp.dragY = ev.clientY;
+      canvas.style.cursor = "grabbing";
+      try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+    }
+    function fpPointerMove(ev) {
+      if (!fp.active || !fp.dragging) return;
+      fp.angle += (ev.clientX - fp.dragX) * 0.0052; /* drag right = look right */
+      fp.pitch = clamp(fp.pitch - (ev.clientY - fp.dragY) * 0.32, -58, 58);
+      fp.dragX = ev.clientX; fp.dragY = ev.clientY;
+      if (!running) draw(performance.now() / 1000);
+    }
+    function fpPointerUp() {
+      fp.dragging = false;
+      if (fp.active) canvas.style.cursor = "grab";
+    }
+
+    /* on-screen joystick (touch + mouse) and hold-to-turn buttons */
+    function resetJoystick() {
+      fp.joyX = 0; fp.joyY = 0;
+      if (joyKnob) joyKnob.style.transform = "translate(0px,0px)";
+    }
+    if (joyBase && joyKnob) {
+      var joyId = null;
+      function joyMove(ev) {
+        var r = joyBase.getBoundingClientRect();
+        var dx = ev.clientX - (r.left + r.width / 2);
+        var dy = ev.clientY - (r.top + r.height / 2);
+        var max = r.width / 2 - 8, len = Math.sqrt(dx * dx + dy * dy);
+        if (len > max && len > 0) { dx = dx / len * max; dy = dy / len * max; }
+        fp.joyX = clamp(dx / max, -1, 1);
+        fp.joyY = clamp(dy / max, -1, 1);
+        joyKnob.style.transform = "translate(" + dx + "px," + dy + "px)";
+      }
+      joyBase.addEventListener("pointerdown", function (ev) {
+        joyId = ev.pointerId;
+        try { joyBase.setPointerCapture(ev.pointerId); } catch (e) {}
+        joyMove(ev); ev.preventDefault();
+      });
+      joyBase.addEventListener("pointermove", function (ev) {
+        if (joyId === ev.pointerId) joyMove(ev);
+      });
+      ["pointerup", "pointercancel"].forEach(function (type) {
+        joyBase.addEventListener(type, function (ev) {
+          if (joyId === ev.pointerId) { joyId = null; resetJoystick(); }
+        });
+      });
+    }
+    if (fpHud) {
+      host.querySelector(".nfp-exit").addEventListener("click", exitFirstPerson);
+      host.querySelectorAll(".nfp-turn button").forEach(function (b) {
+        var dir = parseInt(b.dataset.turn, 10) || 0;
+        b.addEventListener("pointerdown", function (ev) { fp.turnBtn = dir; ev.preventDefault(); });
+        ["pointerup", "pointerleave", "pointercancel"].forEach(function (type) {
+          b.addEventListener(type, function () { if (fp.turnBtn === dir) fp.turnBtn = 0; });
+        });
+      });
+    }
+
+    function fpStep(dt) {
+      var k = fp.keys;
+      var turn = clamp(fp.joyX + fp.turnBtn, -1.4, 1.4);
+      if (k.a || k.arrowleft || k.q) turn -= 1;
+      if (k.d || k.arrowright || k.e) turn += 1;
+      fp.angle += clamp(turn, -1.5, 1.5) * 1.85 * dt;
+      var move = clamp(-fp.joyY, -1, 1); /* joystick up = walk forward */
+      if (k.w || k.arrowup) move += 1;
+      if (k.s || k.arrowdown) move -= 1;
+      move = clamp(move, -1, 1);
+      fp.moving = Math.abs(move) > 0.08;
+      if (fp.moving) {
+        var speed = (move > 0 ? 66 : 42) * (k.shift ? 1.6 : 1);
+        var nx = clamp(fp.x + Math.cos(fp.angle) * move * speed * dt, 18, VW - 18);
+        var nz = clamp(fp.z + Math.sin(fp.angle) * move * speed * dt, 38, 224);
+        people.forEach(function (p) { /* don't walk through people */
+          if (p === fp.person) return;
+          var dx = nx - p.x, dz = nz - p.z, d2 = dx * dx + dz * dz;
+          if (d2 < 169 && d2 > 0.01) {
+            var d = Math.sqrt(d2);
+            nx = p.x + dx / d * 13; nz = p.z + dz / d * 13;
+          }
+        });
+        fp.x = clamp(nx, 18, VW - 18); fp.z = clamp(nz, 38, 224);
+        if (!reduced) fp.bobPhase += dt * (move > 0 ? 7.2 : 5.4) * (k.shift ? 1.35 : 1);
+      }
+      if (fp.person) { fp.person.x = fp.x; fp.person.z = fp.z; }
+      /* people greet you by name when you walk up to them */
+      var now = performance.now();
+      people.forEach(function (p) {
+        if (p === fp.person || now < p.greetCdUntil) return;
+        var dx = p.x - fp.x, dz = p.z - fp.z;
+        if (dx * dx + dz * dz > 58 * 58) return;
+        p.greetCdUntil = now + 14000;
+        p.pause = Math.max(p.pause, 1.9);
+        var me = fp.person ? fp.person.first : "friend";
+        var lines = [
+          "Hi, " + me + "! 👋",
+          "Hey " + me + ", nice to see you out here!",
+          me + "! How's your day going?",
+          p.char.lines[p.lineIdx % p.char.lines.length]
+        ];
+        p.lineIdx++;
+        p.fpBubble = lines[Math.floor(Math.random() * lines.length)];
+        p.fpBubbleUntil = now + 3400;
+      });
+    }
+
+    function fpProject(wx, wz, wy, clampFwd) {
+      var dx = wx - fp.x, dz = wz - fp.z;
+      var ca = Math.cos(fp.angle), sa = Math.sin(fp.angle);
+      var fwd = dx * ca + dz * sa;
+      var right = -dx * sa + dz * ca;
+      if (!clampFwd && fwd < 9) return null;
+      var scale = FP_FOCAL / (clampFwd ? Math.max(16, fwd) : fwd);
+      return {
+        x: VW / 2 + right * scale,
+        y: fp.horizon + (FP_EYE - (wy || 0)) * scale,
+        scale: scale, fwd: fwd
+      };
+    }
+    function fpPoly(pts, fill) {
+      ctx.fillStyle = fill; ctx.beginPath();
+      pts.forEach(function (p, i2) { if (i2 === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+      ctx.closePath(); ctx.fill();
+    }
+    function fpBand(z1, z2, fill) { /* a ground strip between two depths */
+      var near = [], far = [], wx, p;
+      for (wx = -500; wx <= 1700; wx += 110) { p = fpProject(wx, z1, 0); if (p) near.push(p); }
+      for (wx = 1700; wx >= -500; wx -= 110) { p = fpProject(wx, z2, 0); if (p) far.push(p); }
+      if (near.length >= 2 && far.length >= 2) fpPoly(near.concat(far), fill);
+    }
+    function fpWrap(text, maxW) {
+      var words = String(text).split(" "), lines = [], line = "";
+      words.forEach(function (w) {
+        var trial = line ? line + " " + w : w;
+        if (ctx.measureText(trial).width > maxW && line) { lines.push(line); line = w; }
+        else line = trial;
+      });
+      if (line) lines.push(line);
+      return lines;
+    }
+
+    function drawFirstPerson(t) {
+      var scene = resolveScene(), sky = scene.pal, lit = scene.lit, hol = effHoliday();
+      var bobY = (fp.moving && !reduced) ? Math.sin(fp.bobPhase * 2) * 3.2 : 0;
+      fp.horizon = 186 + fp.pitch + bobY;
+
+      /* sky (stars/clouds parallax as you turn) */
+      var g = ctx.createLinearGradient(0, 0, 0, Math.max(60, fp.horizon + 60));
+      g.addColorStop(0, sky[0]); g.addColorStop(1, sky[1]);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);
+      function skyX(base) {
+        var x = (base - fp.angle * 240) % VW;
+        return x < 0 ? x + VW : x;
+      }
+      if (lit || hol === "halloween" || hol === "july4" || hol === "newyear") {
+        var n = scene.kind === "space" ? stars.length : 90;
+        for (var si = 0; si < n; si++) {
+          var s = stars[si];
+          ctx.globalAlpha = 0.45 + 0.55 * Math.abs(Math.sin(t * 1.7 + s.tw));
+          circle(skyX(s.x), s.y * 0.82, s.r, "#ffffff");
+        }
+        ctx.globalAlpha = 1;
+      }
+      if (scene.kind === "space") {
+        circle(skyX(158), 66, 30, "#c98a5a");
+        ctx.strokeStyle = "rgba(232,201,160,.85)"; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.ellipse(skyX(158), 70, 52, 12, -0.22, 0, 6.29); ctx.stroke();
+        circle(skyX(1115), 44, 14, "#e8e4da");
+      } else if (lit || hol === "halloween") {
+        circle(skyX(1048), hol === "halloween" ? 66 : 46, hol === "halloween" ? 42 : 21, "#f6ead0");
+        if (hol !== "halloween") circle(skyX(1048) - 10, 39, 18, sky[0]);
+      } else {
+        var low = scene.kind === "dawn" || scene.kind === "dusk" || scene.kind === "sunset";
+        circle(skyX(scene.kind === "dusk" || scene.kind === "sunset" ? 130 : 1115),
+          low ? 96 : 50, scene.kind === "sunset" ? 32 : 25,
+          scene.kind === "day" || scene.kind === "beach" || scene.kind === "forest" || scene.kind === "snow" ? "#ffd94d" : "#ffb347");
+      }
+      if (scene.kind !== "space") {
+        ctx.fillStyle = lit ? "rgba(160,180,220,.20)" : "rgba(255,255,255,.88)";
+        clouds.forEach(function (c) {
+          var cx2 = skyX(c.x);
+          ctx.beginPath();
+          ctx.ellipse(cx2, c.y, 42 * c.s, 14 * c.s, 0, 0, 6.29);
+          ctx.ellipse(cx2 - 26 * c.s, c.y + 5 * c.s, 28 * c.s, 11 * c.s, 0, 0, 6.29);
+          ctx.ellipse(cx2 + 28 * c.s, c.y + 5 * c.s, 30 * c.s, 12 * c.s, 0, 0, 6.29);
+          ctx.fill();
+        });
+      }
+      if (hol === "july4" || hol === "newyear") drawFireworks(t);
+
+      /* ground: grass, sidewalk, road — same colours as the 2D scene */
+      var ground = sky[2], walk = lit ? "#4a5058" : "#b9bec6", road = sky[3];
+      if (hol === "christmas" || scene.kind === "snow") { ground = "#f4f9ff"; walk = "#e2ecf6"; road = "#9aa7b5"; }
+      if (scene.kind === "beach") { ground = "#f2dd9e"; walk = "#ecd28e"; }
+      if (scene.kind === "space") walk = "#454c66";
+      if (hol === "stpatrick" && scene.kind !== "snow" && scene.kind !== "beach" && scene.kind !== "space") ground = "#35a852";
+      ctx.fillStyle = ground; ctx.fillRect(0, fp.horizon, VW, VH - fp.horizon);
+      fpBand(215, 420, ground);
+      fpBand(128, 215, road);
+      fpBand(72, 128, walk);
+      fpBand(0, 72, ground);
+      for (var stripe = 0; stripe < VW; stripe += 100) { /* mowing stripes */
+        if ((stripe / 100) % 2 === 0) continue;
+        var s1 = fpProject(stripe, 2, 0), s2 = fpProject(stripe + 100, 2, 0);
+        var s3 = fpProject(stripe + 100, 72, 0), s4 = fpProject(stripe, 72, 0);
+        if (s1 && s2 && s3 && s4) fpPoly([s1, s2, s3, s4], "rgba(0,0,0,.07)");
+      }
+      ctx.fillStyle = lit ? "#e8d98a" : "#f5f0d8";
+      for (var dash = 10; dash < VW; dash += 56) { /* road centre dashes */
+        var d1 = fpProject(dash, 169, 0), d2 = fpProject(dash + 30, 169, 0);
+        var d3 = fpProject(dash + 30, 174, 0), d4 = fpProject(dash, 174, 0);
+        if (d1 && d2 && d3 && d4) fpPoly([d1, d2, d3, d4], lit ? "#e8d98a" : "#f5f0d8");
+      }
+
+      /* buildings: facades with roofs, windows, doors and signs */
+      var bulbCols = ["#ff5a5a", "#ffd94d", "#5aff8a", "#5ab8ff", "#ff8aff"];
+      ZONES.map(function (z) {
+        var c = fpProject(z.doorX, 0, 0, true);
+        return { z: z, fwd: c.fwd };
+      }).sort(function (a, b) { return b.fwd - a.fwd; }).forEach(function (item) {
+        var z = item.z, effH = z.h * 0.36;
+        var bl = fpProject(z.x, 0, 0, true), br = fpProject(z.x + z.w, 0, 0, true);
+        var tl = fpProject(z.x, 0, effH, true), tr = fpProject(z.x + z.w, 0, effH, true);
+        var tl2 = fpProject(z.x, -26, effH, true), tr2 = fpProject(z.x + z.w, -26, effH, true);
+        if (Math.max(bl.x, br.x) < -80 || Math.min(bl.x, br.x) > VW + 80) return;
+        if (fp.x < z.x) fpPoly([bl, tl, tl2, fpProject(z.x, -26, 0, true)], shade(z.c, -0.2));
+        if (fp.x > z.x + z.w) fpPoly([br, fpProject(z.x + z.w, -26, 0, true), tr2, tr], shade(z.c, -0.2));
+        fpPoly([tl, tr, tr2, tl2], z.roof);
+        fpPoly([bl, br, tr, tl], z.c);
+        if (scene.shadeAlpha) fpPoly([bl, br, tr, tl], "rgba(4,10,28," + scene.shadeAlpha + ")");
+        if (hol === "christmas" || scene.kind === "snow") {
+          ctx.strokeStyle = "#ffffff"; ctx.lineWidth = Math.max(2, bl.scale * 1.6); ctx.lineCap = "round";
+          ctx.beginPath(); ctx.moveTo(tl.x, tl.y); ctx.lineTo(tr.x, tr.y); ctx.stroke();
+        }
+        var cols = Math.max(2, Math.floor(z.w / 26)), rows = Math.max(2, Math.floor((z.h - 46) / 30));
+        for (var cx = 0; cx < cols; cx++) for (var ry = 0; ry < rows; ry++) {
+          var wx = z.x + 14 + cx * ((z.w - 28) / Math.max(1, cols - 1) || 1);
+          var wy = effH - 9 - ry * (effH - 24) / Math.max(1, rows);
+          if (wy < 17) continue;
+          var wp = fpProject(wx, 0, wy);
+          if (!wp || wp.x < -40 || wp.x > VW + 40 || wp.y < -60 || wp.y > VH + 40) continue;
+          var isLit = ((cx * 7 + ry * 13 + z.x) % 5) < 3;
+          ctx.fillStyle = lit ? (isLit ? (hol === "halloween" ? "#ff9a3d" : "#ffd873") : "#16283f") : "rgba(190,225,250,.85)";
+          var ww = Math.max(2, 10 * wp.scale), wh = Math.max(3, 13 * wp.scale);
+          ctx.fillRect(wp.x - ww / 2, wp.y - wh / 2, ww, wh);
+        }
+        var door = fpProject(z.doorX, 0, 0);
+        if (door && door.x > -60 && door.x < VW + 60) {
+          ctx.fillStyle = lit ? "#ffe9a8" : "#20303f";
+          var dw = Math.max(3, 11 * door.scale), dh = Math.max(5, 15 * door.scale);
+          ctx.fillRect(door.x - dw / 2, door.y - dh, dw, dh);
+        }
+        var sign = fpProject(z.doorX, 0, effH * 0.8);
+        if (sign && sign.fwd > 18 && sign.x > -120 && sign.x < VW + 120 && sign.y > -40) {
+          ctx.textAlign = "center";
+          ctx.fillStyle = lit ? "#ffe9a8" : "#ffffff";
+          if (z.main) {
+            ctx.font = "800 " + clamp(15 * sign.scale, 12, 56) + "px system-ui, Arial, sans-serif";
+            ctx.fillText("NEXUS®", sign.x, sign.y);
+            ctx.font = "600 " + clamp(6.5 * sign.scale, 10, 24) + "px system-ui, Arial, sans-serif";
+            ctx.fillText("Nexus AI®", sign.x, sign.y + clamp(8 * sign.scale, 13, 30));
+          } else {
+            ctx.font = "700 " + clamp(7 * sign.scale, 10, 30) + "px system-ui, Arial, sans-serif";
+            ctx.fillText(z.label.replace(/^\S+\s/, ""), sign.x, sign.y);
+          }
+        }
+        if (hol === "christmas") {
+          for (var bx = z.x + 5; bx < z.x + z.w; bx += 13) {
+            var bp = fpProject(bx, 0, effH + 1);
+            if (!bp || bp.x < -20 || bp.x > VW + 20) continue;
+            var on = Math.sin(t * 4 + bx * 0.7) > -0.25;
+            circle(bp.x, bp.y, on ? Math.max(1.6, bp.scale) : 1.2,
+              on ? bulbCols[Math.floor(bx / 13) % bulbCols.length] : "rgba(120,120,120,.7)");
+          }
+        }
+      });
+
+      var tint = { halloween: "rgba(70,30,110,.16)", stpatrick: "rgba(30,160,70,.09)", valentine: "rgba(255,90,122,.08)" }[hol];
+      if (!tint && (hol === "july4" || hol === "newyear") && !lit) tint = "rgba(10,16,50,.28)";
+      if (tint) { ctx.fillStyle = tint; ctx.fillRect(0, 0, VW, VH); }
+
+      /* trees */
+      var treeList = scene.kind === "forest" ? forestTrees : trees;
+      treeList.forEach(function (tx, ti) {
+        var p = fpProject(tx, 48, 0);
+        if (!p || p.x < -90 || p.x > VW + 90) return;
+        var s = Math.min(7, p.scale);
+        ctx.fillStyle = "#5a4030";
+        ctx.fillRect(p.x - 1.1 * s, p.y - 11 * s, 2.2 * s, 11 * s);
+        var leaf = hol === "thanksgiving" ? ["#d97b2f", "#c44b2a", "#e8a93e"][ti % 3]
+          : lit ? "#17402a" : scene.kind === "forest" ? "#1f7a3d" : "#2e7d46";
+        circle(p.x, p.y - 19 * s, 8.5 * s, leaf);
+        circle(p.x - 6 * s, p.y - 13.5 * s, 6 * s, leaf);
+        circle(p.x + 6 * s, p.y - 13.5 * s, 6 * s, leaf);
+        if (hol === "christmas" || scene.kind === "snow") {
+          ctx.fillStyle = "rgba(255,255,255,.9)";
+          ctx.beginPath(); ctx.arc(p.x, p.y - 25 * s, 4.6 * s, Math.PI, 6.29); ctx.fill();
+        }
+      });
+
+      /* cars on the road */
+      cars.forEach(function (car) {
+        var p = fpProject(car.x, car.dir > 0 ? 186 : 206, 0);
+        if (!p || p.x < -160 || p.x > VW + 160) return;
+        var s = Math.min(6.5, p.scale), w = 44 * s, h = 12 * s;
+        if (lit) {
+          ctx.fillStyle = "rgba(255,232,150,.26)";
+          ctx.beginPath();
+          ctx.moveTo(p.x + car.dir * w / 2, p.y - h * 0.55);
+          ctx.lineTo(p.x + car.dir * (w / 2 + 34 * s), p.y - h * 0.95);
+          ctx.lineTo(p.x + car.dir * (w / 2 + 34 * s), p.y - 1);
+          ctx.closePath(); ctx.fill();
+        }
+        ctx.fillStyle = car.color;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(p.x - w / 2, p.y - h, w, h, Math.min(8, 3 * s));
+        else ctx.rect(p.x - w / 2, p.y - h, w, h);
+        ctx.fill();
+        ctx.fillStyle = lit ? "#9fc4e8" : "#cfe8fa";
+        ctx.fillRect(p.x - 11 * s, p.y - h - 7 * s, 21 * s, 7.5 * s);
+        ctx.fillStyle = "#1c222b";
+        [-14, 14].forEach(function (off) {
+          ctx.beginPath(); ctx.arc(p.x + off * s, p.y - 1, Math.max(2, 4.4 * s), 0, 6.29); ctx.fill();
+        });
+      });
+
+      /* other people: bigger figures, name labels, greeting bubbles.
+         The person you are inside is not drawn — you ARE them. */
+      var now = performance.now();
+      people.filter(function (p) { return p !== fp.person; })
+        .map(function (p) { return { p: p, proj: fpProject(p.x, p.z, 0) }; })
+        .filter(function (item) { return item.proj && item.proj.fwd < 560 && item.proj.x > -120 && item.proj.x < VW + 120; })
+        .sort(function (a, b) { return b.proj.fwd - a.proj.fwd; })
+        .forEach(function (item) {
+          var p = item.p, proj = item.proj;
+          var s = Math.min(9, 0.84 * proj.scale);
+          var still = p.pause > 0;
+          var swing = still ? 0 : Math.sin(t * 9 + p.phase) * 5 * s;
+          var bob = still ? 0 : Math.abs(Math.sin(t * 9 + p.phase)) * 1.6 * s;
+          ctx.fillStyle = "rgba(0,0,0,.22)";
+          ctx.beginPath(); ctx.ellipse(proj.x, proj.y + 2, 8 * s, 2.2 * s, 0, 0, 6.29); ctx.fill();
+          var waving = p.fpBubble && now < p.fpBubbleUntil;
+          figure(proj.x, proj.y, s, p.color, swing,
+            { bob: bob, pose: waving ? "pat" : null, poseT: t, dir: 1 });
+          var headTop = proj.y - 31 * s - bob;
+          if (proj.fwd < 300) { /* name label */
+            var fs = clamp(4.6 * proj.scale, 10, 17);
+            ctx.font = "600 " + fs + "px system-ui, Arial, sans-serif";
+            ctx.textAlign = "center";
+            var tw = ctx.measureText(p.name).width;
+            ctx.fillStyle = "rgba(8,14,24,.72)";
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(proj.x - tw / 2 - 8, headTop - fs - 13, tw + 16, fs + 9, 999);
+            else ctx.rect(proj.x - tw / 2 - 8, headTop - fs - 13, tw + 16, fs + 9);
+            ctx.fill();
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(p.name, proj.x, headTop - 9);
+          }
+          if (waving) { /* speech bubble */
+            ctx.font = "14px system-ui, Arial, sans-serif";
+            var lines = fpWrap(p.fpBubble, 190);
+            var bw = 0;
+            lines.forEach(function (l) { bw = Math.max(bw, ctx.measureText(l).width); });
+            bw += 22;
+            var bh = lines.length * 18 + 14;
+            var bx = clamp(proj.x - bw / 2, 6, VW - bw - 6);
+            var by = Math.max(8, headTop - 34 - bh);
+            ctx.fillStyle = "rgba(255,255,255,.97)";
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 12); else ctx.rect(bx, by, bw, bh);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.moveTo(proj.x - 6, by + bh); ctx.lineTo(proj.x + 6, by + bh);
+            ctx.lineTo(proj.x, by + bh + 10); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = "#1c2a3a"; ctx.textAlign = "center";
+            lines.forEach(function (l, li) { ctx.fillText(l, bx + bw / 2, by + 22 + li * 18); });
+          }
+        });
+
+      if (hol === "christmas" || scene.kind === "snow") drawSnowfall(t, 0.85);
+
+      /* minimap */
+      var mx = VW - 170, my = 14, mw = 156, mh = 60;
+      ctx.fillStyle = "rgba(8,14,24,.66)";
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(mx, my, mw, mh, 10); else ctx.rect(mx, my, mw, mh);
+      ctx.fill();
+      ZONES.forEach(function (z) {
+        ctx.fillStyle = z.c;
+        ctx.fillRect(mx + 6 + z.x / VW * (mw - 12), my + 7, Math.max(3, z.w / VW * (mw - 12)), 9);
+      });
+      ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(mx + 6, my + 14 + 172 / 230 * (mh - 20));
+      ctx.lineTo(mx + mw - 6, my + 14 + 172 / 230 * (mh - 20));
+      ctx.stroke();
+      people.forEach(function (p) {
+        if (p === fp.person) return;
+        circle(mx + 6 + p.x / VW * (mw - 12), my + 14 + clamp(p.z, 0, 230) / 230 * (mh - 20), 2.4, p.color);
+      });
+      var px = mx + 6 + fp.x / VW * (mw - 12);
+      var py = my + 14 + clamp(fp.z, 0, 230) / 230 * (mh - 20);
+      ctx.fillStyle = "#ffd94d";
+      ctx.beginPath();
+      ctx.moveTo(px + Math.cos(fp.angle) * 8, py + Math.sin(fp.angle) * 8);
+      ctx.lineTo(px + Math.cos(fp.angle + 2.5) * 5.5, py + Math.sin(fp.angle + 2.5) * 5.5);
+      ctx.lineTo(px + Math.cos(fp.angle - 2.5) * 5.5, py + Math.sin(fp.angle - 2.5) * 5.5);
+      ctx.closePath(); ctx.fill();
+
+      /* your body: shirt + hands at the bottom of your view */
+      var bodyColor = fp.person ? fp.person.color : "#78b2ff";
+      var sway = (fp.moving && !reduced) ? Math.sin(fp.bobPhase) * 9 : 0;
+      var lift = (fp.moving && !reduced) ? Math.abs(Math.cos(fp.bobPhase)) * 7 : 0;
+      ctx.fillStyle = bodyColor;
+      ctx.beginPath(); ctx.ellipse(VW / 2, VH + 46, 150, 62, 0, Math.PI, 0); ctx.fill();
+      [[150, 1], [VW - 150, -1]].forEach(function (hand) {
+        var hx = hand[0] + sway * hand[1], hy = VH - 26 - lift;
+        ctx.strokeStyle = bodyColor; ctx.lineWidth = 30; ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(hand[0] - hand[1] * 46, VH + 22);
+        ctx.lineTo(hx, hy + 12);
+        ctx.stroke();
+        ctx.fillStyle = "#e8b98d";
+        ctx.beginPath(); ctx.ellipse(hx, hy, 21, 15, hand[1] * 0.35, 0, 6.29); ctx.fill();
+        ctx.strokeStyle = "rgba(160,110,70,.65)"; ctx.lineWidth = 2.4;
+        for (var f = -1; f <= 1; f++) {
+          ctx.beginPath();
+          ctx.moveTo(hx + f * 9, hy - 11);
+          ctx.lineTo(hx + f * 10, hy - 2);
+          ctx.stroke();
+        }
+      });
+
+      /* vignette + centre dot, so it feels like looking through eyes */
+      var vg = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.42, VW / 2, VH / 2, VW * 0.62);
+      vg.addColorStop(0, "rgba(0,0,0,0)");
+      vg.addColorStop(1, "rgba(0,0,0,.42)");
+      ctx.fillStyle = vg; ctx.fillRect(0, 0, VW, VH);
+      circle(VW / 2, VH / 2, 2.4, "rgba(255,255,255,.55)");
+    }
+
     /* ---- clicking / hovering: people first, then buildings ---- */
     function toVirtual(ev) {
       var r = canvas.getBoundingClientRect();
@@ -1214,26 +1828,32 @@
       return null;
     }
     canvas.addEventListener("click", function (ev) {
+      if (fp.active) return; /* clicks are look-drag in first-person */
       var v = toVirtual(ev);
       var p = personAt(v);
-      if (p) { openChat(p); return; }
+      if (p) { showChoice(p); return; }
+      hideChoice();
       var z = zoneAt(v);
       if (z) go(z.id);
     });
     canvas.addEventListener("mousemove", function (ev) {
+      if (fp.active) return;
       var v = toVirtual(ev);
       var p = personAt(v);
       var z = p ? null : zoneAt(v);
       canvas.style.cursor = (p || z) ? "pointer" : "";
-      canvas.title = p ? "💬 Talk to " + p.first + " — " + p.role
+      canvas.title = p ? p.first + " — click to talk, or go first-person"
         : z ? z.label.replace(/^\S+\s/, "") + " — click to open" : "";
       var id = z ? z.id : null;
       if (id !== hover || p !== hoverPerson) { hover = id; hoverPerson = p; redrawStatic(); }
     });
-    canvas.addEventListener("mouseleave", function () { hover = null; hoverPerson = null; redrawStatic(); });
+    canvas.addEventListener("mouseleave", function () {
+      if (fp.active) return;
+      hover = null; hoverPerson = null; redrawStatic();
+    });
     host.querySelector(".nexus-facility-zones").addEventListener("click", function (ev) {
       var b = ev.target.closest("[data-facility-go]");
-      if (b) go(b.dataset.facilityGo);
+      if (b) { hideChoice(); if (fp.active) exitFirstPerson(); go(b.dataset.facilityGo); }
     });
 
     paintToggle();
@@ -1249,6 +1869,14 @@
       autoHoliday: autoHoliday,
       talkTo: function (i3) { openChat(people[((i3 % people.length) + people.length) % people.length]); },
       closeChat: closeChat,
+      choosePerson: function (i3) { showChoice(people[((i3 % people.length) + people.length) % people.length]); },
+      firstPerson: function (i3) { enterFirstPerson(people[((i3 % people.length) + people.length) % people.length]); },
+      exitFirstPerson: exitFirstPerson,
+      firstPersonState: function () {
+        return fp.active && fp.person
+          ? { name: fp.person.name, x: Math.round(fp.x), z: Math.round(fp.z), angle: fp.angle }
+          : null;
+      },
       people: people.map(function (p) { return { name: p.name, role: p.role }; })
     };
   }

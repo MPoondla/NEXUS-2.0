@@ -1958,12 +1958,13 @@ const COMMANDS = [
 let paletteIndex = 0, paletteItems = [];
 function renderPalette(filter = "") {
   const needle = filter.toLowerCase();
-  const quantumCommands = (window.NexusQuantumFeatures || []).map((f) => [
+  const secretsUnlocked = (() => { try { return !!JSON.parse(localStorage.getItem("nexus2-secrets-unlocked") || "false"); } catch { return false; } })();
+  const quantumCommands = (window.NexusQuantumFeatures || []).filter((f) => secretsUnlocked || !f.secret).map((f) => [
     `${f.icon} Quantum: ${f.name}`,
     () => { scrollToId("#quantum"); if (window.NexusQuantum) NexusQuantum.open(f.id); },
   ]);
   const allCommands = [
-    ["⚛️ Quantum — 11829 tools", () => { scrollToId("#quantum"); if (window.loadQuantum) loadQuantum(); }],
+    ["⚛️ Quantum — 24889 tools", () => { scrollToId("#quantum"); if (window.loadQuantum) loadQuantum(); }],
     ...COMMANDS,
     ...quantumCommands,
   ];
@@ -1983,7 +1984,7 @@ function openPalette() {
   $("#paletteInput").value = "";
   paletteIndex = 0;
   renderPalette();
-  if (window.loadQuantum && !window.NexusQuantumFeatures) loadQuantum().then(() => renderPalette($("#paletteInput").value));
+  if (window.loadQuantum && !window.NexusQuantum) loadQuantum().then(() => renderPalette($("#paletteInput").value));
   setTimeout(() => $("#paletteInput").focus(), 30);
 }
 function closePalette() { $("#paletteModal").hidden = true; }

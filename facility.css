@@ -35,6 +35,93 @@
 .nexus-facility-talk{border-color:var(--accent,#78b2ff)}
 .nexus-facility-toggle:hover,.nexus-facility-talk:hover{border-color:var(--accent,#78b2ff)}
 .nexus-facility canvas{display:block;width:100%;height:auto;touch-action:manipulation}
+.nexus-facility-stage{position:relative}
+.nexus-facility.is-fp canvas{touch-action:none;cursor:grab}
+
+/* tap-a-person choices: talk, or go first-person */
+.nexus-facility-choice{
+  position:absolute;z-index:6;transform:translate(-50%,-100%);
+  width:max-content;max-width:min(92%,340px);
+  background:var(--panel2,#121f31);color:var(--text,#f1f6ff);
+  border:1px solid var(--accent,#78b2ff);border-radius:16px;
+  padding:12px 14px;box-shadow:0 14px 38px rgba(0,0,0,.5);text-align:center;
+}
+.nexus-facility-choice[hidden]{display:none}
+.nexus-facility-choice::after{
+  content:"";position:absolute;left:50%;bottom:-8px;width:14px;height:14px;
+  transform:translateX(-50%) rotate(45deg);
+  background:var(--panel2,#121f31);
+  border-right:1px solid var(--accent,#78b2ff);border-bottom:1px solid var(--accent,#78b2ff);
+}
+.nch-close{
+  position:absolute;top:6px;right:6px;width:26px;height:26px;
+  border:1px solid var(--line,#22334a);background:var(--panel,#0d1726);
+  color:var(--text,#f1f6ff);border-radius:50%;cursor:pointer;font:inherit;font-size:12px;line-height:1;
+}
+.nch-name{font-weight:700;padding:0 22px}
+.nch-role{color:var(--muted,#9cabc0);font-size:12px;margin:2px 0 10px;padding:0 10px}
+.nch-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.nch-talk,.nch-fp{
+  border-radius:999px;padding:9px 16px;cursor:pointer;font:inherit;
+  font-size:14px;font-weight:600;min-height:42px;
+}
+.nch-talk{
+  border:1px solid var(--line,#22334a);background:var(--panel,#0d1726);color:var(--text,#f1f6ff);
+}
+.nch-fp{border:1px solid var(--accent,#78b2ff);background:var(--accent,#3f8cff);color:#fff}
+.nch-talk:hover,.nch-close:hover{border-color:var(--accent,#78b2ff)}
+.nch-fp:hover{filter:brightness(1.12)}
+.nch-talk:focus-visible,.nch-fp:focus-visible,.nch-close:focus-visible,
+.nfp-exit:focus-visible,.nfp-turn button:focus-visible{
+  outline:2px solid var(--accent,#78b2ff);outline-offset:2px;
+}
+
+/* first-person HUD over the canvas */
+.nexus-facility-fp{position:absolute;inset:0;z-index:5;pointer-events:none}
+.nexus-facility-fp[hidden]{display:none}
+.nfp-top{
+  position:absolute;top:0;left:0;right:0;
+  display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:10px;
+}
+.nfp-who{
+  pointer-events:auto;background:rgba(8,14,24,.74);color:#f1f6ff;
+  border:1px solid rgba(255,255,255,.22);border-radius:14px;padding:7px 13px;max-width:62%;
+}
+.nfp-name{font-weight:700;font-size:14px}
+.nfp-role{color:#b9c8dc;font-size:11px}
+.nfp-exit{
+  pointer-events:auto;flex:0 0 auto;cursor:pointer;font:inherit;
+  font-size:14px;font-weight:700;color:#fff;min-height:44px;
+  background:var(--accent,#3f8cff);border:1px solid rgba(255,255,255,.45);
+  border-radius:999px;padding:10px 18px;box-shadow:0 8px 24px rgba(0,0,0,.45);
+}
+.nfp-exit:hover{filter:brightness(1.12)}
+.nfp-joy{
+  pointer-events:auto;position:absolute;left:14px;bottom:14px;
+  width:104px;height:104px;border-radius:50%;touch-action:none;cursor:pointer;
+  background:rgba(8,14,24,.45);border:1.5px solid rgba(255,255,255,.4);
+}
+.nfp-joy::after{
+  content:"WALK";position:absolute;left:0;right:0;bottom:9px;text-align:center;
+  color:rgba(255,255,255,.65);font-size:9px;letter-spacing:.18em;pointer-events:none;
+}
+.nfp-joy-knob{
+  position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;
+  border-radius:50%;background:rgba(255,255,255,.88);
+  border:1px solid rgba(8,14,24,.35);box-shadow:0 4px 14px rgba(0,0,0,.4);pointer-events:none;
+}
+.nfp-turn{position:absolute;right:14px;bottom:18px;display:flex;gap:10px}
+.nfp-turn button{
+  pointer-events:auto;width:56px;height:56px;border-radius:50%;cursor:pointer;
+  font:inherit;font-size:20px;color:#fff;touch-action:none;
+  background:rgba(8,14,24,.55);border:1.5px solid rgba(255,255,255,.4);
+}
+.nfp-turn button:active{background:var(--accent,#3f8cff)}
+.nfp-hint{
+  position:absolute;left:50%;bottom:14px;transform:translateX(-50%);
+  background:rgba(8,14,24,.66);color:#dbe7f5;border-radius:999px;
+  padding:6px 14px;font-size:12px;white-space:nowrap;
+}
 
 /* tap-a-person conversation panel */
 .nexus-facility-chat{
@@ -102,7 +189,8 @@
   color:var(--text,#f1f6ff);border-radius:999px;padding:5px 12px;cursor:pointer;font:inherit;font-size:12px;
 }
 .nexus-facility-zones button:hover,.nexus-facility-zones button:focus-visible{border-color:var(--accent,#78b2ff)}
-.nexus-facility.is-hidden canvas,.nexus-facility.is-hidden .nexus-facility-zones,
+.nexus-facility.is-hidden canvas,.nexus-facility.is-hidden .nexus-facility-stage,
+.nexus-facility.is-hidden .nexus-facility-zones,
 .nexus-facility.is-hidden .nexus-facility-hint,.nexus-facility.is-hidden .nexus-facility-controls,
 .nexus-facility.is-hidden .nexus-facility-chat{display:none}
 @media (max-width:640px){
@@ -111,5 +199,12 @@
   .nexus-facility-bright{width:90px}
   .nexus-facility-picker select{max-width:132px}
   .nfc-msg{max-width:92%}
+  .nfp-hint{display:none}
+  .nfp-joy{width:92px;height:92px;left:10px;bottom:10px}
+  .nfp-turn{right:10px;bottom:14px}
+  .nfp-turn button{width:52px;height:52px}
+  .nfp-who{max-width:56%}
+  .nfp-role{display:none}
+  .nch-talk,.nch-fp{padding:10px 14px}
 }
 @media (prefers-reduced-motion:reduce){.nexus-facility *{transition:none!important}}
