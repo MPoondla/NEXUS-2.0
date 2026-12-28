@@ -1998,7 +1998,7 @@ function renderPalette(filter = "") {
     () => { scrollToId("#quantum"); if (window.NexusQuantum) NexusQuantum.open(f.id); },
   ]);
   const allCommands = [
-    ["⚛️ Quantum — 24959 tools", () => { scrollToId("#quantum"); if (window.loadQuantum) loadQuantum(); }],
+    ["⚛️ Quantum — 24967 tools", () => { scrollToId("#quantum"); if (window.loadQuantum) loadQuantum(); }],
     ...COMMANDS,
     ...quantumCommands,
   ];
