@@ -1,0 +1,15 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /tools
+Disallow: /agent
+Disallow: /memory
+Disallow: /signin
+Disallow: /vault-7f3k
+Disallow: /moonbase-42
+Disallow: /golden-door-9
+Disallow: /underground-arcade
+Disallow: /captains-bridge
+Disallow: /treasure-room-13
+
+Sitemap: https://nexus-2-0-0xe6.onrender.com/sitemap.xml
