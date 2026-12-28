@@ -1370,7 +1370,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/signin" && req.method === "GET") return serveFile(res, path.join(PUBLIC, "signin.html"));
     if (p === "/promo.mp4" && (req.method === "GET" || req.method === "HEAD")) return servePromo(req, res);
     /* Google Search site-name/favicon SEO: crawlable without login */
-    if (["/manifest.webmanifest", "/sw.js", "/icon.svg", "/favicon.png", "/favicon-144.png", "/favicon-192.png", "/favicon-512.png", "/favicon.ico", "/apple-touch-icon.png", "/robots.txt", "/sitemap.xml"].includes(p) && (req.method === "GET" || req.method === "HEAD")) return serveFile(res, path.join(PUBLIC, p.slice(1)));
+    if (["/manifest.webmanifest", "/sw.js", "/icon.svg", "/favicon.png", "/favicon-144.png", "/favicon-192.png", "/favicon-512.png", "/favicon.ico", "/apple-touch-icon.png", "/robots.txt", "/sitemap.xml", "/google6feb555b5189910d.html"].includes(p) && (req.method === "GET" || req.method === "HEAD")) return serveFile(res, path.join(PUBLIC, p.slice(1)));
     if (p === "/opensearch.xml" && req.method === "GET") {
       const origin = `${req.headers["x-forwarded-proto"] || "http"}://${req.headers.host || "localhost"}`;
       const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">\n<ShortName>Nexus</ShortName>\n<Description>Search with Nexus 2.0</Description>\n<InputEncoding>UTF-8</InputEncoding>\n<Image width="16" height="16" type="image/svg+xml">${origin}/icon.svg</Image>\n<Url type="text/html" template="${origin}/?q={searchTerms}"/>\n<Url type="application/x-suggestions+json" template="${origin}/api/suggest-opensearch?q={searchTerms}"/>\n</OpenSearchDescription>`;
