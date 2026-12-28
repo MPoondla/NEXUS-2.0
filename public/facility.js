@@ -208,6 +208,68 @@
   function store(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 
+  /* Pure simulation helpers (also exposed for tests) */
+  function simStepCar(car, input, dt) {
+    input = input || {}; dt = Math.min(0.05, Math.max(0, dt || 0));
+    var fx = Math.cos(car.angle), fz = Math.sin(car.angle);
+    var vf = car.vx * fx + car.vz * fz;
+    var vl = -car.vx * fz + car.vz * fx;
+    var throttle = Math.max(-1, Math.min(1, input.throttle || 0));
+    var steer = Math.max(-1, Math.min(1, input.steer || 0));
+    vf += throttle * (throttle >= 0 ? 105 : 62) * dt;
+    vf -= vf * (input.brake ? 2.6 : 0.32) * dt;
+    if (!throttle && Math.abs(vf) < 1.2) vf = 0;
+    vf = Math.max(-58, Math.min(168, vf));
+    var steerAuthority = Math.max(-1, Math.min(1, vf / 52));
+    car.angle += steer * steerAuthority * (input.handbrake ? 2.5 : 1.75) * dt;
+    fx = Math.cos(car.angle); fz = Math.sin(car.angle);
+    vl *= Math.exp(-(input.handbrake ? 1.7 : 7.5) * dt); /* low grip = drift */
+    car.vx = fx * vf - fz * vl; car.vz = fz * vf + fx * vl;
+    car.x += car.vx * dt; car.z += car.vz * dt; car.speed = vf; car.drift = Math.abs(vl);
+    return car;
+  }
+  function simStepDrone(d, input, dt) {
+    input = input || {}; dt = Math.min(0.05, Math.max(0, dt || 0));
+    d.angle += (input.turn || 0) * 1.7 * dt;
+    var fx = Math.cos(d.angle), fz = Math.sin(d.angle);
+    var ax = fx * (input.forward || 0) * 92 - fz * (input.strafe || 0) * 78;
+    var az = fz * (input.forward || 0) * 92 + fx * (input.strafe || 0) * 78;
+    d.vx = (d.vx + ax * dt) * Math.exp(-1.65 * dt);
+    d.vz = (d.vz + az * dt) * Math.exp(-1.65 * dt);
+    d.valt = (d.valt + (input.up || 0) * 58 * dt) * Math.exp(-2.1 * dt);
+    d.x = Math.max(18, Math.min(1182, d.x + d.vx * dt));
+    d.z = Math.max(18, Math.min(305, d.z + d.vz * dt));
+    d.alt = Math.max(0, Math.min(130, d.alt + d.valt * dt));
+    if (d.alt === 0 && d.valt < 0) d.valt = 0;
+    d.tilt = Math.max(-0.42, Math.min(0.42, (input.forward || 0) * 0.34));
+    d.roll = Math.max(-0.42, Math.min(0.42, (input.strafe || 0) * 0.34));
+    if (d.alt > 0.5) d.battery = Math.max(0, d.battery - dt * 0.55);
+    else d.battery = Math.min(100, d.battery + dt * 2.4);
+    return d;
+  }
+  function simStepSpace(sp, dt) {
+    dt = Math.min(0.05, Math.max(0, dt || 0));
+    if (sp.phase === "countdown") { sp.timer -= dt; sp.speed = 0; if (sp.timer <= 0) { sp.phase = "launch"; sp.timer = 6; } }
+    else if (sp.phase === "launch") {
+      sp.timer -= dt; sp.alt = Math.min(408, sp.alt + dt * 82); sp.speed = Math.min(27600, sp.speed + dt * 5600);
+      sp.fuel = Math.max(0, sp.fuel - dt * 4.1);
+      if (sp.timer <= 0) { sp.phase = "orbit"; sp.alt = 408; sp.speed = 27600; sp.message = "Orbiting Earth"; }
+    } else if (sp.phase === "travel") {
+      sp.progress = Math.min(1, sp.progress + dt / 8); sp.speed = 39000;
+      sp.fuel = Math.max(0, sp.fuel - dt * 1.7);
+      if (sp.progress >= 1) { sp.body = sp.target; sp.target = null; sp.phase = "orbit"; sp.alt = sp.body === "mars" ? 320 : 110; sp.speed = sp.body === "mars" ? 12600 : 6100; sp.message = "Orbiting " + sp.body; }
+    } else if (sp.phase === "landing") {
+      sp.timer -= dt; sp.alt = Math.max(0, sp.alt - dt * 46); sp.speed = Math.max(0, sp.speed - dt * 2600);
+      sp.fuel = Math.max(0, sp.fuel - dt * 2.2);
+      if (sp.timer <= 0 || sp.alt <= 0) { sp.phase = "landed"; sp.alt = 0; sp.speed = 0; sp.sx = 0; sp.sz = 120; sp.sangle = -Math.PI/2; sp.message = "Landed on " + sp.body; }
+    } else if (sp.phase === "returnLanding") {
+      sp.timer -= dt; sp.alt = Math.max(0, sp.alt - dt * 88); sp.speed = Math.max(0, sp.speed - dt * 5200);
+      if (sp.timer <= 0 || sp.alt <= 0) { sp.phase = "pad"; sp.body = "earth"; sp.alt = 0; sp.speed = 0; sp.fuel = 100; sp.message = "Back at Nexus Facility"; }
+    } else if (sp.phase === "orbit") { sp.fuel = Math.min(100, sp.fuel + dt * 0.35); }
+    return sp;
+  }
+  if (typeof window !== "undefined") window.NexusFacilitySim = { stepCar: simStepCar, stepDrone: simStepDrone, stepSpace: simStepSpace };
+
   function init() {
     var host = document.querySelector("#nexusFacility");
     if (!host) {
@@ -232,6 +294,8 @@
     var HOL_OPTIONS = ["auto", "none"].concat(Object.keys(HOLIDAYS));
     var holChoice = read("nexus2-facility-holiday");
     if (HOL_OPTIONS.indexOf(holChoice) < 0) holChoice = "auto";
+    var weatherChoice = read("nexus2-facility-weather");
+    if (["auto","clear","rain","snow","fog","wind","storm"].indexOf(weatherChoice) < 0) weatherChoice = "auto";
     var bright = parseInt(read("nexus2-facility-bright"), 10);
     if (!(bright >= 40 && bright <= 160)) bright = 100;
     function effHoliday() {
@@ -243,7 +307,7 @@
     host.classList.add("nexus-facility");
     host.innerHTML =
       '<div class="nexus-facility-head"><span class="nexus-facility-title">🏭 NEXUS® Facility</span>' +
-      '<span class="nexus-facility-hint">Click a building to go there — or tap a person to talk, or go first-person in their body.</span>' +
+      '<span class="nexus-facility-hint">Tap a person → Go first-person: walk to cars 🚗, drone 🛸, doors 🏢 or rocket 🚀 and press E.</span>' +
       '<span class="nexus-facility-controls">' +
       '<label class="nexus-facility-picker">Background <select class="nexus-facility-bg" aria-label="Facility background">' +
       '<option value="auto">🌗 Auto (time)</option><option value="day">☀️ Day</option>' +
@@ -252,6 +316,7 @@
       '<option value="beach">🏖 Beach</option><option value="forest">🌲 Forest</option>' +
       '<option value="custom">🎨 Custom color</option></select>' +
       '<input type="color" class="nexus-facility-bg-color" aria-label="Custom background color" title="Pick a custom sky color"></label>' +
+      '<label class="nexus-facility-picker">Weather <select class="nexus-facility-weather" aria-label="Facility weather"><option value="auto">🌦️ Auto</option><option value="clear">☀️ Clear</option><option value="rain">🌧️ Rain</option><option value="snow">❄️ Snow</option><option value="fog">🌫️ Fog</option><option value="wind">💨 Wind</option><option value="storm">⛈️ Storm</option></select></label>' +
       '<label class="nexus-facility-picker">Holiday <select class="nexus-facility-holiday" aria-label="Facility holiday">' +
       '<option value="auto">🎉 Auto holiday</option><option value="none">None</option>' +
       Object.keys(HOLIDAYS).map(function (k) { return '<option value="' + k + '">' + HOLIDAYS[k] + "</option>"; }).join("") +
@@ -271,13 +336,37 @@
       "</div></div>" +
       '<div class="nexus-facility-fp" hidden>' +
       '<div class="nfp-top"><div class="nfp-who"><div class="nfp-name"></div><div class="nfp-role"></div></div>' +
-      '<button type="button" class="nfp-exit">✕ Exit body</button></div>' +
+      '<span class="nfp-top-btns"><button type="button" class="nfp-map-btn">🗺️ Map</button><button type="button" class="nfp-quest-btn">🎯 Quests</button><button type="button" class="nfp-exit">✕ Exit body</button></span></div>' +
+      '<div class="nfp-inventory" hidden></div><div class="nfp-toast" hidden></div>' +
+      '<div class="nfp-map" hidden><div class="nfp-panel-head"><b>🗺️ Facility Map · Fast Travel</b><button type="button" data-close-panel>✕</button></div><div class="nfp-map-grid"></div><p>Tap a point to fast-travel there (walk mode). Minimap markers: 🚗 cars · 🛸 drone · 🚀 rocket · 🚪 doors.</p></div>' +
+      '<div class="nfp-quests" hidden><div class="nfp-panel-head"><b>🎯 Quests & Objectives</b><button type="button" data-close-panel>✕</button></div><div class="nfp-quest-list"></div></div>' +
       '<div class="nfp-joy" role="application" aria-label="Walk joystick — drag up to walk forward, sideways to turn"><div class="nfp-joy-knob"></div></div>' +
       '<div class="nfp-turn">' +
       '<button type="button" data-turn="-1" aria-label="Turn left">◀</button>' +
       '<button type="button" data-turn="1" aria-label="Turn right">▶</button></div>' +
-      '<div class="nfp-hint">WASD / arrows walk · A/D, Q/E or drag to turn · Shift fast · Esc exit body</div>' +
+      '<div class="nfp-hint">WASD walk · E interact (car/drone/door/rocket) · drag look · Esc exit</div>' +
+      '<button type="button" class="nfp-prompt" hidden></button>' +
+      '<div class="nfp-dash" hidden><div class="nfp-speed"><b>0</b><span>mph</span></div><div class="nfp-dash-info"></div>' +
+      '<div class="nfp-dash-btns"><button type="button" data-act="lights">💡 Lights</button><button type="button" data-act="horn">📯 Horn</button><button type="button" data-act="camera">🎥 Camera</button><button type="button" data-act="exitVehicle">E Exit</button></div></div>' +
+      '<div class="nfp-pedals" hidden><button type="button" data-hold="left" aria-label="Steer left">◀</button><button type="button" data-hold="brake">🛑 Brake</button><button type="button" data-hold="gas">⬆ Gas</button><button type="button" data-hold="right" aria-label="Steer right">▶</button></div>' +
+      '<div class="nfp-drone" hidden><div class="nfp-drone-info"></div><div class="nfp-dash-btns"><button type="button" data-hold="up">⬆ Up</button><button type="button" data-hold="down">⬇ Down</button><button type="button" data-act="landDrone">🛬 Land</button><button type="button" data-act="exitVehicle">E Exit</button></div></div>' +
+      '<div class="nfp-space" hidden><div class="nfp-space-info"></div><div class="nfp-dash-btns">' +
+      '<button type="button" data-act="launch">🚀 Launch</button><button type="button" data-act="moon">🌕 Moon</button><button type="button" data-act="mars">🔴 Mars</button>' +
+      '<button type="button" data-act="land">🛬 Land</button><button type="button" data-act="surfaceToggle">🧑‍🚀 Spacewalk / Rover</button><button type="button" data-act="returnEarth">🌍 Return to Earth</button><button type="button" data-act="refuel">⛽ Refuel</button></div></div>' +
       "</div></div>" +
+      '<div class="nfp-computer" hidden role="dialog" aria-label="Facility computer terminal">' +
+      '<div class="nfpc-head"><span class="nfpc-title">🖥️ Facility Computer</span><span class="nfpc-sim">Simulated terminal · RAM/CPU stats are simulated, not your real device</span>' +
+      '<button type="button" class="nfpc-close">✕ Esc</button></div>' +
+      '<div class="nfpc-tabs">' +
+      ["search:🔍 Search","ai:✦ Nexus AI®","apps:🧩 Mini Apps","monitor:📊 System Monitor","files:🗂️ Files"].map(function(x){var a=x.split(":");return '<button type="button" data-tab="'+a[0]+'">'+a[1]+"</button>";}).join("") + "</div>" +
+      '<div class="nfpc-pane" data-pane="search"><p>Search the real web with Nexus (opens in a new window).</p><form class="nfpc-search-form"><input class="nfpc-search-q" placeholder="Search Nexus…" aria-label="Search query"><button>Search</button></form></div>' +
+      '<div class="nfpc-pane" data-pane="ai" hidden><div class="nfpc-ai-log"></div><form class="nfpc-ai-form"><input class="nfpc-ai-q" placeholder="Ask Nexus AI®…" aria-label="Ask Nexus AI"><button>Ask</button></form></div>' +
+      '<div class="nfpc-pane" data-pane="apps" hidden><div class="nfpc-apps">' +
+      [["🚀 Flagship","/flagship"],["🪐 Playground","/playground"],["🌌 Reality","/reality"],["🏎️ Drift Racer","/game"],["🛍️ Store","/store"],["🎬 Why Nexus","/why"]].map(function(a){return '<a href="'+a[1]+'" target="_blank" rel="noopener">'+a[0]+"</a>";}).join("") + "</div></div>" +
+      '<div class="nfpc-pane" data-pane="monitor" hidden><div class="nfpc-stats"></div><p class="nfpc-note">Live-looking simulated facility telemetry for role-play. It does not read your computer, RAM or files.</p></div>' +
+      '<div class="nfpc-pane" data-pane="files" hidden><ul class="nfpc-files"><li>📁 facility-map.txt <span>(simulated)</span></li><li>📁 ram-rack-inventory.csv <span>(simulated)</span></li><li>📁 launch-checklist.md <span>(simulated)</span></li></ul>' +
+      '<label>Your note (saved only in this browser)<textarea class="nfpc-note-text" rows="4" placeholder="Type a note…"></textarea></label><button type="button" class="nfpc-note-save">Save note</button> <span class="nfpc-note-status"></span></div>' +
+      "</div>" +
       '<div class="nexus-facility-chat" hidden>' +
       '<div class="nfc-head"><div class="nfc-avatar" aria-hidden="true"></div>' +
       '<div class="nfc-who"><div class="nfc-name"></div><div class="nfc-role"></div></div>' +
@@ -301,6 +390,8 @@
     var brightVal = host.querySelector(".nexus-facility-bright-val");
     var talkBtn = host.querySelector(".nexus-facility-talk");
     bgSel.value = bgChoice; bgColor.value = customColor; holSel.value = holChoice;
+    var weatherSel = host.querySelector(".nexus-facility-weather"); if (weatherSel) weatherSel.value = weatherChoice;
+    if (weatherSel) weatherSel.addEventListener("change", function(){ weatherChoice = weatherSel.value; store("nexus2-facility-weather", weatherChoice); redrawStatic(); });
     function applyBright() {
       brightSel.value = bright;
       brightVal.textContent = bright + "%";
@@ -718,8 +809,26 @@
     var fp = {
       active: false, person: null, x: 0, z: 120, angle: -Math.PI / 2, pitch: 0,
       horizon: 186, keys: {}, joyX: 0, joyY: 0, turnBtn: 0,
-      moving: false, bobPhase: 0, dragging: false, dragX: 0, dragY: 0
+      moving: false, bobPhase: 0, dragging: false, dragX: 0, dragY: 0,
+      mode: "walk", car: null, chase: true, camMode: "chase", camYaw: 0, prompt: null, computer: false,
+      ix: 0, iz: 250, iangle: -Math.PI / 2, interiorZone: null, returnX: 0, returnZ: 60,
+      floor: 1, lightsOn: true, sitting: null, swimming: false, doorAnim: 0, pendingZone: null,
+      inventory: [], held: null, energy: 100, weather: "auto", questFlags: {}
     };
+    var cam = { x: 0, z: 120, angle: -Math.PI / 2, eye: 24 };
+    var touchState = {};
+    var parkedCars = [
+      { id:"silver-coupe", model:"Silver Coupe · Drift Kings", color:"#c7ccd4", silver:true, x:380, z:258, angle:-Math.PI/2, vx:0, vz:0, speed:0, lights:false },
+      { id:"suv", model:"Nexus SUV", color:"#4a90d9", x:470, z:258, angle:-Math.PI/2, vx:0, vz:0, speed:0, lights:false },
+      { id:"truck", model:"Nexus Truck", color:"#e8b93e", x:560, z:258, angle:-Math.PI/2, vx:0, vz:0, speed:0, lights:false },
+      { id:"hatch", model:"Nexus Hatch", color:"#5cb87a", x:650, z:258, angle:-Math.PI/2, vx:0, vz:0, speed:0, lights:false },
+      { id:"convertible", model:"Nexus Convertible", color:"#c4a6ff", x:740, z:258, angle:-Math.PI/2, vx:0, vz:0, speed:0, lights:false },
+      { id:"van", model:"Nexus Van", color:"#e8eef6", x:290, z:258, angle:-Math.PI/2, vx:0, vz:0, speed:0, lights:false }
+    ];
+    var drone = { x:1035, z:262, homeX:1035, homeZ:262, angle:-Math.PI/2, alt:0, vx:0, vz:0, valt:0, battery:100, tilt:0, roll:0 };
+    var rocketPad = { x:105, z:268 };
+    var space = { phase:"pad", body:"earth", target:null, timer:0, progress:0, alt:0, speed:0, fuel:100,
+      surface:"rover", sx:0, sz:120, sangle:-Math.PI/2, oxygen:100, message:"" };
     function draw(t) {
       if (fp.active) { drawFirstPerson(t); return; }
       var scene = resolveScene(), sky = scene.pal, lit = scene.lit, hol = effHoliday();
@@ -852,6 +961,7 @@
       });
 
       /* holiday tint over the campus (particles/decor stay bright) */
+      drawGroundPads(t, lit);
       var tint = { halloween: "rgba(70,30,110,.16)", stpatrick: "rgba(30,160,70,.09)", valentine: "rgba(255,90,122,.08)" }[hol];
       if (!tint && (hol === "july4" || hol === "newyear") && !lit) tint = "rgba(10,16,50,.28)";
       if (tint) { ctx.fillStyle = tint; ctx.fillRect(0, 0, VW, VH); }
@@ -927,6 +1037,18 @@
         }
       });
 
+      /* parking / drone / rocket pads (first-person destinations) */
+      ctx.fillStyle = lit ? "rgba(255,233,168,.9)" : "rgba(20,40,60,.85)";
+      ctx.font = "700 11px system-ui, Arial, sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("🚀 ROCKET PAD", 105, VH - 6);
+      ctx.fillText("🅿️ PARKING — drive in first-person", 600, VH - 6);
+      ctx.fillText("🛸 DRONE PAD", 1035, VH - 6);
+      ctx.fillStyle = "#e8eef6"; ctx.fillRect(98, BASE + 18, 14, 44);
+      ctx.fillStyle = "#d9534f";
+      ctx.beginPath(); ctx.moveTo(98, BASE + 18); ctx.lineTo(105, BASE - 2); ctx.lineTo(112, BASE + 18); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(98, BASE + 62); ctx.lineTo(88, BASE + 74); ctx.lineTo(98, BASE + 74); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(112, BASE + 62); ctx.lineTo(122, BASE + 74); ctx.lineTo(112, BASE + 74); ctx.closePath(); ctx.fill();
+      circle(105, BASE + 34, 4, "#7ec3ee");
       /* cars */
       cars.forEach(function (car) {
         var y = car.lane, d = car.dir;
@@ -950,7 +1072,7 @@
     }
 
     function step(dt) {
-      if (fp.active) fpStep(dt);
+      if (fp.active) { weatherStep(dt); simTick(dt); fpStep(dt); }
       people.forEach(function (p) {
         if (p.talking || p === choicePerson || (fp.active && p === fp.person)) return;
         if (p.pause > 0) {
@@ -986,12 +1108,25 @@
       if (reduced || !running) draw(performance.now() / 1000);
     }
     var running = false, raf = 0, last = 0, onScreen = true;
+    var accumulator = 0, lastDraw = 0;
     function frame(now) {
       if (!running) return;
+      raf = requestAnimationFrame(frame);
+      if (now - lastDraw < 15.5) return; /* ~60 FPS cap */
+      var frameMs = now - lastDraw; lastDraw = now;
+      /* auto quality: drop particle density if frames run slow, recover when fast */
+      if (frameMs > 34 && quality.level > 0) { if (++quality.slowFrames > 45) { quality.level--; quality.slowFrames = 0; } }
+      else if (frameMs < 19 && quality.level < 2) { if (++quality.slowFrames > 240) { quality.level++; quality.slowFrames = 0; } }
+      else quality.slowFrames = Math.max(0, quality.slowFrames - 1);
+      quality.fps = Math.round(1000 / Math.max(1, frameMs));
+      /* fixed-timestep physics (120 Hz substeps, max 6) — no tunneling */
       var dt = Math.min(0.05, (now - last) / 1000 || 0.016);
       last = now;
-      step(dt); draw(now / 1000);
-      raf = requestAnimationFrame(frame);
+      accumulator = Math.min(0.05, accumulator + dt);
+      var h = 1 / 120, steps = 0;
+      while (accumulator >= h && steps < 6) { step(h); accumulator -= h; steps++; }
+      if (steps === 6) accumulator = 0;
+      draw(now / 1000);
     }
     function updateRunning() {
       /* first-person is user-driven movement, so it animates even under
@@ -1299,11 +1434,14 @@
       });
       fp.angle = Math.atan2(0 - fp.z, doorX - fp.x); /* face the nearest building */
       fp.keys = {}; fp.joyX = 0; fp.joyY = 0; fp.turnBtn = 0; fp.moving = false; fp.dragging = false;
+      fp.mode = "walk"; fp.car = null; fp.computer = false; fp.sitting = null; fp.swimming = false; fp.prompt = null;
+      space.phase = "pad"; space.body = "earth"; space.target = null; space.fuel = 100; space.alt = 0; space.speed = 0;
+      try { fp.questFlags = JSON.parse(localStorage.getItem("nexus2-facility-quests") || "{}"); } catch (e) { fp.questFlags = {}; }
       p.talking = false;
       hover = null; hoverPerson = null;
       if (fpHud) {
         fpHudName.textContent = "👁️ You are " + p.name;
-        fpHudRole.textContent = p.role + " — walk up to people and they'll say hi";
+        fpHudRole.textContent = p.role + " — E: car/drone/door/rocket · 🗺️ fast travel · 🎯 quests";
         fpHud.hidden = false;
       }
       host.classList.add("is-fp");
@@ -1322,6 +1460,20 @@
 
     function exitFirstPerson() {
       if (!fp.active) return;
+      if (fp.computer) closeComputer();
+      if (fp.mode === "car" && fp.car) { fp.x = fp.car.x + 34; fp.z = fp.car.z + 18; }
+      if (fp.mode === "drone") { fp.x = drone.x + 34; fp.z = drone.z + 18; }
+      if (fp.mode === "interior" && fp.interiorZone) { fp.x = fp.returnX; fp.z = fp.returnZ; }
+      if (fp.mode === "track") {
+        if (k === "c") { cycleTrackCam(); return; }
+        if (k === "j") { joinRace(); return; }
+        if (k === " " && track.phase !== "racing") { startRace(); return; }
+        if (k === "e" && track.playerDriving) { track.playerDriving = false; toast("👀 Spectating — E again / Exit Track to leave"); return; }
+      }
+      if (fp.mode === "space") { fp.x = rocketPad.x + 44; fp.z = rocketPad.z + 16; }
+      if (fp.mode === "track") { fp.x = 1020; fp.z = 96; track.playerDriving = false; }
+      fp.mode = "walk"; fp.car = null; fp.sitting = null; fp.swimming = false;
+      if (typeof updateWorldHud === "function") updateWorldHud();
       var p = fp.person;
       if (p) { /* hand the body back where you left it */
         p.x = clamp(fp.x, 24, VW - 24);
@@ -1349,11 +1501,35 @@
     function fpClearKeys() { fp.keys = {}; fp.turnBtn = 0; }
     function fpKeyDown(ev) {
       if (!fp.active) return;
-      if (ev.key === "Escape") { ev.preventDefault(); exitFirstPerson(); return; }
       var tag = ev.target && ev.target.tagName;
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        if (fp.computer) closeComputer();
+        else if (!host.querySelector(".nfp-map").hidden || !host.querySelector(".nfp-quests").hidden) { host.querySelector(".nfp-map").hidden = true; host.querySelector(".nfp-quests").hidden = true; }
+        else if (fp.mode === "interior") exitBuilding();
+        else if (fp.mode === "track") exitTrack();
+        else if (fp.mode === "car" || fp.mode === "drone") exitVehicle();
+        else exitFirstPerson();
+        return;
+      }
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       var k = String(ev.key || "").toLowerCase();
       if (k.indexOf("arrow") === 0 || k === " ") ev.preventDefault();
+      if (ev.repeat) { fp.keys[k] = true; return; }
+      if (k === "e") { interact(); return; }
+      if (k === "u") { useHeld(); return; }
+      if (k === "f" && fp.mode === "car" && fp.car) { fp.car.lights = !fp.car.lights; updateWorldHud(); return; }
+      if (k === "h" && fp.mode === "car") { honk(); return; }
+      if (k === "c" && fp.mode === "car") { cycleCarCamera(); return; }
+      if (k === "m") { togglePanel(".nfp-map"); return; }
+      if (fp.mode === "space") {
+        if (k === "1") travelTo("moon");
+        else if (k === "2") travelTo("mars");
+        else if (k === "l") landSpace();
+        else if (k === "r") returnEarth();
+        else if (k === "t") toggleSurface();
+        else if (k === " " && space.phase === "pad") launchRocket();
+      }
       fp.keys[k] = true;
     }
     function fpKeyUp(ev) {
@@ -1367,7 +1543,12 @@
     }
     function fpPointerMove(ev) {
       if (!fp.active || !fp.dragging) return;
-      fp.angle += (ev.clientX - fp.dragX) * 0.0052; /* drag right = look right */
+      var dAng = (ev.clientX - fp.dragX) * 0.0052;
+      if (fp.mode === "interior") fp.iangle += dAng;
+      else if (fp.mode === "drone") drone.angle += dAng;
+      else if (fp.mode === "car" || fp.mode === "track") fp.camYaw = clamp(fp.camYaw + dAng, -1.2, 1.2);
+      else if (fp.mode === "space" && space.phase === "landed") space.sangle += dAng;
+      else fp.angle += dAng;
       fp.pitch = clamp(fp.pitch - (ev.clientY - fp.dragY) * 0.32, -58, 58);
       fp.dragX = ev.clientX; fp.dragY = ev.clientY;
       if (!running) draw(performance.now() / 1000);
@@ -1420,33 +1601,67 @@
     }
 
     function fpStep(dt) {
+      if (fp.computer) { updateWorldHud(); return; }
+      if (fp.doorAnim > 0) {
+        fp.doorAnim -= dt;
+        if (fp.doorAnim <= 0 && fp.pendingZone) { var z = fp.pendingZone; fp.pendingZone = null; enterBuilding(z); }
+        updatePrompt(); updateWorldHud(); return;
+      }
+      if (fp.mode === "car") carStep(dt);
+      else if (fp.mode === "drone") droneStep(dt);
+      else if (fp.mode === "interior") interiorStep(dt);
+      else if (fp.mode === "space") spaceStep(dt);
+      else if (fp.mode === "track") trackStep(dt);
+      else walkStep(dt);
+      /* drone recharges on pad; parked cars stay put */
+      if (fp.mode !== "drone" && drone.alt < 0.5) drone.battery = Math.min(100, drone.battery + dt * 2.4);
+      updatePrompt(); updateWorldHud();
+    }
+    function inputAxes() {
       var k = fp.keys;
+      var fwd = clamp(-fp.joyY, -1, 1), side = clamp(fp.joyX, -1, 1);
+      if (k.w || k.arrowup) fwd += 1;
+      if (k.s || k.arrowdown) fwd -= 1;
+      if (k.a || k.arrowleft) side -= 1;
+      if (k.d || k.arrowright) side += 1;
+      return { fwd: clamp(fwd, -1, 1), side: clamp(side, -1, 1), shift: !!k.shift };
+    }
+    function walkStep(dt) {
+      var k = fp.keys, ax = inputAxes();
       var turn = clamp(fp.joyX + fp.turnBtn, -1.4, 1.4);
       if (k.a || k.arrowleft || k.q) turn -= 1;
-      if (k.d || k.arrowright || k.e) turn += 1;
+      if (k.d || k.arrowright) turn += 1;
+      /* joystick sideways turns while walking (original feel) */
       fp.angle += clamp(turn, -1.5, 1.5) * 1.85 * dt;
-      var move = clamp(-fp.joyY, -1, 1); /* joystick up = walk forward */
-      if (k.w || k.arrowup) move += 1;
-      if (k.s || k.arrowdown) move -= 1;
-      move = clamp(move, -1, 1);
+      var move = ax.fwd;
       fp.moving = Math.abs(move) > 0.08;
       if (fp.moving) {
-        var speed = (move > 0 ? 66 : 42) * (k.shift ? 1.6 : 1);
+        var speed = (move > 0 ? 72 : 46) * (k.shift ? 1.6 : 1) * (0.75 + fp.energy / 400);
         var nx = clamp(fp.x + Math.cos(fp.angle) * move * speed * dt, 18, VW - 18);
-        var nz = clamp(fp.z + Math.sin(fp.angle) * move * speed * dt, 38, 224);
-        people.forEach(function (p) { /* don't walk through people */
+        var nz = clamp(fp.z + Math.sin(fp.angle) * move * speed * dt, 10, 305);
+        /* building walls: doors are the gap */
+        ZONES.forEach(function (z) {
+          if (nz < 42 && nx > z.x - 8 && nx < z.x + z.w + 8 && Math.abs(nx - z.doorX) > 19) nz = 42;
+        });
+        var colliders = trees.map(function (tx) { return { x: tx, z: 48, r: 15 }; })
+          .concat(parkedCars.map(function (c) { return { x: c.x, z: c.z, r: 27 }; }))
+          .concat([{ x: rocketPad.x, z: rocketPad.z, r: 34 }]);
+        colliders.forEach(function (c) {
+          var dx = nx - c.x, dz = nz - c.z, d2 = dx * dx + dz * dz;
+          if (d2 < c.r * c.r && d2 > 0.01) { var d = Math.sqrt(d2); nx = c.x + dx / d * c.r; nz = c.z + dz / d * c.r; }
+        });
+        people.forEach(function (p) {
           if (p === fp.person) return;
           var dx = nx - p.x, dz = nz - p.z, d2 = dx * dx + dz * dz;
-          if (d2 < 169 && d2 > 0.01) {
-            var d = Math.sqrt(d2);
-            nx = p.x + dx / d * 13; nz = p.z + dz / d * 13;
-          }
+          if (d2 < 169 && d2 > 0.01) { var d = Math.sqrt(d2); nx = p.x + dx / d * 13; nz = p.z + dz / d * 13; }
         });
-        fp.x = clamp(nx, 18, VW - 18); fp.z = clamp(nz, 38, 224);
+        fp.x = clamp(nx, 18, VW - 18); fp.z = clamp(nz, 10, 305);
         if (!reduced) fp.bobPhase += dt * (move > 0 ? 7.2 : 5.4) * (k.shift ? 1.35 : 1);
       }
       if (fp.person) { fp.person.x = fp.x; fp.person.z = fp.z; }
-      /* people greet you by name when you walk up to them */
+      greetStep();
+    }
+    function greetStep() {
       var now = performance.now();
       people.forEach(function (p) {
         if (p === fp.person || now < p.greetCdUntil) return;
@@ -1455,28 +1670,35 @@
         p.greetCdUntil = now + 14000;
         p.pause = Math.max(p.pause, 1.9);
         var me = fp.person ? fp.person.first : "friend";
-        var lines = [
-          "Hi, " + me + "! 👋",
-          "Hey " + me + ", nice to see you out here!",
-          me + "! How's your day going?",
-          p.char.lines[p.lineIdx % p.char.lines.length]
-        ];
+        var lines = ["Hi, " + me + "! 👋", "Hey " + me + " — I'm " + routineFor(p).toLowerCase() + ".",
+          me + "! Cars are in parking, drone pad is east, rocket is west 🚀",
+          p.char.lines[p.lineIdx % p.char.lines.length]];
         p.lineIdx++;
         p.fpBubble = lines[Math.floor(Math.random() * lines.length)];
         p.fpBubbleUntil = now + 3400;
       });
     }
+    function routineFor(p) {
+      var h = new Date().getHours();
+      if (h < 7) return "On night rounds";
+      if (h < 9) return "Starting the day · coffee run";
+      if (h < 12) return "Working · " + p.role.split("·")[0].trim();
+      if (h < 14) return "Lunch break · café";
+      if (h < 17) return "Working · " + p.role.split("·")[0].trim();
+      if (h < 19) return "Gym / pool time";
+      return "Winding down";
+    }
 
     function fpProject(wx, wz, wy, clampFwd) {
-      var dx = wx - fp.x, dz = wz - fp.z;
-      var ca = Math.cos(fp.angle), sa = Math.sin(fp.angle);
+      var dx = wx - cam.x, dz = wz - cam.z;
+      var ca = Math.cos(cam.angle), sa = Math.sin(cam.angle);
       var fwd = dx * ca + dz * sa;
       var right = -dx * sa + dz * ca;
       if (!clampFwd && fwd < 9) return null;
       var scale = FP_FOCAL / (clampFwd ? Math.max(16, fwd) : fwd);
       return {
         x: VW / 2 + right * scale,
-        y: fp.horizon + (FP_EYE - (wy || 0)) * scale,
+        y: fp.horizon + (cam.eye - (wy || 0)) * scale,
         scale: scale, fwd: fwd
       };
     }
@@ -1503,6 +1725,10 @@
     }
 
     function drawFirstPerson(t) {
+      setCam();
+      if (fp.mode === "interior") { drawInterior(t); return; }
+      if (fp.mode === "track") { drawTrack(t); return; }
+      if (fp.mode === "space" && space.phase !== "pad" && space.phase !== "countdown") { drawSpace(t); return; }
       var scene = resolveScene(), sky = scene.pal, lit = scene.lit, hol = effHoliday();
       var bobY = (fp.moving && !reduced) ? Math.sin(fp.bobPhase * 2) * 3.2 : 0;
       fp.horizon = 186 + fp.pitch + bobY;
@@ -1586,8 +1812,8 @@
         var tl = fpProject(z.x, 0, effH, true), tr = fpProject(z.x + z.w, 0, effH, true);
         var tl2 = fpProject(z.x, -26, effH, true), tr2 = fpProject(z.x + z.w, -26, effH, true);
         if (Math.max(bl.x, br.x) < -80 || Math.min(bl.x, br.x) > VW + 80) return;
-        if (fp.x < z.x) fpPoly([bl, tl, tl2, fpProject(z.x, -26, 0, true)], shade(z.c, -0.2));
-        if (fp.x > z.x + z.w) fpPoly([br, fpProject(z.x + z.w, -26, 0, true), tr2, tr], shade(z.c, -0.2));
+        if (cam.x < z.x) fpPoly([bl, tl, tl2, fpProject(z.x, -26, 0, true)], shade(z.c, -0.2));
+        if (cam.x > z.x + z.w) fpPoly([br, fpProject(z.x + z.w, -26, 0, true), tr2, tr], shade(z.c, -0.2));
         fpPoly([tl, tr, tr2, tl2], z.roof);
         fpPoly([bl, br, tr, tl], z.c);
         if (scene.shadeAlpha) fpPoly([bl, br, tr, tl], "rgba(4,10,28," + scene.shadeAlpha + ")");
@@ -1687,6 +1913,8 @@
         });
       });
 
+      drawVehicles(t, lit);
+      drawWeatherFx(t);
       /* other people: bigger figures, name labels, greeting bubbles.
          The person you are inside is not drawn — you ARE them. */
       var now = performance.now();
@@ -1705,6 +1933,12 @@
           var waving = p.fpBubble && now < p.fpBubbleUntil;
           figure(proj.x, proj.y, s, p.color, swing,
             { bob: bob, pose: waving ? "pat" : null, poseT: t, dir: 1 });
+          if (weatherState.kind === "rain" || weatherState.kind === "storm") {
+            ctx.fillStyle = p.color;
+            ctx.beginPath(); ctx.arc(proj.x, proj.y - 34 * s - bob, 13 * s, Math.PI, 0); ctx.fill();
+            ctx.strokeStyle = "#26303c"; ctx.lineWidth = Math.max(1.5, s * 0.7);
+            ctx.beginPath(); ctx.moveTo(proj.x, proj.y - 34 * s - bob); ctx.lineTo(proj.x, proj.y - 20 * s - bob); ctx.stroke();
+          }
           var headTop = proj.y - 31 * s - bob;
           if (proj.fwd < 300) { /* name label */
             var fs = clamp(4.6 * proj.scale, 10, 17);
@@ -1717,7 +1951,7 @@
             else ctx.rect(proj.x - tw / 2 - 8, headTop - fs - 13, tw + 16, fs + 9);
             ctx.fill();
             ctx.fillStyle = "#ffffff";
-            ctx.fillText(p.name, proj.x, headTop - 9);
+            ctx.fillText(p.name + " · " + routineFor(p), proj.x, headTop - 9);
           }
           if (waving) { /* speech bubble */
             ctx.font = "14px system-ui, Arial, sans-serif";
@@ -1759,18 +1993,24 @@
       ctx.stroke();
       people.forEach(function (p) {
         if (p === fp.person) return;
-        circle(mx + 6 + p.x / VW * (mw - 12), my + 14 + clamp(p.z, 0, 230) / 230 * (mh - 20), 2.4, p.color);
+        circle(mx + 6 + p.x / VW * (mw - 12), my + 14 + clamp(p.z, 0, 310) / 310 * (mh - 20), 2.4, p.color);
       });
-      var px = mx + 6 + fp.x / VW * (mw - 12);
-      var py = my + 14 + clamp(fp.z, 0, 230) / 230 * (mh - 20);
+      ctx.font = "9px system-ui, Arial, sans-serif"; ctx.textAlign = "center";
+      parkedCars.forEach(function (c) { ctx.fillText("🚗", mx + 6 + c.x / VW * (mw - 12), my + 17 + c.z / 310 * (mh - 20)); });
+      ctx.fillText("🛸", mx + 6 + drone.x / VW * (mw - 12), my + 17 + drone.z / 310 * (mh - 20));
+      ctx.fillText("🚀", mx + 6 + rocketPad.x / VW * (mw - 12), my + 17 + rocketPad.z / 310 * (mh - 20));
+      var wp = worldPos();
+      var px = mx + 6 + wp.x / VW * (mw - 12);
+      var py = my + 14 + clamp(wp.z, 0, 310) / 310 * (mh - 20);
       ctx.fillStyle = "#ffd94d";
       ctx.beginPath();
-      ctx.moveTo(px + Math.cos(fp.angle) * 8, py + Math.sin(fp.angle) * 8);
-      ctx.lineTo(px + Math.cos(fp.angle + 2.5) * 5.5, py + Math.sin(fp.angle + 2.5) * 5.5);
-      ctx.lineTo(px + Math.cos(fp.angle - 2.5) * 5.5, py + Math.sin(fp.angle - 2.5) * 5.5);
+      ctx.moveTo(px + Math.cos(cam.angle) * 8, py + Math.sin(cam.angle) * 8);
+      ctx.lineTo(px + Math.cos(cam.angle + 2.5) * 5.5, py + Math.sin(cam.angle + 2.5) * 5.5);
+      ctx.lineTo(px + Math.cos(cam.angle - 2.5) * 5.5, py + Math.sin(cam.angle - 2.5) * 5.5);
       ctx.closePath(); ctx.fill();
 
-      /* your body: shirt + hands at the bottom of your view */
+      if (fp.mode === "walk") { /* your body: shirt + hands */
+
       var bodyColor = fp.person ? fp.person.color : "#78b2ff";
       var sway = (fp.moving && !reduced) ? Math.sin(fp.bobPhase) * 9 : 0;
       var lift = (fp.moving && !reduced) ? Math.abs(Math.cos(fp.bobPhase)) * 7 : 0;
@@ -1794,12 +2034,1767 @@
         }
       });
 
-      /* vignette + centre dot, so it feels like looking through eyes */
+      }
+      if (fp.mode === "car" && fp.camMode === "hood") drawCarCockpit(t);
+      if (fp.mode === "drone") drawDroneOverlay(t);
+      if (fp.doorAnim > 0) drawDoorTransition(t);
+      /* vignette + centre dot */
       var vg = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.42, VW / 2, VH / 2, VW * 0.62);
       vg.addColorStop(0, "rgba(0,0,0,0)");
       vg.addColorStop(1, "rgba(0,0,0,.42)");
       ctx.fillStyle = vg; ctx.fillRect(0, 0, VW, VH);
       circle(VW / 2, VH / 2, 2.4, "rgba(255,255,255,.55)");
+    }
+
+    /* ================= Interactive World: vehicles, drone, interiors,
+       space, weather, house, sim-life =================
+       Stability rules: guarded/idempotent transitions, fixed-step physics
+       (frame loop), iterative collision resolve, clamped cameras,
+       respawn/reset, FPS cap + auto quality scale. */
+    var promptEl = host.querySelector(".nfp-prompt");
+    var dashEl = host.querySelector(".nfp-dash"), pedalsEl = host.querySelector(".nfp-pedals");
+    var droneEl = host.querySelector(".nfp-drone"), spaceEl = host.querySelector(".nfp-space");
+    var invEl = host.querySelector(".nfp-inventory"), toastEl = host.querySelector(".nfp-toast");
+    var computerEl = host.querySelector(".nfp-computer");
+    var transitionLock = 0, toastTimer = 0;
+    var quality = { level: 2, fps: 60, slowFrames: 0 }; /* 2 high,1 med,0 low */
+    var house = { x: 880, z: 272, doorX: 880, label: "🏠 Your House", id: "house", c: "#7a4a8a", roof: "#54335f" };
+    var sim = { energy: 82, hunger: 76, fun: 70, social: 64, coins: 120, friendship: {}, job: null, shiftUntil: 0, eventAt: 0 };
+    try { Object.assign(sim, JSON.parse(localStorage.getItem("nexus2-facility-sim") || "{}")); } catch (e) {}
+    var furniture = { sofa: true, table: true, lamp: true, plant: false, tv: false, rug: true, bookshelf: false, bed: true };
+    try { Object.assign(furniture, JSON.parse(localStorage.getItem("nexus2-facility-house") || "{}")); } catch (e) {}
+    var visitor = null; /* {person, stage: knock|enter|sit|chat|leave, until, x,z} */
+    var weatherState = { kind: "clear", snowDepth: 0, wet: 0, wind: 0, footprints: [], tracks: [], puddles: [] };
+    for (var pi2 = 0; pi2 < 26; pi2++) weatherState.puddles.push({ x: 40 + Math.random() * 1120, z: 60 + Math.random() * 230, r: 8 + Math.random() * 20, phase: Math.random() * 6.28 });
+    var QUESTS = [
+      ["enterBuilding", "🏢 Enter a facility building"], ["useComputer", "🖥️ Use an interior computer"],
+      ["driveCar", "🚗 Drive a facility car"], ["flyDrone", "🛸 Fly the drone"],
+      ["launchRocket", "🚀 Launch the rocket"], ["visitMoon", "🌕 Land on the Moon"],
+      ["visitMars", "🔴 Land on Mars"], ["workShift", "💼 Work a facility shift"],
+      ["hostVisit", "🏠 Host an NPC at your house"], ["decorate", "🛋️ Decorate your house"],
+      ["makeFriend", "💛 Reach 30 friendship with someone"], ["weatherMaster", "🌦️ Experience rain or snow"]
+    ];
+    function saveSim() { try { localStorage.setItem("nexus2-facility-sim", JSON.stringify(sim)); } catch (e) {} }
+    function toast(msg, ms) {
+      if (!toastEl) return;
+      toastEl.textContent = msg; toastEl.hidden = false;
+      clearTimeout(toastTimer); toastTimer = setTimeout(function () { toastEl.hidden = true; }, ms || 3400);
+    }
+    function questDone(id) {
+      if (fp.questFlags[id]) return;
+      fp.questFlags[id] = true;
+      try { localStorage.setItem("nexus2-facility-quests", JSON.stringify(fp.questFlags)); } catch (e) {}
+      var q = QUESTS.filter(function (x) { return x[0] === id; })[0];
+      sim.coins += 25; saveSim();
+      toast("🎯 Quest complete: " + (q ? q[1] : id) + "  ·  +25 coins (free sim coins)");
+      renderQuests();
+    }
+    function guardTransition() {
+      var now = performance.now();
+      if (now < transitionLock) return false;
+      transitionLock = now + 260; return true;
+    }
+    function effWeather() {
+      if (weatherChoice !== "auto") return weatherChoice;
+      var hol = effHoliday();
+      if (hol === "christmas" || bgChoice === "snow") return "snow";
+      var daySeed = Math.floor(Date.now() / 86400000) % 7;
+      return ["clear", "clear", "rain", "clear", "fog", "wind", "clear"][daySeed];
+    }
+    function worldPos() {
+      if (fp.mode === "car" && fp.car) return { x: fp.car.x, z: fp.car.z };
+      if (fp.mode === "drone") return { x: drone.x, z: drone.z };
+      if (fp.mode === "interior") return { x: fp.returnX, z: fp.returnZ };
+      if (fp.mode === "space") return { x: rocketPad.x, z: rocketPad.z };
+      return { x: fp.x, z: fp.z };
+    }
+    function setCam() {
+      if (fp.mode === "car" && fp.car) {
+        var c = fp.car;
+        if (fp.camMode === "orbit") {
+          var oa = c.angle + Math.PI + fp.camYaw * 2.2;
+          cam.x = c.x + Math.cos(oa) * 82; cam.z = c.z + Math.sin(oa) * 82;
+          cam.angle = Math.atan2(c.z - cam.z, c.x - cam.x); cam.eye = 46;
+        } else if (fp.camMode === "hood") {
+          cam.x = c.x + Math.cos(c.angle) * 14; cam.z = c.z + Math.sin(c.angle) * 14;
+          cam.angle = c.angle + fp.camYaw; cam.eye = 27;
+        } else { /* chase: behind + above the car, looking forward — never top-down */
+          cam.x = c.x - Math.cos(c.angle) * 66; cam.z = c.z - Math.sin(c.angle) * 66;
+          cam.angle = c.angle + fp.camYaw * 0.35; cam.eye = 39;
+        }
+        fp.chase = fp.camMode === "chase";
+      } else if (fp.mode === "drone") {
+        cam.x = drone.x; cam.z = drone.z; cam.angle = drone.angle; cam.eye = 24 + drone.alt;
+      } else if (fp.mode === "interior") {
+        cam.x = clamp(fp.ix, -238, 238); cam.z = clamp(fp.iz, -18, 292); cam.angle = fp.iangle;
+        cam.eye = fp.sitting ? 17 : 24;
+      } else if (fp.mode === "space" && space.phase === "landed") {
+        cam.x = space.sx; cam.z = space.sz; cam.angle = space.sangle;
+        cam.eye = space.surface === "rover" ? 31 : 24;
+      } else if (fp.mode === "space") {
+        cam.x = rocketPad.x; cam.z = rocketPad.z + 30; cam.angle = -Math.PI / 2; cam.eye = 34;
+      } else {
+        cam.x = clamp(fp.x, 14, VW - 14); cam.z = clamp(fp.z, 8, 308); cam.angle = fp.angle; cam.eye = 24;
+      }
+      fp.horizon = 186 + fp.pitch + ((fp.moving && !reduced && (fp.mode === "walk" || fp.mode === "interior")) ? Math.sin(fp.bobPhase * 2) * 3.2 : 0);
+    }
+    function respawn() {
+      if (!guardTransition()) return;
+      fp.computer = false; if (computerEl) computerEl.hidden = true;
+      if (fp.car) { fp.car.vx = 0; fp.car.vz = 0; fp.car.speed = 0; }
+      fp.mode = "walk"; fp.car = null; fp.sitting = null; fp.swimming = false; fp.doorAnim = 0; fp.pendingZone = null;
+      fp.x = ZONES[3].doorX; fp.z = 110; fp.angle = -Math.PI / 2; fp.pitch = 0;
+      drone.x = drone.homeX; drone.z = drone.homeZ; drone.alt = 0; drone.vx = 0; drone.vz = 0; drone.valt = 0; drone.battery = 100;
+      space.phase = "pad"; space.body = "earth"; space.target = null; space.fuel = 100; space.alt = 0; space.speed = 0;
+      visitor = null; fp.keys = {}; touchState = {};
+      toast("↺ Respawned at Nexus AI® building — world reset, no glitch.");
+      updateWorldHud();
+    }
+    /* ---- prompts / interact ---- */
+    function dist2(ax, az, bx, bz) { var dx = ax - bx, dz = az - bz; return dx * dx + dz * dz; }
+    function computePrompt() {
+      if (!fp.active || fp.computer) return null;
+      if (fp.mode === "car") return { label: "E · Exit " + fp.car.model, action: "exitVehicle" };
+      if (fp.mode === "drone") return drone.alt < 2
+        ? { label: "E · Exit drone", action: "exitVehicle" }
+        : { label: "E · Land drone", action: "landDrone" };
+      if (fp.mode === "space") {
+        if (space.phase === "pad") return { label: "🚀 SPACE / tap Launch — go to space!", action: "launch" };
+        if (space.phase === "orbit" && space.body !== "earth") return { label: "L · Land on " + space.body, action: "land" };
+        if (space.phase === "orbit") return { label: "1 Moon · 2 Mars · R return", action: "moon" };
+        if (space.phase === "landed") return { label: "T · " + (space.surface === "rover" ? "Spacewalk" : "Enter rover") + " · R return", action: "surfaceToggle" };
+        return null;
+      }
+      if (fp.mode === "track") return track.playerDriving
+        ? { label: "E · Spectate · C camera", action: "trackSpectate" }
+        : { label: "🏎️ Join Race (J) · 🚦 Start (Space) · E Exit Track", action: "enterTrackExit" };
+      if (fp.mode === "interior") return interiorPrompt();
+      var cands = [];
+      parkedCars.forEach(function (c) { cands.push({ d: dist2(fp.x, fp.z, c.x, c.z), label: "E · Enter " + c.model + " 🚗", action: "enterCar", car: c }); });
+      cands.push({ d: dist2(fp.x, fp.z, drone.x, drone.z), label: "E · Enter drone 🛸", action: "enterDrone" });
+      cands.push({ d: dist2(fp.x, fp.z, rocketPad.x, rocketPad.z), label: "E · Enter rocket 🚀 GO TO SPACE", action: "enterRocket" });
+      cands.push({ d: dist2(fp.x, fp.z, house.doorX, 238), label: "E · Open your house door 🏠", action: "enterHouse" });
+      cands.push({ d: dist2(fp.x, fp.z, 1020, 96), label: "E · Enter Grand Circuit racetrack 🏁", action: "enterTrack" });
+      ZONES.forEach(function (z) { cands.push({ d: dist2(fp.x, fp.z, z.doorX, 34), label: "E · Open door — enter " + z.label.replace(/^\S+\s/, "") + " 🏢", action: "enterBuilding", zone: z }); });
+      cands.sort(function (a, b) { return a.d - b.d; });
+      return cands[0] && cands[0].d < 58 * 58 ? cands[0] : null;
+    }
+    function updatePrompt() {
+      fp.prompt = computePrompt();
+      if (!promptEl) return;
+      if (fp.prompt) { promptEl.textContent = fp.prompt.label; promptEl.hidden = false; }
+      else promptEl.hidden = true;
+    }
+    function interact() {
+      if (!fp.active || fp.computer) return;
+      updatePrompt();
+      var p = fp.prompt;
+      if (!p) { toast("Walk to a 🚗 car, 🛸 drone, 🚪 door, 🏠 house or 🚀 rocket, then press E."); return; }
+      doAction(p.action, p);
+    }
+    function doAction(action, p) {
+      p = p || {};
+      if (action === "enterCar") enterCar(p.car);
+      else if (action === "enterDrone") enterDrone();
+      else if (action === "enterRocket") enterRocket();
+      else if (action === "enterHouse") openDoor(house);
+      else if (action === "enterTrack") enterTrack();
+      else if (action === "enterBuilding") openDoor(p.zone);
+      else if (action === "exitVehicle") exitVehicle();
+      else if (action === "landDrone") landDrone();
+      else if (action === "lights" && fp.car) { fp.car.lights = !fp.car.lights; updateWorldHud(); }
+      else if (action === "horn") honk();
+      else if (action === "camera") cycleCarCamera();
+      else if (action === "launch") launchRocket();
+      else if (action === "moon") travelTo("moon");
+      else if (action === "mars") travelTo("mars");
+      else if (action === "land") landSpace();
+      else if (action === "returnEarth") returnEarth();
+      else if (action === "surfaceToggle") toggleSurface();
+      else if (action === "refuel") { space.fuel = 100; toast("⛽ Refuelled (simulation)."); }
+      else if (action === "interiorObject") interiorInteract(p.obj);
+      else if (action === "trackSpectate") { track.playerDriving = false; toast("👀 Spectating AI racers"); }
+      else if (action === "enterTrackExit") exitTrack();
+      updatePrompt(); updateWorldHud();
+    }
+    function enterCar(car) {
+      if (fp.mode !== "walk" || !car || !guardTransition()) return;
+      fp.mode = "car"; fp.car = car; fp.camYaw = 0; fp.camMode = "chase"; fp.chase = true;
+      if (resolveScene().lit) car.lights = true;
+      toast("🚗 " + car.model + " — WASD drive · Shift drift · F lights · H horn · C camera · E exit");
+      questDone("driveCar"); sim.fun = Math.min(100, sim.fun + 6); saveSim();
+    }
+    function enterDrone() {
+      if (fp.mode !== "walk" || !guardTransition()) return;
+      if (drone.battery < 8) { toast("🛸 Drone battery low — wait on pad to recharge."); return; }
+      fp.mode = "drone";
+      toast("🛸 Drone — WASD fly · Space up · Shift down · drag turn · E land/exit");
+      questDone("flyDrone"); sim.fun = Math.min(100, sim.fun + 6); saveSim();
+    }
+    function exitVehicle() {
+      if (!guardTransition()) return;
+      if (fp.mode === "car" && fp.car) {
+        if (Math.abs(fp.car.speed) > 42) { toast("🛑 Slow down before exiting."); transitionLock = 0; return; }
+        fp.x = clamp(fp.car.x + 36, 18, VW - 18); fp.z = clamp(fp.car.z + 20, 10, 305);
+        fp.car.vx = 0; fp.car.vz = 0; fp.car.speed = 0; fp.car = null; fp.mode = "walk";
+      } else if (fp.mode === "drone") {
+        if (drone.alt >= 2) { landDrone(); return; }
+        fp.x = clamp(drone.x + 36, 18, VW - 18); fp.z = clamp(drone.z + 20, 10, 305); fp.mode = "walk";
+      }
+      fp.keys = {}; touchState = {};
+    }
+    function landDrone() {
+      if (fp.mode !== "drone") return;
+      drone.valt = -16; toast("🛬 Landing drone…");
+    }
+    function openDoor(zone) {
+      if (fp.mode !== "walk" || !zone || !guardTransition()) return;
+      fp.pendingZone = zone; fp.doorAnim = reduced ? 0.05 : 0.55;
+      toast("🚪 Opening " + zone.label.replace(/^\S+\s/, "") + " door…");
+    }
+    function enterBuilding(zone) {
+      if (!zone) return;
+      fp.mode = "interior"; fp.interiorZone = zone; fp.floor = 1;
+      fp.returnX = zone.id === "house" ? house.doorX : zone.doorX;
+      fp.returnZ = zone.id === "house" ? 226 : 58;
+      fp.ix = 0; fp.iz = 252; fp.iangle = -Math.PI / 2; fp.sitting = null; fp.swimming = false;
+      questDone("enterBuilding");
+      toast(zone.id === "house" ? "🏠 Welcome home — decorate, invite NPCs, relax." :
+        "🏢 Inside " + zone.label.replace(/^\S+\s/, "") + " — computers, RAM racks, elevator, gym/pool/lab upstairs.");
+    }
+    function exitBuilding() {
+      if (fp.mode !== "interior" || !guardTransition()) return;
+      if (fp.computer) closeComputer();
+      fp.x = fp.returnX; fp.z = fp.returnZ; fp.angle = Math.PI / 2;
+      fp.mode = "walk"; fp.sitting = null; fp.swimming = false; visitor = null;
+    }
+    function enterRocket() {
+      if (fp.mode !== "walk" || !guardTransition()) return;
+      fp.mode = "space"; space.phase = "pad"; space.body = "earth"; space.fuel = 100; space.alt = 0; space.speed = 0;
+      toast("🚀 Rocket ready — SPACE / Launch. Simulation: simplified spaceflight, honest labels.");
+    }
+    function launchRocket() {
+      if (fp.mode !== "space" || space.phase !== "pad" || !guardTransition()) return;
+      space.phase = "countdown"; space.timer = 3; toast("🚀 Launch countdown… 3…2…1…");
+    }
+    function travelTo(dest) {
+      if (fp.mode !== "space" || space.phase !== "orbit" || space.body === dest || !guardTransition()) return;
+      if (space.fuel < 18) { toast("⛽ Low fuel — tap Refuel (simulation)."); return; }
+      space.target = dest; space.phase = "travel"; space.progress = 0;
+      toast("🌌 Travelling to " + dest + " (simulated, ~8 seconds)…");
+    }
+    function landSpace() {
+      if (fp.mode !== "space" || space.phase !== "orbit" || space.body === "earth" || !guardTransition()) return;
+      space.phase = "landing"; space.timer = 3.2; toast("🛬 Landing on " + space.body + "…");
+    }
+    function returnEarth() {
+      if (fp.mode !== "space" || !guardTransition()) return;
+      if (space.phase === "landed" || (space.phase === "orbit" && space.body !== "earth")) {
+        space.phase = "travel"; space.target = "earth"; space.progress = 0; toast("🌍 Returning to Earth orbit…");
+      } else if (space.phase === "orbit" && space.body === "earth") {
+        space.phase = "returnLanding"; space.timer = 3.4; toast("🛬 Landing back at Nexus Facility…");
+      } else if (space.phase === "pad") {
+        fp.mode = "walk"; fp.x = rocketPad.x + 46; fp.z = rocketPad.z + 14;
+      }
+    }
+    function toggleSurface() {
+      if (fp.mode !== "space" || space.phase !== "landed") return;
+      space.surface = space.surface === "rover" ? "walk" : "rover";
+      toast(space.surface === "rover" ? "🚙 In rover — WASD drive surface" : "🧑‍🚀 Spacewalk — low gravity, oxygen simulated");
+      sim.fun = Math.min(100, sim.fun + 5); saveSim();
+    }
+    function cycleCarCamera() {
+      var modes = ["chase", "hood", "orbit"];
+      fp.camMode = modes[(modes.indexOf(fp.camMode) + 1) % modes.length];
+      fp.chase = fp.camMode === "chase"; fp.camYaw = 0;
+      toast(fp.camMode === "chase" ? "🎥 Chase camera — behind the car" : fp.camMode === "hood" ? "🎥 Hood camera" : "🎥 Orbit camera — drag to look around");
+      updateWorldHud();
+    }
+    function honk() {
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+        var ac = honk._ac || (honk._ac = new AC());
+        [370, 466].forEach(function (f) {
+          var o = ac.createOscillator(), g = ac.createGain();
+          o.type = "triangle"; o.frequency.value = f;
+          g.gain.setValueAtTime(0.12, ac.currentTime);
+          g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.38);
+          o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + 0.4);
+        });
+      } catch (e) {}
+      toast("📯 Beep beep!");
+    }
+    /* ---- vehicle / drone / space stepping (fixed-step from frame loop) ---- */
+    function resolveCircleCollisions(obj, radius, colliders) {
+      for (var iter = 0; iter < 3; iter++) {
+        colliders.forEach(function (c) {
+          var dx = obj.x - c.x, dz = obj.z - c.z, rr = radius + c.r, d2 = dx * dx + dz * dz;
+          if (d2 < rr * rr) {
+            var d = Math.sqrt(d2) || 0.01, nx = dx / d, nz = dz / d;
+            if (d2 < 0.01) { nx = 1; nz = 0; }
+            obj.x = c.x + nx * rr; obj.z = c.z + nz * rr;
+            if (obj.vx !== undefined) {
+              var vn = obj.vx * nx + obj.vz * nz;
+              if (vn < 0) { obj.vx -= vn * nx * 1.25; obj.vz -= vn * nz * 1.25; obj.vx *= 0.55; obj.vz *= 0.55; }
+            }
+          }
+        });
+        /* building wall soft-stop */
+        if (obj.z < 40) {
+          ZONES.forEach(function (z) {
+            if (obj.x > z.x - 10 && obj.x < z.x + z.w + 10) { obj.z = 40; if (obj.vz < 0) obj.vz *= -0.18; }
+          });
+        }
+        obj.x = clamp(obj.x, 24, VW - 24); obj.z = clamp(obj.z, 34, 302);
+      }
+    }
+    function carStep(dt) {
+      var car = fp.car; if (!car) { fp.mode = "walk"; return; }
+      var ax = inputAxes();
+      var throttle = ax.fwd + (touchState.gas ? 1 : 0) - (touchState.brake ? (car.speed > 4 ? 0 : 0.7) : 0);
+      var steer = (fp.keys.a || fp.keys.arrowleft || touchState.left ? -1 : 0) +
+                  (fp.keys.d || fp.keys.arrowright || touchState.right ? 1 : 0) + fp.joyX * 0.7;
+      var wetGrip = weatherState.kind === "rain" || weatherState.kind === "storm" ? 0.82 : weatherState.kind === "snow" ? 0.68 : 1;
+      simStepCar(car, { throttle: clamp(throttle, -1, 1), steer: clamp(steer, -1, 1) * wetGrip,
+        brake: !!touchState.brake, handbrake: !!fp.keys.shift }, dt);
+      var colliders = trees.map(function (tx) { return { x: tx, z: 48, r: 13 }; })
+        .concat(parkedCars.filter(function (c) { return c !== car; }).map(function (c) { return { x: c.x, z: c.z, r: 25 }; }))
+        .concat([{ x: rocketPad.x, z: rocketPad.z, r: 32 }, { x: house.x, z: house.z, r: 42 }, { x: drone.x, z: drone.z, r: 12 }])
+        .concat(cars.map(function (c) { return { x: c.x, z: c.dir > 0 ? 186 : 206, r: 24 }; }));
+      resolveCircleCollisions(car, 24, colliders);
+      fp.moving = Math.abs(car.speed) > 3;
+      if (weatherState.kind === "snow" && Math.abs(car.speed) > 8) {
+        weatherState.tracks.push({ x: car.x, z: car.z, a: car.angle, life: 1 });
+        if (weatherState.tracks.length > 220) weatherState.tracks.shift();
+      }
+      fp.x = car.x; fp.z = car.z;
+      if (fp.person) { fp.person.x = car.x; fp.person.z = car.z; }
+    }
+    function droneStep(dt) {
+      var ax = inputAxes();
+      var up = (fp.keys[" "] || touchState.up ? 1 : 0) - (fp.keys.shift || touchState.down ? 1 : 0);
+      if (drone.battery <= 0 && drone.alt > 0) up = -1;
+      var wind = weatherState.kind === "storm" || weatherState.kind === "wind" ? Math.sin(performance.now() / 900) * 0.22 : 0;
+      simStepDrone(drone, { forward: ax.fwd, strafe: ax.side + wind, up: up,
+        turn: fp.turnBtn * 0.8 + (fp.keys.q ? -1 : 0) }, dt);
+      fp.moving = Math.abs(ax.fwd) > 0.08 || Math.abs(ax.side) > 0.08 || up !== 0;
+      fp.x = drone.x; fp.z = drone.z;
+      if (fp.person) { fp.person.x = drone.x; fp.person.z = drone.z; }
+    }
+    function spaceStep(dt) {
+      var before = space.phase;
+      simStepSpace(space, dt);
+      if (before === "countdown" && space.phase === "launch") { questDone("launchRocket"); toast("🚀 Liftoff! Going to space (simulation)."); }
+      if (before === "travel" && space.phase === "orbit") toast("🛰️ Orbiting " + space.body + (space.body === "earth" ? " — 1 Moon · 2 Mars · R land home" : " — L to land"));
+      if (before === "landing" && space.phase === "landed") {
+        toast("✅ Landed on " + space.body + " — drive rover / spacewalk (T), R return");
+        if (space.body === "moon") questDone("visitMoon");
+        if (space.body === "mars") questDone("visitMars");
+        sim.fun = 100; saveSim();
+      }
+      if (before === "returnLanding" && space.phase === "pad") {
+        fp.mode = "walk"; fp.x = rocketPad.x + 48; fp.z = rocketPad.z + 14; fp.angle = 0;
+        toast("🌍 Back at Nexus Facility. Welcome home!");
+      }
+      if (space.phase === "landed") {
+        var ax = inputAxes(), k = fp.keys;
+        var turn = fp.joyX + fp.turnBtn + (k.a || k.arrowleft ? -1 : 0) + (k.d || k.arrowright ? 1 : 0);
+        space.sangle += clamp(turn, -1.4, 1.4) * (space.surface === "rover" ? 1.35 : 1.8) * dt;
+        var speed = space.surface === "rover" ? 92 : 44;
+        fp.moving = Math.abs(ax.fwd) > 0.08;
+        if (fp.moving) {
+          space.sx = clamp(space.sx + Math.cos(space.sangle) * ax.fwd * speed * dt, -250, 250);
+          space.sz = clamp(space.sz + Math.sin(space.sangle) * ax.fwd * speed * dt, -90, 260);
+          if (!reduced) fp.bobPhase += dt * (space.surface === "rover" ? 3 : 4.2); /* low-gravity bounce */
+        }
+        if (space.surface === "walk") space.oxygen = Math.max(0, space.oxygen - dt * 0.35);
+        else space.oxygen = Math.min(100, space.oxygen + dt * 3);
+      } else fp.moving = space.phase === "launch" || space.phase === "travel";
+    }
+    /* ---- interior: floors, rooms, objects ---- */
+    function interiorObjects() {
+      var isHouse = fp.interiorZone && fp.interiorZone.id === "house";
+      var objs = [];
+      function add(id, icon, label, x, z, r, kind) { objs.push({ id: id, icon: icon, label: label, x: x, z: z, r: r || 34, kind: kind || id }); }
+      add("exit", "🚪", "Exit door", 0, 286, 44, "exit");
+      add("lights", "💡", "Light switch (" + (fp.lightsOn ? "on" : "off") + ")", 42, 282, 30, "lights");
+      if (isHouse) {
+        if (furniture.sofa) add("sofa", "🛋️", "Sofa — sit", -150, 150, 48, "chair");
+        if (furniture.table) add("table", "🍽️", "Table — eat snack", -40, 130, 42, "table");
+        if (furniture.tv) add("tv", "📺", "TV — watch (fun)", -150, 62, 44, "tv");
+        if (furniture.bed) add("bed", "🛏️", "Bed — sleep (energy)", 160, 80, 52, "bed");
+        if (furniture.bookshelf) add("books", "📚", "Bookshelf — read", 215, 160, 38, "books");
+        if (furniture.plant) add("plant", "🪴", "Plant — water", 90, 210, 34, "plant");
+        add("kitchen", "🍳", "Kitchen — cook food", 170, 210, 46, "kitchen");
+        add("decorate", "🎨", "Decorate house", -215, 230, 40, "decorate");
+        add("invite", "🔔", "Invite NPC to visit", -215, 180, 40, "invite");
+        add("computer", "🖥️", "Home computer", 60, 70, 42, "computer");
+        return objs;
+      }
+      if (fp.floor === 1) {
+        [-185, -95, -5, 85, 175].forEach(function (x, i) {
+          add("rack" + i, "🗄️", "RAM server rack " + (i + 1) + " · " + (128 + i * 64) + "GB RAM (simulated)", x, -18, 40, "rack");
+        });
+        [-170, -60, 60, 170].forEach(function (x, i) {
+          add("desk" + i, "🖥️", "Computer desk " + (i + 1), x, 72, 44, "computer");
+          add("chair" + i, "🪑", "Chair — sit", x, 112, 34, "chair");
+        });
+        [-120, 0, 120].forEach(function (x, i) { add("deskB" + i, "🖥️", "Computer desk " + (i + 5), x, 168, 44, "computer"); });
+        add("vending", "🥤", "Vending machine — snack/drink (5 coins)", -228, 210, 40, "vending");
+        add("coffee", "☕", "Coffee machine", 228, 210, 40, "coffee");
+        add("keycard", "🪪", "Pick up keycard", 228, 120, 34, "keycard");
+        add("whiteboard", "📋", "Whiteboard — job board / shift", -228, 110, 42, "job");
+      } else {
+        add("gym1", "🏃", "Treadmill — run (energy/fun)", -185, 70, 46, "gym");
+        add("gym2", "🏋️", "Weights — lift", -95, 70, 44, "gym");
+        add("pool", "🏊", "Pool — swim", 95, 105, 76, "pool");
+        add("lab1", "🔬", "Lab microscope — experiment", 205, 60, 42, "lab");
+        add("lab2", "🧪", "Lab bench — mix (simulated)", 205, 140, 44, "lab");
+        add("cafe", "🍔", "Café counter — food (8 coins)", -185, 190, 46, "cafe");
+        add("sofa2", "🛋️", "Lounge sofa — sit / chat", -60, 205, 50, "chair");
+        add("plant2", "🪴", "Plant — water", 30, 225, 34, "plant");
+      }
+      add("elevator", "🛗", "Elevator — go to floor " + (fp.floor === 1 ? 2 : 1), -232, 262, 40, "elevator");
+      add("stairs", "🪜", "Stairs — go to floor " + (fp.floor === 1 ? 2 : 1), 232, 262, 40, "stairs");
+      return objs;
+    }
+    function interiorPrompt() {
+      if (fp.sitting) return { label: "E · Stand up", action: "interiorObject", obj: { kind: "stand" } };
+      if (fp.swimming) return { label: "E · Get out of pool", action: "interiorObject", obj: { kind: "pool" } };
+      var best = null;
+      interiorObjects().forEach(function (o) {
+        var d = dist2(fp.ix, fp.iz, o.x, o.z);
+        if (d < o.r * o.r + 900 && (!best || d < best.d)) best = { d: d, label: "E · " + o.icon + " " + o.label, action: "interiorObject", obj: o };
+      });
+      return best;
+    }
+    function interiorStep(dt) {
+      simTick(dt);
+      if (visitor) visitorStep(dt);
+      if (fp.sitting || fp.swimming && false) { fp.moving = false; return; }
+      var k = fp.keys, ax = inputAxes();
+      var turn = clamp(fp.joyX + fp.turnBtn, -1.4, 1.4);
+      if (k.a || k.arrowleft || k.q) turn -= 1;
+      if (k.d || k.arrowright) turn += 1;
+      fp.iangle += clamp(turn, -1.5, 1.5) * 1.85 * dt;
+      var move = ax.fwd;
+      fp.moving = Math.abs(move) > 0.08;
+      if (!fp.moving) return;
+      var speed = (fp.swimming ? 34 : 68) * (k.shift ? 1.45 : 1);
+      var nx = clamp(fp.ix + Math.cos(fp.iangle) * move * speed * dt, -238, 238);
+      var nz = clamp(fp.iz + Math.sin(fp.iangle) * move * speed * dt, -8, 292);
+      /* furniture collision (soft, iterative) — pool is enterable when swimming */
+      for (var iter = 0; iter < 2; iter++) {
+        interiorObjects().forEach(function (o) {
+          if (["exit", "lights", "elevator", "stairs", "pool", "decorate", "invite"].indexOf(o.kind) >= 0) return;
+          var rr = Math.min(34, o.r * 0.72), dx = nx - o.x, dz = nz - o.z, d2 = dx * dx + dz * dz;
+          if (d2 < rr * rr && d2 > 0.01) { var d = Math.sqrt(d2); nx = o.x + dx / d * rr; nz = o.z + dz / d * rr; }
+        });
+        nx = clamp(nx, -238, 238); nz = clamp(nz, -8, 292); /* walls: camera never clips through */
+      }
+      fp.ix = nx; fp.iz = nz;
+      if (!reduced) fp.bobPhase += dt * 7;
+    }
+    function addItem(item) {
+      if (fp.inventory.indexOf(item) < 0) fp.inventory.push(item);
+      fp.held = item; updateWorldHud();
+    }
+    function useHeld() {
+      if (!fp.held) { toast("🎒 Nothing held — pick up coffee/snack/keycard, then U to use."); return; }
+      var item = fp.held;
+      if (item === "☕ Coffee") { sim.energy = Math.min(100, sim.energy + 22); toast("☕ Drank coffee — energy up!"); }
+      else if (item === "🍫 Snack") { sim.hunger = Math.min(100, sim.hunger + 26); toast("🍫 Ate snack — hunger up!"); }
+      else if (item === "🥤 Drink") { sim.hunger = Math.min(100, sim.hunger + 12); sim.fun = Math.min(100, sim.fun + 8); toast("🥤 Drank it — refreshed!"); }
+      else if (item === "🪪 Keycard") { toast("🪪 Keycard beeps — lab access granted (simulated)."); questDone("useComputer"); }
+      else if (item === "🎁 Gift") { toast("🎁 Opened gift — +30 coins!"); sim.coins += 30; }
+      else toast("Used " + item);
+      fp.inventory = fp.inventory.filter(function (x) { return x !== item; });
+      fp.held = fp.inventory[0] || null; saveSim(); updateWorldHud();
+    }
+    function interiorInteract(o) {
+      if (!o) return;
+      var kind = o.kind;
+      if (kind === "stand") { fp.sitting = null; toast("🧍 Stood up."); return; }
+      if (kind === "exit") { exitBuilding(); return; }
+      if (kind === "lights") { fp.lightsOn = !fp.lightsOn; toast(fp.lightsOn ? "💡 Lights on" : "🌙 Lights off — windows show day/night outside"); return; }
+      if (kind === "computer") { openComputer("search"); return; }
+      if (kind === "rack") { openComputer("monitor"); return; }
+      if (kind === "chair") { fp.sitting = o; sim.energy = Math.min(100, sim.energy + 8); toast("🪑 Sitting — relax. E to stand."); saveSim(); return; }
+      if (kind === "elevator" || kind === "stairs") {
+        if (!guardTransition()) return;
+        fp.floor = fp.floor === 1 ? 2 : 1; fp.ix = kind === "elevator" ? -205 : 205; fp.iz = 238; fp.iangle = -Math.PI / 2;
+        toast((kind === "elevator" ? "🛗 Elevator" : "🪜 Stairs") + " — Floor " + fp.floor + (fp.floor === 2 ? " · gym 🏋️ pool 🏊 lab 🔬 café 🍔" : " · desks 🖥️ RAM racks 🗄️"));
+        return;
+      }
+      if (kind === "vending") {
+        if (sim.coins < 5) { toast("🪙 Need 5 sim coins — work a shift at the job board."); return; }
+        sim.coins -= 5; addItem(Math.random() < 0.5 ? "🍫 Snack" : "🥤 Drink");
+        toast("🥤 Vending: got " + fp.held + " — press U to use. (-5 coins)"); saveSim(); return;
+      }
+      if (kind === "coffee") { addItem("☕ Coffee"); toast("☕ Picked up coffee — U to drink."); return; }
+      if (kind === "keycard") { addItem("🪪 Keycard"); toast("🪪 Picked up keycard — U to use."); return; }
+      if (kind === "cafe" || kind === "kitchen" || kind === "table") {
+        if (kind === "cafe") { if (sim.coins < 8) { toast("🪙 Need 8 coins."); return; } sim.coins -= 8; }
+        sim.hunger = Math.min(100, sim.hunger + 34); sim.social = Math.min(100, sim.social + 5);
+        toast("🍔 Ate food — hunger restored."); saveSim(); return;
+      }
+      if (kind === "job") { workShift(); return; }
+      if (kind === "gym") { sim.fun = Math.min(100, sim.fun + 16); sim.energy = Math.max(0, sim.energy - 10); toast("🏋️ Workout done — fun up, energy down."); saveSim(); return; }
+      if (kind === "pool") {
+        fp.swimming = !fp.swimming;
+        if (fp.swimming) { fp.ix = 95; fp.iz = 105; sim.fun = Math.min(100, sim.fun + 18); toast("🏊 Swimming! WASD paddle · E get out."); }
+        else { fp.iz = 190; toast("🏊 Out of the pool."); }
+        saveSim(); return;
+      }
+      if (kind === "lab") {
+        if (fp.inventory.indexOf("🪪 Keycard") < 0 && fp.floor === 2) toast("🔬 Lab experiment (simulated) — bubbles! Tip: keycard is downstairs.");
+        else toast("🔬 Lab experiment complete (simulated) — +15 coins, fun up!");
+        sim.coins += 15; sim.fun = Math.min(100, sim.fun + 12); saveSim(); return;
+      }
+      if (kind === "tv") { sim.fun = Math.min(100, sim.fun + 20); toast("📺 Watched Nexus TV — fun up!"); saveSim(); return; }
+      if (kind === "bed") { sim.energy = 100; toast("🛏️ Slept — energy full. Good morning!"); saveSim(); return; }
+      if (kind === "books") { sim.fun = Math.min(100, sim.fun + 10); toast("📚 Read a chapter — fun up."); saveSim(); return; }
+      if (kind === "plant") { sim.fun = Math.min(100, sim.fun + 6); toast("🪴 Watered the plant. It says thanks."); saveSim(); return; }
+      if (kind === "decorate") { togglePanel(".nfp-decorate"); return; }
+      if (kind === "invite") { inviteVisitor(); return; }
+    }
+    function workShift() {
+      var now = performance.now();
+      if (now < sim.shiftUntil) { toast("💼 Shift in progress…"); return; }
+      sim.shiftUntil = now + 5000;
+      var zone = fp.interiorZone ? fp.interiorZone.label.replace(/^\S+\s/, "") : "Facility";
+      toast("💼 Working a shift at " + zone + " (5s simulated)…");
+      setTimeout(function () {
+        sim.coins += 60; sim.energy = Math.max(0, sim.energy - 14); sim.social = Math.min(100, sim.social + 10);
+        saveSim(); questDone("workShift");
+        toast("💼 Shift done! +60 sim coins (money-free economy). Balance " + sim.coins);
+        updateWorldHud();
+      }, 5000);
+    }
+    function inviteVisitor() {
+      if (visitor) { toast("🔔 A visitor is already coming!"); return; }
+      var pool = people.filter(function (p) { return p !== fp.person; });
+      var p = pool[Math.floor(Math.random() * pool.length)];
+      visitor = { person: p, stage: "knock", until: performance.now() + 2600, x: 0, z: 292, gift: Math.random() < 0.7 };
+      honk(); setTimeout(honk, 420);
+      toast("🔔 Ding-dong! " + p.name + " is at your door…");
+    }
+    function visitorStep(dt) {
+      if (!visitor) return;
+      var now = performance.now(), p = visitor.person;
+      if (visitor.stage === "knock" && now > visitor.until) {
+        visitor.stage = "enter"; visitor.until = now + 9000;
+        toast("🚪 " + p.name + " walks in: “Thanks for inviting me!”");
+        sim.friendship[p.name] = (sim.friendship[p.name] || 0) + 12;
+        sim.social = Math.min(100, sim.social + 18); saveSim(); questDone("hostVisit");
+        if (sim.friendship[p.name] >= 30) questDone("makeFriend");
+      } else if (visitor.stage === "enter") {
+        visitor.x += (-120 - visitor.x) * dt * 0.7;
+        visitor.z += (150 - visitor.z) * dt * 0.7;
+        if (now > visitor.until) {
+          visitor.stage = "sit"; visitor.until = now + 9000;
+          if (visitor.gift) { addItem("🎁 Gift"); toast("🎁 " + p.first + " brought you a gift! Press U to open."); }
+          else toast("💬 " + p.first + ": “Love what you've done with the place!”");
+        }
+      } else if (visitor.stage === "sit" && now > visitor.until) {
+        visitor.stage = "leave"; visitor.until = now + 4000;
+        toast("👋 " + p.first + " heads home. Friendship +" + (sim.friendship[p.name] || 0));
+      } else if (visitor.stage === "leave") {
+        visitor.x += (0 - visitor.x) * dt * 0.9;
+        visitor.z += (300 - visitor.z) * dt * 0.9;
+        if (now > visitor.until) visitor = null;
+      }
+    }
+    function simTick(dt) {
+      sim.energy = Math.max(0, sim.energy - dt * 0.22);
+      sim.hunger = Math.max(0, sim.hunger - dt * 0.3);
+      sim.fun = Math.max(0, sim.fun - dt * 0.18);
+      sim.social = Math.max(0, sim.social - dt * 0.16);
+      fp.energy = sim.energy;
+      var now = performance.now();
+      if (!sim.eventAt) sim.eventAt = now + 75000;
+      if (now > sim.eventAt) {
+        sim.eventAt = now + 90000 + Math.random() * 60000;
+        var events = ["🎉 Life event: facility picnic! +fun", "🌟 Life event: someone complimented your house! +social",
+          "📦 Life event: found 20 sim coins!", "🎵 Life event: campus concert! +fun"];
+        var ev = events[Math.floor(Math.random() * events.length)];
+        if (ev.indexOf("coins") >= 0) sim.coins += 20;
+        sim.fun = Math.min(100, sim.fun + 10); sim.social = Math.min(100, sim.social + 8);
+        toast(ev); saveSim();
+      }
+    }
+    /* ---- HUD / panels / computer ---- */
+    var simEl = null, lastHud = "";
+    function ensureSimHud() {
+      if (simEl) return simEl;
+      simEl = document.createElement("div"); simEl.className = "nfp-sim";
+      fpHud.appendChild(simEl);
+      var decor = document.createElement("div"); decor.className = "nfp-decorate"; decor.hidden = true;
+      decor.innerHTML = '<div class="nfp-panel-head"><b>🎨 Decorate Your House</b><button type="button" data-close-panel>✕</button></div>' +
+        '<div class="nfp-map-grid">' + Object.keys(furniture).map(function (k) {
+          return '<button type="button" data-furniture="' + k + '">' + k + "</button>";
+        }).join("") + "</div><p>Tap to add/remove furniture (saved in this browser). Free — sim coins only for snacks.</p>";
+      fpHud.appendChild(decor);
+      decor.addEventListener("click", function (ev) {
+        var b = ev.target.closest("[data-furniture]"); if (!b) return;
+        var k = b.dataset.furniture; furniture[k] = !furniture[k];
+        try { localStorage.setItem("nexus2-facility-house", JSON.stringify(furniture)); } catch (e) {}
+        questDone("decorate"); toast("🛋️ " + k + (furniture[k] ? " added" : " removed"));
+        paintDecorate();
+      });
+      return simEl;
+    }
+    function paintDecorate() {
+      host.querySelectorAll("[data-furniture]").forEach(function (b) {
+        b.classList.toggle("on", !!furniture[b.dataset.furniture]);
+        b.textContent = (furniture[b.dataset.furniture] ? "✅ " : "⬜ ") + b.dataset.furniture;
+      });
+    }
+    function togglePanel(sel) {
+      ensureSimHud(); paintDecorate(); renderMap(); renderQuests();
+      var el = host.querySelector(sel); if (!el) return;
+      var show = el.hidden;
+      host.querySelectorAll(".nfp-map,.nfp-quests,.nfp-decorate").forEach(function (x) { x.hidden = true; });
+      el.hidden = !show;
+    }
+    var FAST_TRAVEL = [
+      ["🏢 Nexus AI® door", 495, 70], ["🅿️ Parking / cars", 560, 215], ["🛸 Drone pad", 995, 232],
+      ["🚀 Rocket pad", 165, 232], ["🏠 Your house", 880, 222], ["🔍 Search building", 75, 70],
+      ["🏎️ Racing building", 1020, 70], ["🏁 Grand Circuit gate", 1020, 96], ["🌌 Galaxy building", 810, 70]
+    ];
+    function renderMap() {
+      var grid = host.querySelector(".nfp-map-grid"); if (!grid || grid.dataset.done) return;
+      grid.dataset.done = "1";
+      grid.innerHTML = FAST_TRAVEL.map(function (t, i) {
+        return '<button type="button" data-travel="' + i + '">' + t[0] + "</button>";
+      }).join("") + '<button type="button" data-travel="house-in">🏠 Inside house</button><button type="button" data-travel="gym">🏋️ Gym/Pool/Lab (Floor 2)</button>';
+      grid.addEventListener("click", function (ev) {
+        var b = ev.target.closest("[data-travel]"); if (!b) return;
+        host.querySelector(".nfp-map").hidden = true;
+        if (b.dataset.travel === "house-in") { fp.mode = "walk"; enterBuilding(house); return; }
+        if (b.dataset.travel === "gym") { fp.mode = "walk"; enterBuilding(ZONES[3]); fp.floor = 2; toast("🏋️ Floor 2 — gym, pool, lab, café"); return; }
+        var t = FAST_TRAVEL[parseInt(b.dataset.travel, 10)];
+        fp.mode = "walk"; fp.car = null; fp.x = t[1]; fp.z = t[2]; fp.angle = -Math.PI / 2;
+        toast("🗺️ Fast travel: " + t[0]);
+      });
+    }
+    function renderQuests() {
+      var el = host.querySelector(".nfp-quest-list"); if (!el) return;
+      el.innerHTML = QUESTS.map(function (q) {
+        return '<div class="nfp-quest' + (fp.questFlags[q[0]] ? " done" : "") + '">' +
+          (fp.questFlags[q[0]] ? "✅ " : "⬜ ") + q[1] + "</div>";
+      }).join("") + '<p>Rewards: +25 free sim coins each. Needs: eat 🍔 sleep 🛏️ play 🏊 chat 💬.</p>';
+    }
+    function updateWorldHud() {
+      if (!fpHud) return;
+      ensureSimHud();
+      var mode = fp.mode;
+      if (dashEl) dashEl.hidden = mode !== "car";
+      if (pedalsEl) pedalsEl.hidden = !(mode === "car" || (mode === "track" && track.playerDriving));
+      if (droneEl) droneEl.hidden = mode !== "drone";
+      if (spaceEl) spaceEl.hidden = mode !== "space";
+      if (mode === "car" && fp.car) {
+        var mph = Math.round(Math.abs(fp.car.speed) * 0.85);
+        var spd = dashEl.querySelector(".nfp-speed b"); if (spd) spd.textContent = mph;
+        dashEl.querySelector(".nfp-dash-info").textContent =
+          fp.car.model + " · " + (fp.car.speed < -2 ? "R" : mph === 0 ? "P" : "D") +
+          " · lights " + (fp.car.lights ? "on" : "off") + " · " + fp.camMode + " cam (C)" +
+          (fp.car.drift > 18 ? " · DRIFT!" : "");
+      }
+      if (mode === "drone") {
+        droneEl.querySelector(".nfp-drone-info").textContent =
+          "🛸 Alt " + Math.round(drone.alt) + "m · Battery " + Math.round(drone.battery) + "% · " +
+          effWeather() + (drone.battery < 20 ? " · ⚠️ land soon" : "");
+      }
+      if (mode === "space") {
+        var label = space.phase === "pad" ? "🚀 On pad — Launch!"
+          : space.phase === "countdown" ? "🚀 Countdown " + Math.ceil(space.timer) + "…"
+          : space.phase === "launch" ? "🚀 Launching to space (simulation)"
+          : space.phase === "travel" ? "🌌 Travelling to " + space.target + " " + Math.round(space.progress * 100) + "%"
+          : space.phase === "landing" ? "🛬 Landing on " + space.body
+          : space.phase === "returnLanding" ? "🛬 Landing at Nexus Facility"
+          : space.phase === "landed" ? (space.surface === "rover" ? "🚙 Rover on " : "🧑‍🚀 Spacewalk on ") + space.body + " · O₂ " + Math.round(space.oxygen) + "%"
+          : "🛰️ Orbiting " + space.body;
+        spaceEl.querySelector(".nfp-space-info").textContent =
+          label + " · Alt " + Math.round(space.alt) + " km · " + Math.round(space.speed).toLocaleString() +
+          " km/h · Fuel " + Math.round(space.fuel) + "% · simulated";
+        spaceEl.querySelectorAll("[data-act]").forEach(function (b) {
+          var a = b.dataset.act, show = true;
+          if (a === "launch") show = space.phase === "pad";
+          if (a === "moon") show = space.phase === "orbit" && space.body !== "moon";
+          if (a === "mars") show = space.phase === "orbit" && space.body !== "mars";
+          if (a === "land") show = space.phase === "orbit" && space.body !== "earth";
+          if (a === "surfaceToggle") show = space.phase === "landed";
+          if (a === "returnEarth") show = space.phase !== "travel" && space.phase !== "launch" && space.phase !== "countdown";
+          if (a === "refuel") show = space.fuel < 55;
+          b.style.display = show ? "" : "none";
+        });
+      }
+      if (typeof updateTrackHud === "function") updateTrackHud();
+      var needs = "⚡" + Math.round(sim.energy) + " 🍔" + Math.round(sim.hunger) + " 🎉" + Math.round(sim.fun) +
+        " 💬" + Math.round(sim.social) + " · 🪙" + sim.coins + " coins" +
+        (fp.mode === "interior" ? " · Floor " + fp.floor : "") + " · " + effWeather() +
+        (weatherState.kind === "snow" ? " snow " + weatherState.snowDepth.toFixed(1) + "cm" : "");
+      if (needs !== lastHud) { lastHud = needs; simEl.textContent = needs; }
+      if (invEl) {
+        if (fp.inventory.length) {
+          invEl.hidden = false;
+          invEl.textContent = "🎒 " + fp.inventory.join(" · ") + "  (U use " + (fp.held || "") + ")";
+        } else invEl.hidden = true;
+      }
+      var hint = host.querySelector(".nfp-hint");
+      if (hint) hint.textContent =
+        mode === "car" ? "WASD drive · Shift drift · F lights · H horn · C camera · E exit"
+        : mode === "drone" ? "WASD fly · Space up · Shift down · Q/drag turn · E land/exit"
+        : mode === "interior" ? "WASD walk · E interact · U use item · Esc exit building"
+        : mode === "space" ? "Space launch · 1 Moon · 2 Mars · L land · T rover/spacewalk · R return"
+        : mode === "track" ? "J join race · Space start · C camera · WASD drive · E spectate/exit"
+        : "WASD walk · E car/drone/door/house/rocket · M map · Esc exit body";
+    }
+    /* HUD buttons (touch + mouse) */
+    if (fpHud) {
+      fpHud.addEventListener("click", function (ev) {
+        if (ev.target.closest("[data-close-panel]")) { ev.target.closest(".nfp-map,.nfp-quests,.nfp-decorate").hidden = true; return; }
+        if (ev.target.closest(".nfp-map-btn")) { togglePanel(".nfp-map"); return; }
+        if (ev.target.closest(".nfp-quest-btn")) { togglePanel(".nfp-quests"); return; }
+        var act = ev.target.closest("[data-act]");
+        if (act) doAction(act.dataset.act);
+      });
+      fpHud.querySelectorAll("[data-hold]").forEach(function (b) {
+        var key = b.dataset.hold;
+        ["pointerdown"].forEach(function (t) { b.addEventListener(t, function (ev) { touchState[key] = true; ev.preventDefault(); }); });
+        ["pointerup", "pointerleave", "pointercancel"].forEach(function (t) {
+          b.addEventListener(t, function () { touchState[key] = false; });
+        });
+      });
+      if (promptEl) promptEl.addEventListener("click", function () { interact(); });
+      /* respawn/reset button */
+      var resetBtn = document.createElement("button");
+      resetBtn.type = "button"; resetBtn.className = "nfp-reset"; resetBtn.textContent = "↺ Respawn";
+      resetBtn.addEventListener("click", respawn);
+      fpHud.querySelector(".nfp-top-btns").prepend(resetBtn);
+    }
+    /* ---- computer terminal ---- */
+    var statsTimer = 0;
+    function openComputer(tab) {
+      if (!computerEl) return;
+      fp.computer = true; computerEl.hidden = false;
+      var zone = fp.interiorZone;
+      computerEl.querySelector(".nfpc-title").textContent =
+        "🖥️ " + (zone ? zone.label.replace(/^\S+\s/, "") : "Facility") + " Computer · Floor " + fp.floor;
+      switchTab(tab || "search");
+      questDone("useComputer");
+      clearInterval(statsTimer); paintStats();
+      statsTimer = setInterval(paintStats, 900);
+    }
+    function closeComputer() {
+      fp.computer = false;
+      if (computerEl) computerEl.hidden = true;
+      clearInterval(statsTimer);
+    }
+    function switchTab(tab) {
+      if (!computerEl) return;
+      computerEl.querySelectorAll("[data-tab]").forEach(function (b) { b.classList.toggle("on", b.dataset.tab === tab); });
+      computerEl.querySelectorAll("[data-pane]").forEach(function (p) { p.hidden = p.dataset.pane !== tab; });
+      if (tab === "monitor") paintStats();
+    }
+    function paintStats() {
+      if (!computerEl || computerEl.hidden) return;
+      var t = performance.now() / 1000;
+      var cpu = Math.round(38 + Math.sin(t * 0.7) * 18 + Math.random() * 8);
+      var ramUsed = (86 + Math.sin(t * 0.4) * 22 + Math.random() * 6).toFixed(1);
+      var racks = [128, 192, 256, 320, 384].map(function (gb, i) {
+        var pct = Math.round(42 + Math.sin(t + i * 1.7) * 26 + Math.random() * 10);
+        return '<div class="nfpc-rack"><span>🗄️ Rack ' + (i + 1) + " · " + gb + 'GB RAM</span><div class="nfpc-bar"><i style="width:' + pct + '%"></i></div><b>' + pct + "%</b></div>";
+      }).join("");
+      computerEl.querySelector(".nfpc-stats").innerHTML =
+        '<div class="nfpc-stat-grid"><div>CPU<b>' + cpu + '%</b></div><div>RAM used<b>' + ramUsed + ' / 1280 GB</b></div>' +
+        '<div>Visitors<b>' + people.length + '</b></div><div>Weather<b>' + effWeather() + '</b></div></div>' + racks +
+        '<p class="nfpc-note">Simulated facility telemetry — not your real computer or RAM.</p>';
+    }
+    if (computerEl) {
+      computerEl.querySelector(".nfpc-close").addEventListener("click", closeComputer);
+      computerEl.querySelectorAll("[data-tab]").forEach(function (b) {
+        b.addEventListener("click", function () { switchTab(b.dataset.tab); });
+      });
+      computerEl.querySelector(".nfpc-search-form").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var q = computerEl.querySelector(".nfpc-search-q").value.trim(); if (!q) return;
+        applySearchToWorld(q);
+        window.open("/?q=" + encodeURIComponent(q), "_blank", "noopener");
+      });
+      computerEl.querySelector(".nfpc-ai-form").addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var input = computerEl.querySelector(".nfpc-ai-q"), q = input.value.trim(); if (!q) return;
+        input.value = "";
+        var log = computerEl.querySelector(".nfpc-ai-log");
+        log.innerHTML += '<div class="nfpc-ai-me"></div><div class="nfpc-ai-them">Nexus AI® is thinking…</div>';
+        log.children[log.children.length - 2].textContent = q;
+        var out = log.children[log.children.length - 1];
+        applySearchToWorld(q);
+        fetch("/api/ai", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages: [{ role: "system", content: "You are Nexus AI inside a facility computer terminal. Be brief and helpful." }, { role: "user", content: q }] }) })
+          .then(function (r) { return r.text(); })
+          .then(function (raw) {
+            var acc = "";
+            raw.split("\n").forEach(function (line) {
+              try { var o = JSON.parse(line); acc += o.content || (o.message && o.message.content) || ""; } catch (e) {}
+            });
+            out.textContent = acc.trim() || raw.trim().slice(0, 1200) || "No reply — try again.";
+            log.scrollTop = log.scrollHeight;
+          })
+          .catch(function () { out.textContent = "Nexus AI® unavailable right now (guest limits/offline). Search tab still works."; });
+      });
+      var noteText = computerEl.querySelector(".nfpc-note-text");
+      try { noteText.value = localStorage.getItem("nexus2-facility-note") || ""; } catch (e) {}
+      computerEl.querySelector(".nfpc-note-save").addEventListener("click", function () {
+        try { localStorage.setItem("nexus2-facility-note", noteText.value); } catch (e) {}
+        computerEl.querySelector(".nfpc-note-status").textContent = "Saved ✓";
+      });
+    }
+    /* ---- search actions affect the world (sim-game in a search engine) ---- */
+    function applySearchToWorld(q) {
+      var s = String(q || "").toLowerCase();
+      if (/rain|storm/.test(s)) { weatherChoice = /storm/.test(s) ? "storm" : "rain"; }
+      else if (/snow|winter/.test(s)) weatherChoice = "snow";
+      else if (/sunny|clear sky|weather/.test(s)) weatherChoice = "clear";
+      else if (/fog/.test(s)) weatherChoice = "fog";
+      else if (/food|burger|pizza|cafe|restaurant|hungry/.test(s)) { sim.hunger = Math.min(100, sim.hunger + 10); toast("🍔 Search magic: café smells drift through the facility (+hunger). Floor 2 café open!"); saveSim(); return; }
+      else if (/space|moon|mars|rocket/.test(s)) { toast("🚀 Search magic: rocket pad is west — walk there, press E, GO TO SPACE!"); return; }
+      else if (/car|drive|racing/.test(s)) { toast("🚗 Search magic: cars are parked south — press E to drive."); return; }
+      else if (/music|party|fun/.test(s)) { sim.fun = 100; toast("🎵 Search magic: campus party mode — fun full!"); saveSim(); return; }
+      else return;
+      if (weatherSel) weatherSel.value = weatherChoice;
+      store("nexus2-facility-weather", weatherChoice);
+      toast("🌦️ Search changed the weather: " + weatherChoice + "!");
+      redrawStatic();
+    }
+    (function hookHomepageSearch() {
+      var form = document.getElementById("searchForm"), input = document.getElementById("q");
+      if (form && input && !form.dataset.worldHook) {
+        form.dataset.worldHook = "1";
+        form.addEventListener("submit", function () { applySearchToWorld(input.value); });
+      }
+    })();
+    /* ---- weather simulation ---- */
+    function weatherStep(dt) {
+      var kind = effWeather();
+      weatherState.kind = kind;
+      weatherState.wind = kind === "storm" ? 1 : kind === "wind" ? 0.55 : kind === "rain" ? 0.25 : 0.08;
+      if (kind === "rain" || kind === "storm") {
+        weatherState.wet = Math.min(1, weatherState.wet + dt * 0.08);
+        weatherState.snowDepth = Math.max(0, weatherState.snowDepth - dt * 0.05);
+        questDone("weatherMaster");
+      } else if (kind === "snow") {
+        weatherState.snowDepth = Math.min(18, weatherState.snowDepth + dt * 0.14); /* piles up */
+        weatherState.wet = Math.max(0, weatherState.wet - dt * 0.02);
+        questDone("weatherMaster");
+      } else {
+        weatherState.wet = Math.max(0, weatherState.wet - dt * 0.025);
+        weatherState.snowDepth = Math.max(0, weatherState.snowDepth - dt * 0.045); /* melts */
+      }
+      weatherState.footprints.forEach(function (f) { f.life -= dt * 0.03; });
+      weatherState.footprints = weatherState.footprints.filter(function (f) { return f.life > 0; });
+      weatherState.tracks.forEach(function (f) { f.life -= dt * 0.02; });
+      weatherState.tracks = weatherState.tracks.filter(function (f) { return f.life > 0; });
+      if (kind === "snow" && fp.mode === "walk" && fp.moving && Math.random() < dt * 5) {
+        weatherState.footprints.push({ x: fp.x, z: fp.z, life: 1 });
+        if (weatherState.footprints.length > 160) weatherState.footprints.shift();
+      }
+      /* NPCs run for cover in rain/storm */
+      if ((kind === "rain" || kind === "storm") && fp.active) {
+        people.forEach(function (p) {
+          if (p === fp.person || p.talking) return;
+          p.speed = Math.min(58, p.speed + dt * 6);
+        });
+      }
+    }
+    /* ---- drawing: pads, vehicles, weather ---- */
+    function groundQuad(x1, z1, x2, z2, fill) {
+      var a = fpProject(x1, z1, 0, true), b = fpProject(x2, z1, 0, true);
+      var c = fpProject(x2, z2, 0, true), d = fpProject(x1, z2, 0, true);
+      if (a && b && c && d) fpPoly([a, b, c, d], fill);
+    }
+    function groundCircle(x, z, r, fill) {
+      var pts = [];
+      for (var i = 0; i < 20; i++) {
+        var a = i / 20 * 6.283, p = fpProject(x + Math.cos(a) * r, z + Math.sin(a) * r, 0, true);
+        if (p) pts.push(p);
+      }
+      if (pts.length > 4) fpPoly(pts, fill);
+    }
+    function label3d(x, z, y, text, size) {
+      var p = fpProject(x, z, y);
+      if (!p || p.x < -140 || p.x > VW + 140 || p.fwd > 620) return;
+      var fs = clamp((size || 7) * p.scale, 10, 26);
+      ctx.font = "700 " + fs + "px system-ui, Arial, sans-serif"; ctx.textAlign = "center";
+      var tw = ctx.measureText(text).width;
+      ctx.fillStyle = "rgba(8,14,24,.72)";
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(p.x - tw / 2 - 8, p.y - fs - 8, tw + 16, fs + 10, 999); else ctx.rect(p.x - tw / 2 - 8, p.y - fs - 8, tw + 16, fs + 10);
+      ctx.fill(); ctx.fillStyle = "#fff"; ctx.fillText(text, p.x, p.y - 2);
+    }
+    function drawBox(cx, cz, w, d, h, angle, color, topColor) {
+      var ca = Math.cos(angle), sa = Math.sin(angle);
+      var corners = [[-w/2,-d/2],[w/2,-d/2],[w/2,d/2],[-w/2,d/2]].map(function (o) {
+        return { x: cx + o[0] * ca - o[1] * sa, z: cz + o[0] * sa + o[1] * ca };
+      });
+      var faces = [];
+      for (var i = 0; i < 4; i++) {
+        var a = corners[i], b = corners[(i + 1) % 4];
+        var pa = fpProject(a.x, a.z, 0, true), pb = fpProject(b.x, b.z, 0, true);
+        var ta = fpProject(a.x, a.z, h, true), tb = fpProject(b.x, b.z, h, true);
+        if (!pa || !pb || !ta || !tb) continue;
+        faces.push({ pts: [pa, pb, tb, ta], fwd: (pa.fwd + pb.fwd) / 2, shade: i % 2 ? -0.18 : -0.05 });
+      }
+      faces.sort(function (a, b) { return b.fwd - a.fwd; });
+      faces.forEach(function (f) { fpPoly(f.pts, shade(color, f.shade)); });
+      var top = corners.map(function (c) { return fpProject(c.x, c.z, h, true); });
+      if (top.every(Boolean)) fpPoly(top, topColor || shade(color, 0.16));
+      if (weatherState.snowDepth > 0.4) { /* snow piles on roofs/cars */
+        var snowTop = corners.map(function (c) { return fpProject(c.x, c.z, h + Math.min(3, weatherState.snowDepth * 0.22), true); });
+        if (snowTop.every(Boolean)) fpPoly(snowTop, "rgba(255,255,255," + Math.min(0.95, 0.35 + weatherState.snowDepth / 18) + ")");
+      }
+      return corners;
+    }
+    function drawGroundPads(t, lit) {
+      /* parking lot */
+      groundQuad(250, 228, 820, 296, lit ? "#343b46" : "#565d68");
+      for (var x = 290; x <= 790; x += 90) groundQuad(x - 2, 232, x + 2, 292, "rgba(255,255,255,.55)");
+      label3d(535, 232, 16, "🅿️ PARKING — E enter car", 7);
+      /* drone pad */
+      groundCircle(drone.homeX, drone.homeZ, 42, lit ? "#2c3542" : "#4a525e");
+      groundCircle(drone.homeX, drone.homeZ, 30, "rgba(120,178,255,.35)");
+      label3d(drone.homeX, drone.homeZ - 44, 14, "🛸 DRONE PAD", 7);
+      /* rocket pad */
+      groundCircle(rocketPad.x, rocketPad.z, 52, lit ? "#3a3230" : "#6b5a52");
+      groundCircle(rocketPad.x, rocketPad.z, 36, "rgba(255,140,80,.4)");
+      label3d(rocketPad.x, rocketPad.z - 56, 20, "🚀 ROCKET — GO TO SPACE", 7.5);
+      /* house */
+      drawBox(house.x, house.z, 120, 52, 44, 0, house.c, house.roof);
+      var hd = fpProject(house.doorX, house.z - 27, 0);
+      if (hd) {
+        ctx.fillStyle = lit ? "#ffe9a8" : "#20303f";
+        var dw = Math.max(4, 13 * hd.scale), dh = Math.max(6, 20 * hd.scale);
+        ctx.fillRect(hd.x - dw / 2, hd.y - dh, dw, dh);
+      }
+      label3d(house.x, house.z - 30, 54, "🏠 Your House", 8);
+      /* wet shine + puddles + snow ground + tracks/footprints */
+      if (weatherState.wet > 0.05) {
+        groundQuad(-200, 40, 1400, 310, "rgba(140,190,255," + weatherState.wet * 0.14 + ")");
+        weatherState.puddles.forEach(function (p) {
+          groundCircle(p.x, p.z, p.r, "rgba(150,200,255," + weatherState.wet * 0.4 + ")");
+          if (weatherState.kind === "rain" || weatherState.kind === "storm") {
+            var rip = ((t * 1.6 + p.phase) % 1);
+            groundCircle(p.x, p.z, p.r * rip, "rgba(255,255,255," + weatherState.wet * 0.18 * (1 - rip) + ")");
+          }
+        });
+      }
+      if (weatherState.snowDepth > 0.3) {
+        groundQuad(-200, 36, 1400, 312, "rgba(255,255,255," + Math.min(0.82, weatherState.snowDepth / 22) + ")");
+        weatherState.footprints.forEach(function (f) { groundCircle(f.x, f.z, 3.2, "rgba(170,195,220," + f.life * 0.55 + ")"); });
+        weatherState.tracks.forEach(function (f) { groundCircle(f.x, f.z, 5, "rgba(160,185,215," + f.life * 0.5 + ")"); });
+      }
+    }
+    function drawCar3d(car, t, lit) {
+      var isMine = fp.mode === "car" && fp.car === car;
+      if (isMine && fp.camMode === "hood") return; /* hood view: no car body */
+      var p = fpProject(car.x, car.z, 0);
+      if (!p || p.fwd > 700 || p.x < -220 || p.x > VW + 220) return;
+      /* shadow + headlight beam */
+      groundCircle(car.x, car.z, 30, "rgba(0,0,0,.25)");
+      if (car.lights) {
+        var fx = Math.cos(car.angle), fz = Math.sin(car.angle);
+        var a = fpProject(car.x + fx * 26, car.z + fz * 26, 0, true);
+        var b = fpProject(car.x + fx * 130 - fz * 34, car.z + fz * 130 + fx * 34, 0, true);
+        var c = fpProject(car.x + fx * 130 + fz * 34, car.z + fz * 130 - fx * 34, 0, true);
+        if (a && b && c) fpPoly([a, b, c], "rgba(255,232,150,.28)");
+      }
+      var tall = /SUV|Truck|Van/.test(car.model) ? 15 : 10;
+      drawBox(car.x, car.z, 52, 24, tall, car.angle, car.color);
+      var cabX = car.x - Math.cos(car.angle) * 3, cabZ = car.z - Math.sin(car.angle) * 3;
+      drawBox(cabX, cabZ, 26, 20, tall + 8, car.angle, car.silver ? "#16222e" : lit ? "#33506e" : "#9fc4e8",
+        car.silver ? "#24384c" : shade(car.color, 0.05)); /* dark glass canopy */
+      if (car.silver) {
+        var ca2 = Math.cos(car.angle), sa2 = Math.sin(car.angle);
+        function carPt(fwd, side, y) {
+          return fpProject(car.x + fwd * ca2 - side * sa2, car.z + fwd * sa2 + side * ca2, y, true);
+        }
+        /* full-width red rear light bar (matches Drift Kings coupe) */
+        var r1 = carPt(-26.5, -10, 8), r2 = carPt(-26.5, 10, 8), r3 = carPt(-26.5, 10, 12), r4 = carPt(-26.5, -10, 12);
+        if (r1 && r2 && r3 && r4) fpPoly([r1, r2, r3, r4], car.speed < -2 || touchState.brake ? "#ff2a3c" : "#d81f30");
+        /* headlights */
+        [-8, 8].forEach(function (side) {
+          var hp = carPt(26.5, side, 8);
+          if (hp) circle(hp.x, hp.y, Math.max(2, 2.6 * hp.scale), car.lights || lit ? "#fff3b0" : "#e8f2ff");
+        });
+        /* silver roof highlight */
+        var t1 = carPt(-8, -8, tall + 8.6), t2 = carPt(8, -8, tall + 8.6), t3 = carPt(8, 8, tall + 8.6), t4 = carPt(-8, 8, tall + 8.6);
+        if (t1 && t2 && t3 && t4) fpPoly([t1, t2, t3, t4], "rgba(230,238,248,.55)");
+      }
+      /* wheels */
+      var ca = Math.cos(car.angle), sa = Math.sin(car.angle);
+      [[18, 12], [18, -12], [-18, 12], [-18, -12]].forEach(function (o) {
+        var wx = car.x + o[0] * ca - o[1] * sa, wz = car.z + o[0] * sa + o[1] * ca;
+        var wp = fpProject(wx, wz, 4);
+        if (wp) circle(wp.x, wp.y, Math.max(2, 4.6 * wp.scale), "#141a22");
+      });
+      if (p.fwd < 240) label3d(car.x, car.z, tall + 20, "🚗 " + car.model, 6.5);
+    }
+    function drawDrone3d(t) {
+      if (fp.mode === "drone") return;
+      var p = fpProject(drone.x, drone.z, drone.alt);
+      if (!p || p.fwd > 650) return;
+      groundCircle(drone.x, drone.z, 15, "rgba(0,0,0,.28)");
+      var s = Math.min(5, p.scale);
+      ctx.strokeStyle = "#26303c"; ctx.lineWidth = Math.max(2, 1.6 * s); ctx.lineCap = "round";
+      [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(function (o, i) {
+        var rx = p.x + o[0] * 13 * s, ry = p.y + o[1] * 5 * s;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(rx, ry); ctx.stroke();
+        ctx.fillStyle = "rgba(220,235,255,.75)";
+        ctx.beginPath(); ctx.ellipse(rx, ry - 2 * s, (7 + Math.sin(t * 42 + i) * 2) * s, 1.8 * s, 0, 0, 6.29); ctx.fill();
+      });
+      ctx.fillStyle = "#2b6cb0";
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, 10 * s, 5.5 * s, 0, 0, 6.29); ctx.fill();
+      circle(p.x, p.y + 3 * s, Math.max(2, 2.4 * s), drone.battery > 20 ? "#5aff8a" : "#ff5a5a");
+      if (p.fwd < 260) label3d(drone.x, drone.z, drone.alt + 16, "🛸 Drone", 6.5);
+    }
+    function drawRocket3d(t) {
+      if (fp.mode === "space" && space.phase !== "pad" && space.phase !== "countdown") return;
+      var base = fpProject(rocketPad.x, rocketPad.z, 0);
+      if (!base || base.fwd > 760) return;
+      var s = Math.min(6, base.scale), w = 15 * s, h = 92 * s;
+      ctx.fillStyle = "rgba(0,0,0,.3)";
+      ctx.beginPath(); ctx.ellipse(base.x, base.y + 3, 26 * s, 6 * s, 0, 0, 6.29); ctx.fill();
+      ctx.fillStyle = "#d9534f";
+      [[-1],[1]].forEach(function (o) {
+        ctx.beginPath();
+        ctx.moveTo(base.x + o[0] * w * 0.5, base.y - h * 0.24);
+        ctx.lineTo(base.x + o[0] * w * 1.25, base.y);
+        ctx.lineTo(base.x + o[0] * w * 0.5, base.y);
+        ctx.closePath(); ctx.fill();
+      });
+      var grad = ctx.createLinearGradient(base.x - w / 2, 0, base.x + w / 2, 0);
+      grad.addColorStop(0, "#b9c6d4"); grad.addColorStop(0.5, "#ffffff"); grad.addColorStop(1, "#93a6ba");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(base.x - w / 2, base.y - h * 0.82, w, h * 0.82, w * 0.4);
+      else ctx.rect(base.x - w / 2, base.y - h * 0.82, w, h * 0.82);
+      ctx.fill();
+      ctx.fillStyle = "#d9534f";
+      ctx.beginPath(); ctx.moveTo(base.x - w / 2, base.y - h * 0.82); ctx.lineTo(base.x, base.y - h); ctx.lineTo(base.x + w / 2, base.y - h * 0.82); ctx.closePath(); ctx.fill();
+      circle(base.x, base.y - h * 0.62, Math.max(3, 4.4 * s), "#7ec3ee");
+      ctx.fillStyle = "#24507e"; ctx.font = "800 " + Math.max(9, 6 * s) + "px system-ui, Arial"; ctx.textAlign = "center";
+      ctx.fillText("NEXUS", base.x, base.y - h * 0.38);
+      if (space.phase === "countdown") {
+        ctx.fillStyle = "#ffd94d"; ctx.font = "900 " + Math.max(28, 16 * s) + "px system-ui, Arial";
+        ctx.fillText(Math.ceil(space.timer), base.x, base.y - h - 18);
+      }
+    }
+    function drawVehicles(t, lit) {
+      parkedCars.slice().sort(function (a, b) {
+        return dist2(cam.x, cam.z, b.x, b.z) - dist2(cam.x, cam.z, a.x, a.z);
+      }).forEach(function (car) { drawCar3d(car, t, lit); });
+      drawDrone3d(t);
+      drawRocket3d(t);
+    }
+    function drawCarCockpit(t) {
+      /* dashboard + steering wheel */
+      ctx.fillStyle = "rgba(10,16,26,.92)";
+      ctx.beginPath(); ctx.ellipse(VW / 2, VH + 88, 560, 150, 0, Math.PI, 0); ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,.22)"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(VW / 2, VH + 88, 560, 150, 0, Math.PI, 0); ctx.stroke();
+      var steer = (fp.keys.a || touchState.left ? -0.7 : 0) + (fp.keys.d || touchState.right ? 0.7 : 0) + fp.joyX * 0.6;
+      ctx.save(); ctx.translate(VW / 2, VH - 58); ctx.rotate(steer);
+      ctx.strokeStyle = "#dbe7f5"; ctx.lineWidth = 13;
+      ctx.beginPath(); ctx.arc(0, 0, 62, 0, 6.29); ctx.stroke();
+      ctx.lineWidth = 9;
+      ctx.beginPath(); ctx.moveTo(-58, 8); ctx.lineTo(58, 8); ctx.moveTo(0, 8); ctx.lineTo(0, 58); ctx.stroke();
+      ctx.restore();
+      if (fp.car && fp.car.lights) {
+        var lg = ctx.createRadialGradient(VW / 2, VH * 0.62, 40, VW / 2, VH * 0.62, 520);
+        lg.addColorStop(0, "rgba(255,240,180,.20)"); lg.addColorStop(1, "rgba(255,240,180,0)");
+        ctx.fillStyle = lg; ctx.fillRect(0, 0, VW, VH);
+      }
+    }
+    function drawDroneOverlay(t) {
+      ctx.strokeStyle = "rgba(120,255,170,.75)"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(VW / 2, VH / 2, 44, 0, 6.29); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(VW / 2 - 64, VH / 2); ctx.lineTo(VW / 2 - 24, VH / 2);
+      ctx.moveTo(VW / 2 + 24, VH / 2); ctx.lineTo(VW / 2 + 64, VH / 2);
+      ctx.moveTo(VW / 2, VH / 2 - 64); ctx.lineTo(VW / 2, VH / 2 - 24);
+      ctx.moveTo(VW / 2, VH / 2 + 24); ctx.lineTo(VW / 2, VH / 2 + 64); ctx.stroke();
+      /* rotor blur at corners */
+      [[70, 54], [VW - 70, 54]].forEach(function (o, i) {
+        ctx.fillStyle = "rgba(220,235,255,.5)";
+        ctx.beginPath(); ctx.ellipse(o[0], o[1], 52 + Math.sin(t * 46 + i * 2) * 10, 8, 0, 0, 6.29); ctx.fill();
+      });
+    }
+    function drawDoorTransition(t) {
+      var u = 1 - Math.max(0, fp.doorAnim) / 0.55;
+      ctx.fillStyle = "rgba(6,10,18," + (u * 0.55) + ")"; ctx.fillRect(0, 0, VW, VH);
+      ctx.fillStyle = "#8a5a30";
+      var w = VW * 0.24 * (1 - u * 0.82);
+      ctx.fillRect(VW / 2 - w - 8, VH * 0.16, w, VH * 0.84);
+      ctx.fillRect(VW / 2 + 8, VH * 0.16, w, VH * 0.84);
+      ctx.fillStyle = "#ffd94d"; ctx.font = "700 22px system-ui, Arial"; ctx.textAlign = "center";
+      ctx.fillText("🚪 Opening door…", VW / 2, VH * 0.12);
+    }
+    function drawWeatherFx(t) {
+      var kind = weatherState.kind;
+      var density = quality.level === 2 ? 1 : quality.level === 1 ? 0.55 : 0.28;
+      if (kind === "rain" || kind === "storm") {
+        var n = Math.floor((kind === "storm" ? 190 : 130) * density);
+        ctx.strokeStyle = "rgba(180,215,255,.62)"; ctx.lineWidth = 1.6; ctx.lineCap = "round";
+        var slant = weatherState.wind * 26;
+        for (var i = 0; i < n; i++) {
+          var x = (i * 137.5 + t * (180 + weatherState.wind * 260)) % (VW + 80) - 40;
+          var y = (i * 89.3 + t * 620) % (VH + 40) - 20;
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - slant * 0.12, y + 17); ctx.stroke();
+          if (i % 7 === 0) { /* splash */
+            var sy = VH - 24 - (i * 37 % 70), ph = (t * 3 + i) % 1;
+            ctx.strokeStyle = "rgba(200,230,255," + (0.55 * (1 - ph)) + ")";
+            ctx.beginPath(); ctx.ellipse(x, sy, 3 + ph * 10, 1.4 + ph * 3, 0, 0, 6.29); ctx.stroke();
+            ctx.strokeStyle = "rgba(180,215,255,.62)";
+          }
+        }
+        if (kind === "storm" && Math.sin(t * 0.7) > 0.985) { ctx.fillStyle = "rgba(255,255,240,.35)"; ctx.fillRect(0, 0, VW, VH); }
+      } else if (kind === "snow") {
+        drawSnowfall(t, 0.92);
+      } else if (kind === "fog") {
+        ctx.fillStyle = "rgba(210,222,235,.34)"; ctx.fillRect(0, 0, VW, VH);
+        for (var f = 0; f < 5; f++) {
+          ctx.fillStyle = "rgba(235,242,250,.16)";
+          ctx.beginPath(); ctx.ellipse((f * 280 + t * 18) % (VW + 300) - 150, 90 + f * 58, 230, 34, 0, 0, 6.29); ctx.fill();
+        }
+      } else if (kind === "wind") {
+        ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 2;
+        for (var w2 = 0; w2 < 22 * density; w2++) {
+          var wx = (w2 * 211 + t * 520) % (VW + 160) - 80, wy = 40 + (w2 * 53 % 300);
+          ctx.beginPath(); ctx.moveTo(wx, wy); ctx.quadraticCurveTo(wx + 42, wy - 8, wx + 86, wy); ctx.stroke();
+        }
+      }
+    }
+    /* ---- interior rendering ---- */
+    function drawInterior(t) {
+      var zone = fp.interiorZone || ZONES[3];
+      var isHouse = zone.id === "house";
+      var scene = resolveScene(), litOutside = scene.lit;
+      var dark = !fp.lightsOn;
+      fp.horizon = 178 + fp.pitch;
+      /* walls / floor / ceiling */
+      ctx.fillStyle = dark ? "#0a0f18" : isHouse ? "#2a2136" : "#16233a"; ctx.fillRect(0, 0, VW, VH);
+      var floorCol = dark ? "#11161f" : isHouse ? "#4a3428" : "#24344d";
+      var wallCol = dark ? "#141b28" : shade(zone.c, -0.28);
+      groundQuad(-260, -40, 260, 310, floorCol);
+      /* floor grid / rug / pool */
+      for (var gx = -260; gx <= 260; gx += 52) groundQuad(gx - 1, -40, gx + 1, 310, "rgba(255,255,255,.06)");
+      for (var gz = -40; gz <= 310; gz += 50) groundQuad(-260, gz - 1, 260, gz + 1, "rgba(255,255,255,.06)");
+      if (isHouse && furniture.rug) groundQuad(-190, 105, -70, 205, "rgba(160,60,90,.75)");
+      if (!isHouse && fp.floor === 2) {
+        groundQuad(28, 38, 162, 172, "#1d7fb8");
+        groundQuad(38, 48, 152, 162, "rgba(120,220,255,.55)");
+        for (var rip = 0; rip < 8; rip++) {
+          groundCircle(55 + (rip * 29 + t * 14) % 95, 62 + rip * 13, 7 + Math.sin(t * 3 + rip) * 2, "rgba(255,255,255,.28)");
+        }
+        label3d(95, 30, 26, "🏊 Pool", 8);
+        label3d(-140, 34, 26, "🏋️ Gym", 8);
+        label3d(205, 28, 26, "🔬 Lab", 8);
+        label3d(-185, 160, 24, "🍔 Café", 8);
+      }
+      /* back + side walls as projected quads */
+      function wallQuad(x1, z1, x2, z2, h, col) {
+        var a = fpProject(x1, z1, 0, true), b = fpProject(x2, z2, 0, true);
+        var c = fpProject(x2, z2, h, true), d = fpProject(x1, z1, h, true);
+        if (a && b && c && d) fpPoly([a, b, c, d], col);
+      }
+      wallQuad(-260, -40, 260, -40, 86, wallCol);
+      wallQuad(-260, -40, -260, 310, 86, shade(zone.c, -0.42));
+      wallQuad(260, -40, 260, 310, 86, shade(zone.c, -0.36));
+      /* windows showing day/night + weather outside */
+      [-170, -60, 60, 170].forEach(function (x) {
+        var p = fpProject(x, -39, 58);
+        if (!p) return;
+        var w = Math.max(8, 34 * p.scale), h = Math.max(10, 30 * p.scale);
+        ctx.fillStyle = litOutside ? "#0d1c38" : "#9fd4f2";
+        ctx.fillRect(p.x - w / 2, p.y - h / 2, w, h);
+        ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2;
+        ctx.strokeRect(p.x - w / 2, p.y - h / 2, w, h);
+        if (weatherState.kind === "rain" || weatherState.kind === "storm") {
+          ctx.strokeStyle = "rgba(200,230,255,.8)"; ctx.lineWidth = 1.4;
+          for (var r = 0; r < 6; r++) {
+            var rx = p.x - w / 2 + ((r * 37 + t * 90) % Math.max(10, w));
+            var ry = p.y - h / 2 + ((r * 53 + t * 150) % Math.max(10, h));
+            ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - 2, ry + 9); ctx.stroke();
+          }
+        }
+        if (litOutside) circle(p.x + w * 0.28, p.y - h * 0.28, Math.max(2, 3 * p.scale), "#f4ecd2");
+      });
+      label3d(0, -38, 92, (isHouse ? "🏠 Your House" : zone.label) + " · Floor " + fp.floor + (fp.lightsOn ? "" : " · lights off"), 9);
+      /* objects sorted far-to-near */
+      var objs = interiorObjects().filter(function (o) {
+        return ["exit", "lights"].indexOf(o.kind) < 0;
+      }).sort(function (a, b) { return dist2(cam.x, cam.z, b.x, b.z) - dist2(cam.x, cam.z, a.x, a.z); });
+      objs.forEach(function (o) { drawInteriorObject(o, t, dark); });
+      /* exit door behind / elevator / stairs signs */
+      label3d(0, 292, 34, "🚪 Exit", 8);
+      if (!isHouse) { label3d(-232, 250, 34, "🛗 Elevator", 7); label3d(232, 250, 34, "🪜 Stairs", 7); }
+      /* visitor NPC in house */
+      if (visitor && isHouse) {
+        var vp = fpProject(visitor.x, visitor.z, 0);
+        if (vp) {
+          var vs = Math.min(8, 0.84 * vp.scale);
+          var sitting = visitor.stage === "sit";
+          figure(vp.x, vp.y, vs, visitor.person.color, sitting ? 0 : Math.sin(t * 8) * 4 * vs, { pose: sitting ? null : "pat", poseT: t, dir: 1 });
+          label3d(visitor.x, visitor.z, 40, visitor.person.name + (sitting ? " · sitting 💬" : " · visiting"), 6.5);
+        }
+      }
+      /* ceiling lights */
+      if (fp.lightsOn) {
+        [-150, 0, 150].forEach(function (x) {
+          [40, 150, 250].forEach(function (z) {
+            var p = fpProject(x, z, 84);
+            if (p) { circle(p.x, p.y, Math.max(3, 5 * p.scale), "rgba(255,244,190,.95)"); }
+          });
+        });
+        var lg = ctx.createRadialGradient(VW / 2, VH * 0.4, 60, VW / 2, VH * 0.4, 640);
+        lg.addColorStop(0, "rgba(255,244,200,.13)"); lg.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = lg; ctx.fillRect(0, 0, VW, VH);
+      } else {
+        ctx.fillStyle = "rgba(2,6,16,.38)"; ctx.fillRect(0, 0, VW, VH);
+      }
+      /* body/hands unless sitting/swimming */
+      if (!fp.sitting && !fp.swimming) {
+        var bodyColor = fp.person ? fp.person.color : "#78b2ff";
+        ctx.fillStyle = bodyColor;
+        ctx.beginPath(); ctx.ellipse(VW / 2, VH + 52, 140, 56, 0, Math.PI, 0); ctx.fill();
+      }
+      if (fp.swimming) {
+        ctx.fillStyle = "rgba(70,190,255,.28)"; ctx.fillRect(0, VH * 0.72, VW, VH * 0.28);
+        ctx.fillStyle = "#dff6ff"; ctx.font = "700 18px system-ui, Arial"; ctx.textAlign = "center";
+        ctx.fillText("🏊 Swimming — E get out", VW / 2, VH - 86);
+      }
+      var vg = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.45, VW / 2, VH / 2, VW * 0.62);
+      vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,.4)");
+      ctx.fillStyle = vg; ctx.fillRect(0, 0, VW, VH);
+      circle(VW / 2, VH / 2, 2.4, "rgba(255,255,255,.55)");
+    }
+    function drawInteriorObject(o, t, dark) {
+      var p = fpProject(o.x, o.z, 0);
+      if (!p || p.fwd > 620 || p.x < -200 || p.x > VW + 200) return;
+      var near = p.fwd < 260;
+      if (o.kind === "rack") {
+        drawBox(o.x, o.z, 54, 22, 62, 0, "#1b2636", "#26344a");
+        /* blinking LEDs + RAM label */
+        var cols = ["#5aff8a", "#ffd94d", "#5ab8ff", "#ff5a7a"];
+        for (var r = 0; r < 7; r++) for (var c = 0; c < 5; c++) {
+          var lp = fpProject(o.x - 20 + c * 10, o.z + 12, 10 + r * 7);
+          if (!lp) continue;
+          var on = Math.sin(t * 6 + r * 2.1 + c * 1.3 + o.x) > -0.2;
+          circle(lp.x, lp.y, Math.max(1.2, 1.5 * lp.scale), on && !dark ? cols[(r + c) % 4] : "rgba(120,140,160,.5)");
+        }
+        if (near) label3d(o.x, o.z, 72, "🗄️ " + o.label.replace("RAM server rack", "Rack"), 6);
+        return;
+      }
+      if (o.kind === "computer") {
+        drawBox(o.x, o.z, 58, 30, 18, 0, "#5a4632", "#6e563e"); /* desk */
+        drawBox(o.x, o.z - 6, 34, 5, 34, 0, "#141c28", "#1d2a3e"); /* monitor */
+        var sp = fpProject(o.x, o.z - 2, 30);
+        if (sp) {
+          var w = Math.max(8, 27 * sp.scale), h = Math.max(6, 17 * sp.scale);
+          ctx.fillStyle = dark ? "#12324a" : "#2a7fd4";
+          ctx.fillRect(sp.x - w / 2, sp.y - h / 2, w, h);
+          ctx.fillStyle = "rgba(255,255,255,.9)";
+          ctx.font = "700 " + Math.max(8, 5 * sp.scale) + "px system-ui, Arial"; ctx.textAlign = "center";
+          ctx.fillText("NEXUS", sp.x, sp.y + 3);
+          for (var ln = 0; ln < 3; ln++) {
+            ctx.fillStyle = "rgba(255,255,255,.55)";
+            ctx.fillRect(sp.x - w * 0.36, sp.y + h * 0.12 + ln * h * 0.18, w * (0.72 - ln * 0.14), Math.max(1.5, h * 0.07));
+          }
+        }
+        if (near) label3d(o.x, o.z, 48, "🖥️ Computer — E use", 6.5);
+        return;
+      }
+      if (o.kind === "chair" || o.id === "sofa" || o.id === "sofa2") {
+        drawBox(o.x, o.z, o.id.indexOf("sofa") >= 0 ? 72 : 30, 30, 20, 0, o.id.indexOf("sofa") >= 0 ? "#7a3a63" : "#33506e");
+        drawBox(o.x, o.z - 13, o.id.indexOf("sofa") >= 0 ? 72 : 30, 8, 36, 0, o.id.indexOf("sofa") >= 0 ? "#8f4674" : "#3d5f82");
+        if (near) label3d(o.x, o.z, 46, o.icon + " " + o.label, 6.5);
+        return;
+      }
+      if (o.kind === "pool") return; /* drawn as water */
+      var dims = {
+        vending: [36, 24, 58, "#a03a3a"], coffee: [30, 24, 34, "#6e563e"], elevator: [52, 18, 66, "#8a97a8"],
+        stairs: [52, 34, 30, "#5a6a7e"], gym: [44, 30, 26, "#2c7a6b"], lab: [52, 30, 30, "#dfe8f2"],
+        cafe: [64, 30, 30, "#9a6a1f"], kitchen: [64, 30, 30, "#7a8a9a"], bed: [62, 84, 20, "#4a6ab0"],
+        table: [58, 38, 20, "#6e563e"], tv: [62, 8, 40, "#141c28"], books: [44, 18, 58, "#5a4030"],
+        plant: [24, 24, 34, "#2e7d46"], whiteboard: [58, 8, 48, "#eef4fa"], job: [58, 8, 48, "#eef4fa"],
+        decorate: [36, 20, 40, "#c44b8a"], invite: [36, 20, 40, "#e8b93e"], keycard: [20, 14, 22, "#ffd94d"]
+      }[o.kind] || [36, 28, 34, "#33506e"];
+      drawBox(o.x, o.z, dims[0], dims[1], dims[2], 0, dims[3]);
+      if (o.kind === "tv") {
+        var tp = fpProject(o.x, o.z + 6, 28);
+        if (tp) { ctx.fillStyle = "#2a7fd4"; var tw = Math.max(10, 48 * tp.scale); ctx.fillRect(tp.x - tw / 2, tp.y - tw * 0.28, tw, tw * 0.56); }
+      }
+      if (o.kind === "vending") {
+        var vp2 = fpProject(o.x, o.z + 13, 38);
+        if (vp2) { ctx.font = Math.max(12, 10 * vp2.scale) + "px system-ui"; ctx.textAlign = "center"; ctx.fillText("🥤🍫", vp2.x, vp2.y); }
+      }
+      if (near) label3d(o.x, o.z, dims[2] + 14, o.icon + " " + o.label, 6.2);
+    }
+    /* ---- space rendering ---- */
+    function drawPlanet(cx, cy, r, body, t) {
+      var cols = body === "mars" ? ["#ff9a6a", "#c6532e", "#7a2e1a"]
+        : body === "moon" ? ["#f2f2f2", "#b9bec6", "#767d88"] : ["#8fd4ff", "#2a7fd4", "#123a6e"];
+      var g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.1, cx, cy, r);
+      g.addColorStop(0, cols[0]); g.addColorStop(0.62, cols[1]); g.addColorStop(1, cols[2]);
+      circle(cx, cy, r, g);
+      ctx.save();
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.29); ctx.clip();
+      if (body === "earth") {
+        ctx.fillStyle = "rgba(70,190,110,.9)";
+        [[-0.35,-0.2,0.34],[0.25,0.05,0.42],[-0.05,0.42,0.3],[0.48,-0.38,0.24]].forEach(function (o) {
+          ctx.beginPath(); ctx.ellipse(cx + o[0] * r, cy + o[1] * r, o[2] * r, o[2] * r * 0.62, 0.5, 0, 6.29); ctx.fill();
+        });
+        ctx.fillStyle = "rgba(255,255,255,.75)";
+        for (var i = 0; i < 7; i++) {
+          ctx.beginPath();
+          ctx.ellipse(cx + Math.sin(t * 0.08 + i * 1.7) * r * 0.55, cy - r * 0.55 + i * r * 0.17, r * 0.3, r * 0.07, 0, 0, 6.29);
+          ctx.fill();
+        }
+      } else {
+        for (var c = 0; c < 16; c++) {
+          var a = c * 2.4, rr = r * (0.18 + (c % 5) * 0.15);
+          circle(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.8, r * (0.05 + (c % 3) * 0.025),
+            body === "mars" ? "rgba(122,46,26,.55)" : "rgba(110,118,130,.6)");
+        }
+        if (body === "mars") { ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.beginPath(); ctx.ellipse(cx, cy - r * 0.92, r * 0.34, r * 0.13, 0, 0, 6.29); ctx.fill(); }
+      }
+      ctx.restore();
+      ctx.strokeStyle = "rgba(255,255,255,.28)"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.29); ctx.stroke();
+    }
+    function drawSpace(t) {
+      if (space.phase === "landed") { drawSurface(t); return; }
+      ctx.fillStyle = "#02030d"; ctx.fillRect(0, 0, VW, VH);
+      var density = quality.level === 2 ? 1 : quality.level === 1 ? 0.6 : 0.35;
+      for (var i = 0; i < stars.length * density; i++) {
+        var s = stars[i];
+        var sx = (s.x + t * (space.phase === "travel" ? 130 : 7)) % VW;
+        var sy = (s.y * 1.9) % VH;
+        ctx.globalAlpha = 0.45 + 0.55 * Math.abs(Math.sin(t * 1.7 + s.tw));
+        circle(sx, sy, s.r, "#ffffff");
+        if (space.phase === "travel") {
+          ctx.strokeStyle = "rgba(180,220,255,.5)"; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx - 34, sy); ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+      var shake = space.phase === "launch" && !reduced ? Math.sin(t * 55) * 3 : 0;
+      if (space.phase === "launch") {
+        var u = Math.min(1, space.alt / 408);
+        drawPlanet(VW / 2, VH + 330 - u * 150, 430 - u * 190, "earth", t);
+        ctx.fillStyle = "rgba(140,200,255," + (0.5 * (1 - u)) + ")"; ctx.fillRect(0, VH * (0.55 + u * 0.4), VW, VH);
+      } else if (space.phase === "travel") {
+        var from = space.body, to = space.target || "earth", pr = space.progress;
+        drawPlanet(VW * 0.2 - pr * 260, VH * 0.66, 150 * (1 - pr * 0.72), from, t);
+        drawPlanet(VW * 0.82, VH * 0.42, 44 + pr * 150, to, t);
+        ctx.fillStyle = "#fff"; ctx.font = "700 20px system-ui, Arial"; ctx.textAlign = "center";
+        ctx.fillText("🌌 " + from + " → " + to + "  " + Math.round(pr * 100) + "% (simulated)", VW / 2, 42);
+      } else if (space.phase === "landing" || space.phase === "returnLanding") {
+        var body = space.phase === "returnLanding" ? "earth" : space.body;
+        var altU = clamp(space.alt / 408, 0, 1);
+        drawPlanet(VW / 2, VH + 260 - altU * 170, 520 - altU * 220, body, t);
+      } else { /* orbit */
+        drawPlanet(VW / 2, VH + 250, 430, space.body, t);
+        if (space.body === "earth") { drawPlanet(VW * 0.84, VH * 0.24, 42, "moon", t); drawPlanet(VW * 0.13, VH * 0.2, 24, "mars", t); }
+        if (space.body === "moon") drawPlanet(VW * 0.84, VH * 0.22, 52, "earth", t);
+        ctx.fillStyle = "#fff"; ctx.font = "800 24px system-ui, Arial"; ctx.textAlign = "center";
+        ctx.fillText("🛰️ Orbiting " + space.body + " (simulation)", VW / 2, 44);
+      }
+      /* rocket center */
+      var rx = VW / 2 + shake, ry = VH * 0.58 + Math.sin(t * 1.4) * 5;
+      var flame = space.phase === "launch" || space.phase === "landing" || space.phase === "travel" || space.phase === "returnLanding";
+      if (flame) {
+        var fl = 62 + Math.sin(t * 42) * 16;
+        var fg = ctx.createLinearGradient(0, ry + 52, 0, ry + 52 + fl);
+        fg.addColorStop(0, "#fff3b0"); fg.addColorStop(0.45, "#ff9a3d"); fg.addColorStop(1, "rgba(255,80,40,0)");
+        ctx.fillStyle = fg;
+        ctx.beginPath(); ctx.moveTo(rx - 17, ry + 50); ctx.lineTo(rx, ry + 52 + fl); ctx.lineTo(rx + 17, ry + 50); ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = "#d9534f";
+      [[-1],[1]].forEach(function (o) {
+        ctx.beginPath(); ctx.moveTo(rx + o[0] * 20, ry + 18); ctx.lineTo(rx + o[0] * 44, ry + 54); ctx.lineTo(rx + o[0] * 20, ry + 54); ctx.closePath(); ctx.fill();
+      });
+      var rg = ctx.createLinearGradient(rx - 24, 0, rx + 24, 0);
+      rg.addColorStop(0, "#b9c6d4"); rg.addColorStop(0.5, "#ffffff"); rg.addColorStop(1, "#93a6ba");
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(rx - 24, ry - 72, 48, 126, 22); else ctx.rect(rx - 24, ry - 72, 48, 126);
+      ctx.fill();
+      ctx.fillStyle = "#d9534f";
+      ctx.beginPath(); ctx.moveTo(rx - 24, ry - 72); ctx.lineTo(rx, ry - 112); ctx.lineTo(rx + 24, ry - 72); ctx.closePath(); ctx.fill();
+      circle(rx, ry - 34, 11, "#7ec3ee");
+      ctx.fillStyle = "#24507e"; ctx.font = "800 13px system-ui, Arial"; ctx.textAlign = "center";
+      ctx.fillText("NEXUS", rx, ry + 12);
+    }
+    function drawSurface(t) {
+      var mars = space.body === "mars";
+      ctx.fillStyle = "#02030d"; ctx.fillRect(0, 0, VW, VH);
+      for (var i = 0; i < stars.length; i++) {
+        var s = stars[i];
+        var sx = ((s.x - space.sangle * 220) % VW + VW) % VW;
+        ctx.globalAlpha = 0.5 + 0.5 * Math.abs(Math.sin(t * 1.6 + s.tw));
+        circle(sx, s.y * 0.95, s.r, "#ffffff");
+      }
+      ctx.globalAlpha = 1;
+      if (!mars) drawPlanet(VW * 0.82, 72, 40, "earth", t);
+      else drawPlanet(VW * 0.82, 64, 22, "moon", t);
+      fp.horizon = 190 + fp.pitch;
+      ctx.fillStyle = mars ? "#8a3d22" : "#6e747e"; ctx.fillRect(0, fp.horizon, VW, VH - fp.horizon);
+      groundQuad(-320, -140, 320, 300, mars ? "#a6532e" : "#838a94");
+      for (var gx = -300; gx <= 300; gx += 60) groundQuad(gx - 1, -140, gx + 1, 300, "rgba(0,0,0,.12)");
+      /* craters + rocks */
+      var rocks = [[-150,-40,20],[120,-70,26],[-60,40,14],[180,60,18],[-210,90,24],[70,150,13],[-120,190,17],[220,190,21]];
+      rocks.forEach(function (r) {
+        groundCircle(r[0], r[1], r[2], mars ? "rgba(90,38,20,.65)" : "rgba(80,86,96,.7)");
+        drawBox(r[0] + 18, r[1] + 10, r[2] * 0.9, r[2] * 0.7, r[2] * 0.55, 0.4, mars ? "#7a341e" : "#5d646e");
+      });
+      /* lander rocket + flag */
+      var lp = fpProject(0, -95, 0);
+      if (lp) {
+        var s2 = Math.min(5, lp.scale);
+        ctx.fillStyle = "#e8eef6"; ctx.fillRect(lp.x - 11 * s2, lp.y - 62 * s2, 22 * s2, 62 * s2);
+        ctx.fillStyle = "#d9534f";
+        ctx.beginPath(); ctx.moveTo(lp.x - 11 * s2, lp.y - 62 * s2); ctx.lineTo(lp.x, lp.y - 82 * s2); ctx.lineTo(lp.x + 11 * s2, lp.y - 62 * s2); ctx.closePath(); ctx.fill();
+        circle(lp.x, lp.y - 44 * s2, Math.max(3, 4 * s2), "#7ec3ee");
+        label3d(0, -95, 92, "🚀 Nexus Lander", 7);
+      }
+      var fp2 = fpProject(52, -55, 0);
+      if (fp2) {
+        var fs = Math.min(5, fp2.scale);
+        ctx.strokeStyle = "#dbe7f5"; ctx.lineWidth = Math.max(2, 1.6 * fs);
+        ctx.beginPath(); ctx.moveTo(fp2.x, fp2.y); ctx.lineTo(fp2.x, fp2.y - 34 * fs); ctx.stroke();
+        ctx.fillStyle = mars ? "#ff7a4d" : "#4a90d9";
+        ctx.fillRect(fp2.x, fp2.y - 34 * fs, 26 * fs, 15 * fs);
+        ctx.fillStyle = "#fff"; ctx.font = "700 " + Math.max(8, 5 * fs) + "px system-ui"; ctx.textAlign = "center";
+        ctx.fillText("NEXUS", fp2.x + 13 * fs, fp2.y - 24 * fs);
+      }
+      ctx.fillStyle = "#fff"; ctx.font = "800 22px system-ui, Arial"; ctx.textAlign = "center";
+      ctx.fillText((mars ? "🔴 Mars surface" : "🌕 Moon surface") + " · " + (space.surface === "rover" ? "🚙 Rover" : "🧑‍🚀 Spacewalk") + " (simulation)", VW / 2, 38);
+      if (space.surface === "rover") {
+        ctx.fillStyle = "rgba(10,16,26,.92)";
+        ctx.beginPath(); ctx.ellipse(VW / 2, VH + 92, 520, 138, 0, Math.PI, 0); ctx.fill();
+        ctx.strokeStyle = "#dbe7f5"; ctx.lineWidth = 11;
+        ctx.beginPath(); ctx.arc(VW / 2, VH - 50, 54, 0, 6.29); ctx.stroke();
+        ctx.fillStyle = "#5aff8a"; ctx.font = "700 15px system-ui, Arial";
+        ctx.fillText("ROVER · O₂ " + Math.round(space.oxygen) + "% · Fuel " + Math.round(space.fuel) + "%", VW / 2, VH - 118);
+      } else {
+        var bob = fp.moving && !reduced ? Math.abs(Math.sin(fp.bobPhase)) * 12 : 0;
+        ctx.fillStyle = "#e8eef6";
+        [[150, 1], [VW - 150, -1]].forEach(function (hand) {
+          ctx.beginPath(); ctx.ellipse(hand[0], VH - 34 - bob, 30, 20, hand[1] * 0.3, 0, 6.29); ctx.fill();
+        });
+        ctx.beginPath(); ctx.ellipse(VW / 2, VH + 54, 150, 60, 0, Math.PI, 0); ctx.fill();
+      }
+    }
+
+    /* ---- Racetrack: long circuit, AI racers, spectate + join race ---- */
+    var TRACK_PTS = [
+      [-620, 260], [-380, 330], [-60, 300], [260, 350], [560, 290], [700, 120],
+      [640, -90], [420, -210], [430, -390], [140, -450], [-180, -410], [-430, -460],
+      [-680, -330], [-720, -80], [-660, 110]
+    ];
+    function trackPoint(s) {
+      /* closed Catmull-Rom spline; s in [0,1) */
+      var n = TRACK_PTS.length;
+      var f = ((s % 1) + 1) % 1 * n, i = Math.floor(f), u = f - i;
+      var p0 = TRACK_PTS[(i - 1 + n) % n], p1 = TRACK_PTS[i], p2 = TRACK_PTS[(i + 1) % n], p3 = TRACK_PTS[(i + 2) % n];
+      function cr(a, b, c, d) {
+        return 0.5 * ((2 * b) + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u * u * u);
+      }
+      var x = cr(p0[0], p1[0], p2[0], p3[0]), z = cr(p0[1], p1[1], p2[1], p3[1]);
+      var e = 0.0015;
+      var f2 = (((s + e) % 1) + 1) % 1 * n, i2 = Math.floor(f2), u2 = f2 - i2;
+      var q0 = TRACK_PTS[(i2 - 1 + n) % n], q1 = TRACK_PTS[i2], q2 = TRACK_PTS[(i2 + 1) % n], q3 = TRACK_PTS[(i2 + 2) % n];
+      function cr2(a, b, c, d) { return 0.5 * ((2 * b) + (-a + c) * u2 + (2 * a - 5 * b + 4 * c - d) * u2 * u2 + (-a + 3 * b - 3 * c + d) * u2 * u2 * u2); }
+      var x2 = cr2(q0[0], q1[0], q2[0], q3[0]), z2 = cr2(q0[1], q1[1], q2[1], q3[1]);
+      return { x: x, z: z, angle: Math.atan2(z2 - z, x2 - x) };
+    }
+    var TRACK_LEN = 5200; /* approx metres, simulated */
+    var track = { phase: "spectate", camMode: "trackside", timer: 0, raceTime: 0, lapsToWin: 3,
+      playerDriving: false, message: "", cars: [] };
+    function resetTrackCars() {
+      var names = ["You · Silver Coupe", "Leo Park", "Maya Chen", "Rosa Diaz", "Kai Tanaka", "Sam Ortiz", "Nova Reyes", "Ben Carter"];
+      var colors = ["#c7ccd4", "#d9534f", "#4a90d9", "#e8b93e", "#5cb87a", "#c4a6ff", "#ff9a3d", "#78b2ff"];
+      track.cars = names.map(function (name, i) {
+        var s = 0.985 - Math.floor(i / 2) * 0.012;
+        var pt = trackPoint(s);
+        var lat = i % 2 ? 17 : -17;
+        return { name: name, color: colors[i], silver: i === 0, isPlayer: i === 0,
+          s: s, lat: lat, speed: 0, topSpeed: 0.0215 + (i === 0 ? 0.0012 : Math.random() * 0.0022),
+          lap: 1, progress: s, lastLap: null, bestLap: null, lapStart: 0, finished: false,
+          x: pt.x - Math.sin(pt.angle) * lat, z: pt.z + Math.cos(pt.angle) * lat,
+          angle: pt.angle, vx: 0, vz: 0, model: name, lights: true, drift: 0 };
+      });
+      track.raceTime = 0; track.phase = "spectate"; track.playerDriving = false;
+    }
+    resetTrackCars();
+    function enterTrack() {
+      if (fp.mode !== "walk" || !guardTransition()) return;
+      fp.mode = "track"; track.phase = "spectate"; track.camMode = "trackside";
+      if (!track.cars.length || track.cars[0].finished) resetTrackCars();
+      toast("🏁 Nexus Grand Circuit — spectating AI racers. Join Race to drive the Silver Coupe vs AI!");
+      questDone("driveCar");
+    }
+    function exitTrack() {
+      if (fp.mode !== "track" || !guardTransition()) return;
+      fp.mode = "walk"; fp.x = 1020; fp.z = 96; fp.angle = Math.PI / 2; track.playerDriving = false;
+    }
+    function startRace() {
+      if (fp.mode !== "track" || track.phase === "countdown" || track.phase === "racing") return;
+      var driving = track.playerDriving;
+      resetTrackCars(); track.playerDriving = driving;
+      track.phase = "countdown"; track.timer = 3.2;
+      toast("🚦 Start lights… get ready!");
+    }
+    function joinRace() {
+      if (fp.mode !== "track") return;
+      track.playerDriving = true; track.camMode = "chase";
+      if (track.phase === "spectate") startRace();
+      toast("🏎️ You're in! Silver Coupe vs 7 AI — WASD drive, Shift drift, C camera, E spectate");
+    }
+    function trackLeaderboard() {
+      return track.cars.slice().sort(function (a, b) {
+        return ((b.lap - 1) + b.s) - ((a.lap - 1) + a.s);
+      });
+    }
+    function fmtTime(sec) {
+      if (sec == null || !isFinite(sec)) return "--:--.-";
+      var m = Math.floor(sec / 60), s = sec - m * 60;
+      return m + ":" + (s < 10 ? "0" : "") + s.toFixed(1);
+    }
+    function trackStep(dt) {
+      if (track.phase === "countdown") {
+        track.timer -= dt;
+        if (track.timer <= 0) { track.phase = "racing"; track.raceTime = 0; track.cars.forEach(function (c) { c.lapStart = 0; }); toast("🟢 GO GO GO!"); }
+      }
+      if (track.phase === "racing") track.raceTime += dt;
+      var racing = track.phase === "racing";
+      track.cars.forEach(function (car, idx) {
+        if (car.isPlayer && track.playerDriving) {
+          if (racing) {
+            var ax = inputAxes();
+            var steer = (fp.keys.a || fp.keys.arrowleft || touchState.left ? -1 : 0) +
+                        (fp.keys.d || fp.keys.arrowright || touchState.right ? 1 : 0) + fp.joyX * 0.7;
+            simStepCar(car, { throttle: clamp(ax.fwd + (touchState.gas ? 1 : 0), -1, 1),
+              steer: clamp(steer, -1, 1), brake: !!touchState.brake, handbrake: !!fp.keys.shift }, dt * 2.1);
+            /* find nearest spline progress approx via local search */
+            var bestS = car.s, bestD = 1e18;
+            for (var k = -30; k <= 30; k++) {
+              var cand = car.s + k * 0.0016, pt = trackPoint(cand);
+              var d = dist2(car.x, car.z, pt.x, pt.z);
+              if (d < bestD) { bestD = d; bestS = ((cand % 1) + 1) % 1; }
+            }
+            var prevS = car.s; car.s = bestS;
+            if (prevS > 0.9 && car.s < 0.1) completeLap(car);
+            var center = trackPoint(car.s);
+            var off = Math.sqrt(dist2(car.x, car.z, center.x, center.z));
+            if (off > 46) { car.vx *= Math.exp(-1.4 * dt); car.vz *= Math.exp(-1.4 * dt); } /* grass slows */
+            car.x = clamp(car.x, -860, 860); car.z = clamp(car.z, -580, 520);
+          }
+          return;
+        }
+        /* AI: follow spline, corner braking via curvature proxy, overtaking wiggle */
+        var ahead = trackPoint(car.s + 0.018), here = trackPoint(car.s);
+        var curve = Math.abs(((ahead.angle - here.angle + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+        var target = racing || track.phase === "spectate" ? car.topSpeed * (curve > 0.16 ? 0.52 : curve > 0.08 ? 0.74 : 1) : 0;
+        if (track.phase === "spectate") target *= 0.82; /* demo laps while spectating */
+        car.speed += clamp(target - car.speed, -dt * 0.012, dt * 0.006);
+        var prev = car.s;
+        car.s = (car.s + car.speed * dt) % 1;
+        if (prev > 0.9 && car.s < 0.1 && racing) completeLap(car);
+        car.lat += Math.sin(performance.now() / 2400 + idx * 2.1) * dt * 3.2;
+        car.lat = clamp(car.lat, -24, 24);
+        var pt2 = trackPoint(car.s);
+        car.x = pt2.x - Math.sin(pt2.angle) * car.lat;
+        car.z = pt2.z + Math.cos(pt2.angle) * car.lat;
+        car.angle = pt2.angle;
+        car.vx = Math.cos(car.angle) * car.speed * TRACK_LEN;
+        car.vz = Math.sin(car.angle) * car.speed * TRACK_LEN;
+      });
+      if (racing) {
+        var winner = track.cars.filter(function (c) { return c.lap > track.lapsToWin; })[0];
+        if (winner) {
+          track.phase = "finished";
+          toast("🏁 " + winner.name + " wins the Nexus Grand Prix!");
+          if (winner.isPlayer) { sim.coins += 150; sim.fun = 100; saveSim(); }
+        }
+      }
+      fp.moving = track.playerDriving && Math.abs(track.cars[0].speed || 0) > 2;
+      updateTrackHud();
+    }
+    function completeLap(car) {
+      var lapTime = track.raceTime - car.lapStart;
+      if (car.lap >= 1 && lapTime > 5) {
+        car.lastLap = lapTime;
+        if (!car.bestLap || lapTime < car.bestLap) car.bestLap = lapTime;
+      }
+      car.lap++; car.lapStart = track.raceTime;
+      if (car.isPlayer) toast("🏁 Lap " + Math.min(car.lap, track.lapsToWin) + "/" + track.lapsToWin + " · last " + fmtTime(car.lastLap) + " · best " + fmtTime(car.bestLap));
+    }
+    var trackEl = null;
+    function ensureTrackHud() {
+      if (trackEl) return trackEl;
+      trackEl = document.createElement("div"); trackEl.className = "nfp-track"; trackEl.hidden = true;
+      trackEl.innerHTML = '<div class="nfp-track-info"></div><div class="nfp-leaderboard"></div>' +
+        '<div class="nfp-dash-btns"><button type="button" data-track="join">🏎️ Join Race</button>' +
+        '<button type="button" data-track="start">🚦 Start Race</button>' +
+        '<button type="button" data-track="cam">🎥 Spectate Cam</button>' +
+        '<button type="button" data-track="exit">E Exit Track</button></div>';
+      fpHud.appendChild(trackEl);
+      trackEl.addEventListener("click", function (ev) {
+        var b = ev.target.closest("[data-track]"); if (!b) return;
+        if (b.dataset.track === "join") joinRace();
+        else if (b.dataset.track === "start") startRace();
+        else if (b.dataset.track === "exit") exitTrack();
+        else if (b.dataset.track === "cam") cycleTrackCam();
+      });
+      return trackEl;
+    }
+    function cycleTrackCam() {
+      var modes = track.playerDriving ? ["chase", "hood", "orbit"] : ["trackside", "chaseLeader", "onboardAI", "overview"];
+      var cur = track.playerDriving ? fp.camMode : track.camMode;
+      var next = modes[(modes.indexOf(cur) + 1) % modes.length];
+      if (track.playerDriving) { fp.camMode = next; fp.chase = next === "chase"; }
+      else track.camMode = next;
+      toast("🎥 Camera: " + next);
+    }
+    function updateTrackHud() {
+      ensureTrackHud();
+      trackEl.hidden = fp.mode !== "track";
+      if (fp.mode !== "track") return;
+      var player = track.cars[0];
+      var pos = trackLeaderboard().indexOf(player) + 1;
+      var lights = track.phase === "countdown" ? "🔴".repeat(Math.max(1, Math.ceil(track.timer))) + " start lights"
+        : track.phase === "racing" ? "🟢 Racing · " + fmtTime(track.raceTime)
+        : track.phase === "finished" ? "🏁 Finished" : "👀 Spectating AI demo laps";
+      trackEl.querySelector(".nfp-track-info").textContent =
+        "🏁 Nexus Grand Circuit · " + lights + " · You P" + pos + " · Lap " + Math.min(player.lap, track.lapsToWin) + "/" + track.lapsToWin +
+        " · Last " + fmtTime(player.lastLap) + " · Best " + fmtTime(player.bestLap) +
+        " · " + Math.round(Math.abs(player.speed || 0) * 0.85) + " mph · cam " + (track.playerDriving ? fp.camMode : track.camMode);
+      trackEl.querySelector(".nfp-leaderboard").innerHTML = trackLeaderboard().map(function (c, i) {
+        return '<div class="' + (c.isPlayer ? "me" : "") + '">P' + (i + 1) + " " + c.name + " · Lap " + Math.min(c.lap, track.lapsToWin) + "</div>";
+      }).join("");
+    }
+    function setTrackCam() {
+      var leader = trackLeaderboard()[0], player = track.cars[0];
+      if (track.playerDriving) {
+        if (fp.camMode === "orbit") {
+          var oa = player.angle + Math.PI + fp.camYaw * 2.2;
+          cam.x = player.x + Math.cos(oa) * 86; cam.z = player.z + Math.sin(oa) * 86;
+          cam.angle = Math.atan2(player.z - cam.z, player.x - cam.x); cam.eye = 48;
+        } else if (fp.camMode === "hood") {
+          cam.x = player.x + Math.cos(player.angle) * 14; cam.z = player.z + Math.sin(player.angle) * 14;
+          cam.angle = player.angle + fp.camYaw; cam.eye = 27;
+        } else {
+          cam.x = player.x - Math.cos(player.angle) * 68; cam.z = player.z - Math.sin(player.angle) * 68;
+          cam.angle = player.angle + fp.camYaw * 0.35; cam.eye = 40;
+        }
+      } else if (track.camMode === "chaseLeader") {
+        cam.x = leader.x - Math.cos(leader.angle) * 72; cam.z = leader.z - Math.sin(leader.angle) * 72;
+        cam.angle = leader.angle; cam.eye = 42;
+      } else if (track.camMode === "onboardAI") {
+        cam.x = leader.x + Math.cos(leader.angle) * 12; cam.z = leader.z + Math.sin(leader.angle) * 12;
+        cam.angle = leader.angle; cam.eye = 28;
+      } else if (track.camMode === "overview") {
+        cam.x = 0; cam.z = 620; cam.angle = -Math.PI / 2; cam.eye = 260;
+      } else { /* trackside: fixed cameras near leader sector */
+        var pt = trackPoint(leader.s);
+        cam.x = pt.x - Math.sin(pt.angle) * 130; cam.z = pt.z + Math.cos(pt.angle) * 130;
+        cam.angle = Math.atan2(leader.z - cam.z, leader.x - cam.x); cam.eye = 54;
+      }
+      fp.horizon = track.camMode === "overview" && !track.playerDriving ? 300 : 186 + fp.pitch;
+    }
+    function drawTrack(t) {
+      setTrackCam();
+      var scene = resolveScene(), lit = scene.lit;
+      var g = ctx.createLinearGradient(0, 0, 0, Math.max(80, fp.horizon + 80));
+      g.addColorStop(0, scene.pal[0]); g.addColorStop(1, scene.pal[1]);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);
+      if (lit) for (var si = 0; si < 90; si++) { var st = stars[si]; ctx.globalAlpha = 0.6; circle(st.x, st.y * 0.8, st.r, "#fff"); }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = lit ? "#17301f" : "#2e7d46"; ctx.fillRect(0, fp.horizon, VW, VH - fp.horizon);
+      groundQuad(-950, -620, 950, 620, lit ? "#1d4030" : "#35934f");
+      /* track ribbon + curbs + pit lane */
+      var segs = quality.level === 2 ? 140 : 90;
+      for (var i = 0; i < segs; i++) {
+        var s1 = i / segs, s2 = (i + 1) / segs;
+        var a = trackPoint(s1), b = trackPoint(s2);
+        function edge(pt, lat) { return fpProject(pt.x - Math.sin(pt.angle) * lat, pt.z + Math.cos(pt.angle) * lat, 0, true); }
+        var l1 = edge(a, -38), r1 = edge(a, 38), l2 = edge(b, -38), r2 = edge(b, 38);
+        if (l1 && r1 && l2 && r2 && Math.max(l1.fwd, r1.fwd) < 1500) {
+          fpPoly([l1, r1, r2, l2], i % 2 ? "#3c424c" : "#434a55");
+          var cl1 = edge(a, -42), cl2 = edge(b, -42), cr1 = edge(a, 42), cr2 = edge(b, 42);
+          fpPoly([cl1, l1, l2, cl2], i % 2 ? "#d9534f" : "#f2f2f2");
+          fpPoly([r1, cr1, cr2, r2], i % 2 ? "#f2f2f2" : "#d9534f");
+        }
+      }
+      /* start/finish line + gantry */
+      var start = trackPoint(0);
+      for (var sq = 0; sq < 8; sq++) {
+        var lat1 = -38 + sq * 9.5;
+        var p1 = fpProject(start.x - Math.sin(start.angle) * lat1, start.z + Math.cos(start.angle) * lat1, 0, true);
+        var p2 = fpProject(start.x - Math.sin(start.angle) * (lat1 + 9.5), start.z + Math.cos(start.angle) * (lat1 + 9.5), 0, true);
+        var p3 = fpProject(start.x + Math.cos(start.angle) * 12 - Math.sin(start.angle) * (lat1 + 9.5), start.z + Math.sin(start.angle) * 12 + Math.cos(start.angle) * (lat1 + 9.5), 0, true);
+        var p4 = fpProject(start.x + Math.cos(start.angle) * 12 - Math.sin(start.angle) * lat1, start.z + Math.sin(start.angle) * 12 + Math.cos(start.angle) * lat1, 0, true);
+        if (p1 && p2 && p3 && p4) fpPoly([p1, p2, p3, p4], sq % 2 ? "#111" : "#fff");
+      }
+      label3d(start.x, start.z, 74, "🏁 START / FINISH", 10);
+      /* grandstand + pit buildings + trees */
+      var gs = trackPoint(0.03);
+      drawBox(gs.x - Math.sin(gs.angle) * -120, gs.z + Math.cos(gs.angle) * -120, 260, 54, 64, gs.angle, "#33506e", "#24384c");
+      label3d(gs.x - Math.sin(gs.angle) * -120, gs.z + Math.cos(gs.angle) * -120, 82, "🏟️ GRANDSTAND", 10);
+      var pit = trackPoint(0.965);
+      drawBox(pit.x - Math.sin(pit.angle) * 105, pit.z + Math.cos(pit.angle) * 105, 300, 42, 38, pit.angle, "#5a4a6e", "#40345a");
+      label3d(pit.x - Math.sin(pit.angle) * 105, pit.z + Math.cos(pit.angle) * 105, 54, "🔧 PIT LANE", 9);
+      groundQuad(pit.x - 170, pit.z + 62, pit.x + 170, pit.z + 88, "#4a5058");
+      [[0.18, "Turn 1"], [0.38, "Back Straight"], [0.55, "Hairpin"], [0.74, " Esses"], [0.9, "Final Corner"]].forEach(function (c) {
+        var pt = trackPoint(c[0]); label3d(pt.x, pt.z, 42, c[1], 8);
+      });
+      for (var ti = 0; ti < 26; ti++) {
+        var tp = trackPoint(ti / 26), side = ti % 2 ? 86 : -86;
+        var tx = tp.x - Math.sin(tp.angle) * side, tz = tp.z + Math.cos(tp.angle) * side;
+        var pr = fpProject(tx, tz, 0);
+        if (!pr || pr.fwd > 900 || pr.x < -80 || pr.x > VW + 80) continue;
+        var ts = Math.min(6, pr.scale);
+        ctx.fillStyle = "#5a4030"; ctx.fillRect(pr.x - ts, pr.y - 12 * ts, 2 * ts, 12 * ts);
+        circle(pr.x, pr.y - 20 * ts, 9 * ts, lit ? "#17402a" : "#2e7d46");
+      }
+      /* cars far-to-near (reuse facility car renderer; silver coupe included) */
+      var savedMode = fp.mode, savedCar = fp.car;
+      track.cars.slice().sort(function (a, b) { return dist2(cam.x, cam.z, b.x, b.z) - dist2(cam.x, cam.z, a.x, a.z); })
+        .forEach(function (car) {
+          if (car.isPlayer && track.playerDriving && fp.camMode === "hood") return;
+          fp.mode = "walk"; fp.car = null;
+          drawCar3d(car, t, lit);
+          var pos = trackLeaderboard().indexOf(car) + 1;
+          label3d(car.x, car.z, 34, "P" + pos + " " + car.name.split(" · ")[0], 6);
+        });
+      fp.mode = savedMode; fp.car = savedCar;
+      if (track.playerDriving && fp.camMode === "hood") drawCarCockpit(t);
+      if (track.phase === "countdown") {
+        ctx.fillStyle = "rgba(6,10,18,.45)"; ctx.fillRect(0, 0, VW, VH);
+        for (var li = 0; li < 3; li++) {
+          circle(VW / 2 - 70 + li * 70, VH * 0.3, 27, li < Math.ceil(track.timer) ? "#ff2a3c" : "#3a424c");
+        }
+        ctx.fillStyle = "#fff"; ctx.font = "900 34px system-ui, Arial"; ctx.textAlign = "center";
+        ctx.fillText("GET READY…", VW / 2, VH * 0.3 + 82);
+      }
+      drawWeatherFx(t);
+      var vg = ctx.createRadialGradient(VW / 2, VH / 2, VH * 0.45, VW / 2, VH / 2, VW * 0.62);
+      vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,.38)");
+      ctx.fillStyle = vg; ctx.fillRect(0, 0, VW, VH);
     }
 
     /* ---- clicking / hovering: people first, then buildings ---- */
@@ -1877,7 +3872,17 @@
           ? { name: fp.person.name, x: Math.round(fp.x), z: Math.round(fp.z), angle: fp.angle }
           : null;
       },
-      people: people.map(function (p) { return { name: p.name, role: p.role }; })
+      people: people.map(function (p) { return { name: p.name, role: p.role, routine: routineFor(p) }; }),
+      worldState: function () {
+        return { mode: fp.mode, x: Math.round(fp.x), z: Math.round(fp.z), floor: fp.floor,
+          car: fp.car ? fp.car.model : null, droneAlt: Math.round(drone.alt), battery: Math.round(drone.battery),
+          space: { phase: space.phase, body: space.body, fuel: Math.round(space.fuel), surface: space.surface },
+          track: { phase: track.phase, camMode: track.camMode, driving: track.playerDriving, leaderboard: trackLeaderboard().map(function(c){return c.name;}) },
+          inventory: fp.inventory.slice(), quests: Object.assign({}, fp.questFlags), prompt: fp.prompt ? fp.prompt.label : null };
+      },
+      interact: interact, useHeld: useHeld,
+      teleport: function (x, z) { if (fp.mode === "walk") { fp.x = clamp(x, 18, VW - 18); fp.z = clamp(z, 10, 305); } },
+      launchRocket: launchRocket, travelTo: travelTo, landSpace: landSpace, returnEarth: returnEarth
     };
   }
 

@@ -94,7 +94,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
         <a class="g-app" href="/memory"><span class="g-app-icon" style="--c:#00acc1">🧠</span>Twin Memory</a>
         <a class="g-app" href="/developers"><span class="g-app-icon" style="--c:#fbbc05">🔑</span>API</a>
         <a class="g-app" href="/thoughtmap"><span class="g-app-icon" style="--c:#c084fc">🧠</span>4D Thought-Map</a>
-        <a class="g-app" href="#quantum"><span class="g-app-icon" style="--c:#00bfa5">⚛️</span>Quantum 24889</a>
+        <a class="g-app" href="#quantum"><span class="g-app-icon" style="--c:#00bfa5">⚛️</span>Quantum 24959</a>
         <a class="g-app" href="/flagship"><span class="g-app-icon" style="--c:#c084fc">🚀</span>Flagship</a>
         <a class="g-app" href="/playground"><span class="g-app-icon" style="--c:#f472b6">🪐</span>Playground</a>
         <a class="g-app" href="/reality"><span class="g-app-icon" style="--c:#34d399">🌌</span>Reality</a>
@@ -162,7 +162,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
       <button type="button" id="presidentBrainstorm" class="president-pill"><span aria-hidden="true">💡</span> Brainstorm</button>
       <button type="button" id="luckyBtn" class="president-pill">I&rsquo;m Feeling Lucky</button>
       <a class="president-pill" href="/thoughtmap"><span aria-hidden="true">🧠</span> 4D Thought-Map</a>
-      <a class="president-pill" href="#quantum"><span aria-hidden="true">⚛️</span> Quantum — 24889</a>
+      <a class="president-pill" href="#quantum"><span aria-hidden="true">⚛️</span> Quantum — 24959</a>
       <a class="president-pill" href="/flagship"><span aria-hidden="true">🚀</span> Flagship 12</a>
       <a class="president-pill" href="/playground"><span aria-hidden="true">🪐</span> Playground 10</a>
       <a class="president-pill" href="/reality"><span aria-hidden="true">🌌</span> Reality Simulator</a>
@@ -224,14 +224,14 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
     </div>
     <div class="trending-row" aria-label="Trending searches"><span>🔥 Trending:</span><span id="trendingPills"></span></div>
     </details>
-    <div class="president-facility-head"><h2>The NEXUS® Facility</h2><p>Our animated campus — click a building to go there, tap a person to talk. Background, holiday and brightness controls are in its header.</p></div>
+    <div class="president-facility-head"><h2>The NEXUS® Facility</h2><p>Sim-game campus in a search engine — tap a person, go first-person: drive cars 🚗, fly drone 🛸, enter buildings/house 🏠, launch rocket 🚀 to Moon/Mars. Weather, quests, map in its header/HUD.</p></div>
     <div id="nexusFacility" aria-label="NEXUS facility"></div>
   </section>
 
   <section class="quantum-section" id="quantum" aria-labelledby="quantumTitle">
     <div class="quantum-head">
-      <h2 id="quantumTitle">⚛️ Quantum — 24889</h2>
-      <p>24889 tools, games, themes and explorers — your 120 + 24769 more, including hidden secrets, flagship, playground, Reality Simulator, Nexus Store, unlimited API keys and Nexus Anti-Abuse. Tap one — everything runs right here.</p>
+      <h2 id="quantumTitle">⚛️ Quantum — 24959</h2>
+      <p>24959 tools, games, themes and explorers — your 120 + 24839 more, including hidden secrets, flagship, playground, Reality Simulator, Nexus Store, unlimited API keys, Nexus Anti-Abuse and the Facility Interactive World (cars, drone, interiors, rocket to Moon/Mars, house, weather, sim-life). Tap one — everything runs right here.</p>
     </div>
     <div id="nexusQuantum" aria-label="Quantum tools"></div>
   </section>
@@ -653,7 +653,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
 /* Quantum packs lazy-load (keeps homepage fast): load when section nears screen or on demand */
 window.loadQuantum = function () {
   if (window.__quantumPromise) return window.__quantumPromise;
-  var files = ["/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/quantum-flagship.js", "/quantum-reality.js", "/quantum.js"];
+  var files = ["/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/quantum-flagship.js", "/quantum-reality.js", "/quantum-facility.js", "/quantum.js"];
   window.__quantumPromise = files.reduce(function (chain, src) {
     return chain.then(function () {
       return new Promise(function (resolve) {
