@@ -1,0 +1,49 @@
+/* 🎵🐝👣 Nexus Flagship senses — Synesthesia / Hive-Mind / Ghost-Echo (dark only, fse- prefix) */
+.fse-chips{margin-top:10px}
+.fse-canvas{margin-top:14px}
+.fse-vol{margin-top:10px;color:var(--fs-muted);font-size:13px}
+.fse-vol .fs-slider{margin-top:6px}
+.fse-swatches{display:flex;gap:8px;margin:10px 0 4px}
+.fse-swatch{width:26px;height:26px;border-radius:50%;border:1px solid var(--fs-border);box-shadow:0 0 12px rgba(120,178,255,.35)}
+.fse-intensity{margin:10px 0 6px;max-width:420px}
+
+/* Hive-Mind */
+.fse-hive-status{margin-top:12px;color:var(--fs-text);font-size:15px;line-height:1.5}
+.fse-dot{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:middle;margin-right:2px}
+.fse-dot-on{background:var(--fs-gold);box-shadow:0 0 10px var(--fs-gold)}
+.fse-dot-off{background:var(--fs-border)}
+.fse-hive-share{margin-top:14px}
+.fse-feed-title{margin:18px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:1.1px;color:var(--fs-accent2)}
+.fse-discovery{display:block;width:100%;box-sizing:border-box;text-align:left;background:var(--fs-card2);border:1px solid var(--fs-border);border-radius:14px;color:var(--fs-text);padding:11px 14px;margin:0 0 8px;font-size:14px;line-height:1.45;cursor:pointer}
+.fse-discovery:hover{border-color:var(--fs-gold)}
+.fse-when{color:var(--fs-muted);font-size:12px}
+
+/* Ghost-Echo Trails */
+.fse-ghost-empty{margin-top:16px;border:1px dashed var(--fs-border);border-radius:16px;padding:20px;text-align:center;color:var(--fs-muted);line-height:1.6;background:rgba(192,132,252,.05)}
+.fse-trail{list-style:none;margin:14px 0 4px;padding:6px 0 6px 26px;position:relative}
+.fse-trail::before{content:"";position:absolute;left:11px;top:8px;bottom:8px;width:2px;background:linear-gradient(180deg,rgba(192,132,252,.05),rgba(192,132,252,.55),rgba(120,178,255,.05));border-radius:2px}
+.fse-foot{position:relative;margin:0 0 14px}
+.fse-foot:nth-child(even){margin-left:34px}
+.fse-foot-mark{position:absolute;left:-26px;top:8px;font-size:15px;opacity:.85;filter:drop-shadow(0 0 6px rgba(192,132,252,.8))}
+.fse-foot:nth-child(even) .fse-foot-mark{transform:scaleX(-1) rotate(14deg)}
+.fse-foot:nth-child(odd) .fse-foot-mark{transform:rotate(-10deg)}
+.fse-foot-card{background:var(--fs-card2);border:1px solid var(--fs-border);border-radius:16px;padding:13px 15px;box-shadow:0 0 18px rgba(192,132,252,.08)}
+.fse-foot-note{line-height:1.55;word-break:break-word}
+.fse-foot-chips{margin-top:10px}
+.fse-trail-chip{opacity:.92}
+.fse-trail-chip:hover{border-color:var(--fs-accent2)}
+.fse-ghost-form{margin-top:20px;border-top:1px solid var(--fs-border);padding-top:4px}
+.fse-count{text-align:right;color:var(--fs-muted);font-size:12px;margin:4px 2px 10px}
+.fse-ghost-trail{width:100%;box-sizing:border-box}
+.fse-ghost-actions{margin-top:12px}
+.fse-ghost-hint{margin-top:0;flex:1;min-width:220px}
+.fse-ghost-msg{margin-top:10px;line-height:1.5}
+.fse-ok{color:var(--fs-good)}
+
+@media(max-width:640px){
+  .fse-foot:nth-child(even){margin-left:14px}
+  .fse-swatch{width:22px;height:22px}
+}
+@media(prefers-reduced-motion:reduce){
+  .fse-dot-on{box-shadow:none}
+}

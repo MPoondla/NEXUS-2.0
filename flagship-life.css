@@ -1,0 +1,192 @@
+/* 🌱 Nexus Flagship — Life pack: Self-Mutating UI v2 · Reality-Stitcher · Living Organism
+   Prefix fl- · mutation classes fs-mutate-* · dark always (every mode is a dark theme).
+   Layers ON TOP of chameleon.js palette theming: this file mutates layout, typography,
+   radius, borders and hover physics — chameleon keeps owning ambient glow/palette. */
+
+/* ---------- shared fl- bits ---------- */
+.fl-status{margin-top:12px;color:var(--fs-muted);font-size:14px;line-height:1.5}
+.fl-status strong{color:var(--fs-text)}
+.fl-chip-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.fl-chip-on{border-color:var(--fs-accent)!important;color:var(--fs-accent)!important;box-shadow:0 0 0 1px var(--fs-accent) inset}
+.fl-toggle{display:inline-flex;align-items:center;gap:9px;cursor:pointer;font-size:15px;color:var(--fs-text);user-select:none}
+.fl-toggle input{width:20px;height:20px;accent-color:var(--fs-accent);cursor:pointer}
+.fl-preview{margin-top:16px;border:1px dashed var(--fs-border);border-radius:16px;padding:16px;background:var(--fs-card2)}
+.fl-preview h3{margin:0 0 6px;font-size:20px}
+.fl-preview p{margin:0 0 12px;color:var(--fs-muted);line-height:1.55}
+
+/* ---------- Reality-Stitcher ---------- */
+.fl-stitch-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px;margin-top:16px}
+.fl-panel{background:var(--fs-card2);border:1px solid var(--fs-border);border-radius:16px;padding:16px;min-width:0;overflow:hidden}
+.fl-panel-wide{grid-column:1/-1}
+.fl-panel-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.fl-panel-head h3{margin:0;font-size:17px}
+.fl-source{margin-left:auto;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--fs-accent2);border:1px solid var(--fs-border);border-radius:999px;padding:3px 9px;white-space:nowrap}
+.fl-panel p{line-height:1.6;margin:0 0 10px}
+.fl-panel a{color:var(--fs-accent)}
+.fl-type-badge{display:inline-block;border:1px solid var(--fs-accent);color:var(--fs-accent);border-radius:999px;padding:3px 11px;font-size:12px;margin-top:12px}
+.fl-loading{color:var(--fs-muted);font-size:14px}
+.fl-loading::after{content:"…";animation:fl-dots 1.2s steps(4) infinite}
+@keyframes fl-dots{0%{opacity:.2}50%{opacity:1}100%{opacity:.2}}
+.fl-web-list{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.fl-web-list a{font-weight:700;text-decoration:none}
+.fl-web-list a:hover{text-decoration:underline}
+.fl-domain{color:var(--fs-good);font-size:12px}
+.fl-snippet{color:var(--fs-muted);font-size:13px;line-height:1.5;margin-top:2px}
+.fl-wiki-thumb{float:right;width:110px;max-width:38%;border-radius:12px;margin:0 0 8px 12px;border:1px solid var(--fs-border)}
+.fl-map{width:100%;height:260px;border:1px solid var(--fs-border);border-radius:12px;background:#101114}
+.fl-weather-big{font-size:42px;font-weight:700;line-height:1.1}
+.fl-weather-days{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.fl-weather-day{border:1px solid var(--fs-border);border-radius:12px;padding:8px 10px;font-size:12px;color:var(--fs-muted);text-align:center}
+.fl-weather-day strong{display:block;color:var(--fs-text);font-size:13px}
+.fl-stock{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--fs-border)}
+.fl-stock:last-child{border-bottom:0}
+.fl-stock-sym{font-weight:700;font-size:17px;min-width:86px}
+.fl-stock-price{font-size:20px;font-weight:700}
+.fl-up{color:var(--fs-good)}.fl-down{color:var(--fs-bad)}
+.fl-spark{flex:1;min-width:110px;height:38px}
+.fl-images{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+.fl-images a{display:block;border-radius:12px;overflow:hidden;border:1px solid var(--fs-border);background:#101114}
+.fl-images img{width:100%;height:96px;object-fit:cover;display:block}
+.fl-images span{display:block;font-size:11px;color:var(--fs-muted);padding:6px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fl-ai-text{white-space:pre-wrap;line-height:1.65}
+.fl-sources{font-size:12px;color:var(--fs-muted);margin-top:10px;line-height:1.7;word-break:break-word}
+
+/* ---------- Living Organism ---------- */
+.fl-org{display:grid;grid-template-columns:230px 1fr;gap:20px;align-items:start;margin-top:6px}
+@media(max-width:640px){.fl-org{grid-template-columns:1fr}}
+.fl-org-stage{text-align:center;background:radial-gradient(ellipse at 50% 60%,rgba(120,178,255,.14),transparent 70%);border:1px solid var(--fs-border);border-radius:20px;padding:18px 10px 12px}
+.fl-org-avatar{display:inline-block;animation:fl-breathe 3.6s ease-in-out infinite;transform-origin:50% 62%}
+.fl-org-sleeping .fl-org-avatar{animation-duration:6.5s}
+@keyframes fl-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
+.fl-org-zzz{font-size:20px;color:var(--fs-accent2);min-height:26px;letter-spacing:3px}
+.fl-org-name{font-size:20px;font-weight:700;margin-top:2px}
+.fl-org-personality{color:var(--fs-accent2);font-size:13px;margin-top:2px}
+.fl-org-stats{display:grid;gap:12px}
+.fl-stat-row{display:grid;grid-template-columns:118px 1fr 64px;gap:10px;align-items:center;font-size:13px;color:var(--fs-muted)}
+.fl-stat-row strong{color:var(--fs-text);text-align:right;font-size:13px}
+.fl-org-meta{display:flex;gap:8px;flex-wrap:wrap}
+.fl-org-meta span{border:1px solid var(--fs-border);border-radius:999px;padding:5px 12px;font-size:13px;color:var(--fs-muted)}
+.fl-org-meta strong{color:var(--fs-text)}
+.fl-speech{margin-top:14px;background:var(--fs-card2);border:1px solid var(--fs-border);border-radius:16px;padding:14px 16px;line-height:1.6;white-space:pre-wrap;position:relative}
+.fl-speech::before{content:"💬 Nexi";display:block;font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--fs-accent2);margin-bottom:6px}
+.fl-feed-log{margin:12px 0 0;padding:0;list-style:none;display:grid;gap:6px;font-size:13px;color:var(--fs-muted)}
+.fl-feed-log li{border-left:3px solid var(--fs-border);padding-left:10px;line-height:1.45}
+.fl-org-home{display:flex;align-items:center;gap:14px;border:1px solid var(--fs-border,#3c4043);border-radius:18px;padding:12px 16px;background:rgba(32,33,36,.85);color:#e8eaed;text-decoration:none;max-width:520px}
+.fl-org-home:hover{border-color:var(--fs-accent,#78b2ff)}
+.fl-org-home .fl-org-avatar{flex:0 0 auto}
+.fl-org-home-text{line-height:1.45;font-size:14px;color:#9aa0a6}
+.fl-org-home-text strong{color:#e8eaed;font-size:16px;display:block}
+.fl-org-home-energy{display:block;height:8px;border-radius:999px;background:#303134;overflow:hidden;margin-top:6px;min-width:150px}
+.fl-org-home-energy>i{display:block;height:100%;background:linear-gradient(90deg,#34d399,#78b2ff);border-radius:999px;transition:width .6s ease}
+
+/* =====================================================================
+   SELF-MUTATING INTERFACE v2 — body.fs-mutate-<mode>
+   Each mode re-skins typography, radius, borders, spacing + hover physics.
+   All backgrounds stay dark. Smooth transitions between mutations.
+   ===================================================================== */
+body[class*="fs-mutate-"]{--fl-lift:-3px;--fl-tilt:-.4deg;--fl-radius:16px;--fl-font:Arial,Helvetica,sans-serif;--fl-display:Arial,Helvetica,sans-serif;
+  font-family:var(--fl-font);transition:background .7s ease,color .7s ease}
+body[class*="fs-mutate-"] .fs-section,body[class*="fs-mutate-"] .fs-card,body[class*="fs-mutate-"] .fl-panel,
+body[class*="fs-mutate-"] .fs-btn,body[class*="fs-mutate-"] .fs-chip,body[class*="fs-mutate-"] .fs-input,
+body[class*="fs-mutate-"] .fs-textarea,body[class*="fs-mutate-"] .fl-preview,body[class*="fs-mutate-"] .fl-speech{
+  border-radius:var(--fl-radius);font-family:var(--fl-font);
+  transition:background .6s ease,color .6s ease,border-color .6s ease,border-radius .6s ease,box-shadow .35s ease,transform .25s ease}
+body[class*="fs-mutate-"] h1,body[class*="fs-mutate-"] h2,body[class*="fs-mutate-"] h3{font-family:var(--fl-display);transition:color .6s ease,letter-spacing .6s ease}
+body[class*="fs-mutate-"] .fs-card:hover,body[class*="fs-mutate-"] .fl-panel:hover{
+  transform:translateY(var(--fl-lift)) rotate(var(--fl-tilt));border-color:var(--fs-accent)}
+body[class*="fs-mutate-"] .fs-btn:hover,body[class*="fs-mutate-"] .fs-chip:hover{transform:translateY(-2px)}
+body[class*="fs-mutate-"] .fs-btn:active,body[class*="fs-mutate-"] .fs-chip:active{transform:translateY(0) scale(.98)}
+
+/* 💻 hacker — terminal green mono + scanlines */
+body.fs-mutate-hacker{--fs-bg:#020a04;--fs-card:#04140a;--fs-card2:#061b0e;--fs-text:#b6ffce;--fs-muted:#5da873;--fs-border:#14532d;
+  --fs-accent:#22ff88;--fs-accent2:#00e5ff;--accent:#22ff88;--accent2:#00e5ff;--blue:#22ff88;
+  --fl-font:"Cascadia Code",Consolas,"Courier New",monospace;--fl-display:"Cascadia Code",Consolas,"Courier New",monospace;
+  --fl-radius:4px;--fl-lift:-2px;--fl-tilt:0deg;background:#020a04;color:#b6ffce}
+body.fs-mutate-hacker::after{content:"";position:fixed;inset:0;z-index:9998;pointer-events:none;
+  background:repeating-linear-gradient(0deg,rgba(34,255,136,.045) 0 1px,transparent 1px 3px)}
+body.fs-mutate-hacker .fs-section,body.fs-mutate-hacker .fl-panel{box-shadow:0 0 0 1px #14532d,0 0 22px rgba(34,255,136,.12)}
+body.fs-mutate-hacker h2::before{content:"> "}
+body.fs-mutate-hacker .fs-input{background:#020a04}
+body.fs-mutate-hacker .fs-btn{color:#02150a;text-transform:uppercase;letter-spacing:1px}
+
+/* 📜 parchment — warm dark sepia serif (still dark, never cream) */
+body.fs-mutate-parchment{--fs-bg:#171008;--fs-card:#211708;--fs-card2:#2a1d0c;--fs-text:#f0dfc0;--fs-muted:#bfa77e;--fs-border:#6b4f26;
+  --fs-accent:#e3b341;--fs-accent2:#d98e4a;--accent:#e3b341;--accent2:#d98e4a;--blue:#e3b341;
+  --fl-font:Georgia,"Times New Roman",serif;--fl-display:"Palatino Linotype",Georgia,serif;
+  --fl-radius:6px;--fl-lift:-2px;--fl-tilt:.25deg;background:#171008;color:#f0dfc0;line-height:1.65}
+body.fs-mutate-parchment .fs-section{border:3px double #6b4f26;box-shadow:inset 0 0 60px rgba(227,179,65,.06)}
+body.fs-mutate-parchment h2{letter-spacing:.5px;font-variant:small-caps}
+body.fs-mutate-parchment .fs-input{background:#171008;font-style:italic}
+body.fs-mutate-parchment .fs-btn{color:#241703}
+
+/* 🌊 ocean — deep sea, big soft radius, gentle bob */
+body.fs-mutate-ocean{--fs-bg:#03141d;--fs-card:#06222f;--fs-card2:#08303f;--fs-text:#d9f6ff;--fs-muted:#8fc3d4;--fs-border:#155e75;
+  --fs-accent:#22d3ee;--fs-accent2:#2dd4bf;--accent:#22d3ee;--accent2:#2dd4bf;--blue:#22d3ee;
+  --fl-font:"Segoe UI",Arial,Helvetica,sans-serif;--fl-display:"Segoe UI",Arial,Helvetica,sans-serif;
+  --fl-radius:26px;--fl-lift:-5px;--fl-tilt:-.6deg;
+  background:linear-gradient(180deg,#041c2a,#020d14 70%);color:#d9f6ff}
+body.fs-mutate-ocean .fs-section{box-shadow:0 18px 40px rgba(34,211,238,.10)}
+body.fs-mutate-ocean .fs-card:hover,body.fs-mutate-ocean .fl-panel:hover{animation:fl-bob 1.6s ease-in-out infinite}
+@keyframes fl-bob{0%,100%{transform:translateY(-4px) rotate(-.5deg)}50%{transform:translateY(-7px) rotate(.5deg)}}
+
+/* 🚀 space — starfield, wide-tracked headings, violet glow */
+body.fs-mutate-space{--fs-bg:#050510;--fs-card:#0c0c22;--fs-card2:#12122e;--fs-text:#e6e9ff;--fs-muted:#9aa3d0;--fs-border:#2e2e5e;
+  --fs-accent:#a78bfa;--fs-accent2:#67e8f9;--accent:#a78bfa;--accent2:#67e8f9;--blue:#a78bfa;
+  --fl-font:"Segoe UI",Arial,Helvetica,sans-serif;--fl-display:"Segoe UI",Arial,Helvetica,sans-serif;
+  --fl-radius:18px;--fl-lift:-4px;--fl-tilt:.4deg;color:#e6e9ff;
+  background:radial-gradient(1px 1px at 12% 22%,#fff,transparent),radial-gradient(1px 1px at 68% 12%,#cdd6ff,transparent),
+    radial-gradient(1.5px 1.5px at 84% 38%,#fff,transparent),radial-gradient(1px 1px at 34% 64%,#a5b4fc,transparent),
+    radial-gradient(1px 1px at 52% 84%,#fff,transparent),radial-gradient(1.5px 1.5px at 92% 78%,#e0e7ff,transparent),
+    radial-gradient(1px 1px at 6% 88%,#cdd6ff,transparent),linear-gradient(180deg,#070718,#03030c)}
+body.fs-mutate-space h1,body.fs-mutate-space h2{letter-spacing:2.5px;text-transform:uppercase}
+body.fs-mutate-space .fs-section{box-shadow:0 0 34px rgba(167,139,250,.16)}
+body.fs-mutate-space .fs-btn{color:#150a33;box-shadow:0 0 16px rgba(167,139,250,.55)}
+
+/* 🎵 neon — club glow, magenta/cyan, uppercase display */
+body.fs-mutate-neon{--fs-bg:#12041c;--fs-card:#1c0730;--fs-card2:#250a3d;--fs-text:#ffe9fb;--fs-muted:#d8a7e8;--fs-border:#7e22ce;
+  --fs-accent:#ff2fb3;--fs-accent2:#00e5ff;--accent:#ff2fb3;--accent2:#00e5ff;--blue:#ff2fb3;
+  --fl-font:"Segoe UI",Arial,Helvetica,sans-serif;--fl-display:"Arial Black",Arial,sans-serif;
+  --fl-radius:14px;--fl-lift:-4px;--fl-tilt:-.8deg;background:radial-gradient(ellipse at 50% -10%,#3b0764,#0d0218 65%);color:#ffe9fb}
+body.fs-mutate-neon h1,body.fs-mutate-neon h2{text-transform:uppercase;letter-spacing:1px;text-shadow:0 0 12px rgba(255,47,179,.75),0 0 30px rgba(0,229,255,.4)}
+body.fs-mutate-neon .fs-section{box-shadow:0 0 0 1px #7e22ce,0 0 26px rgba(255,47,179,.25)}
+body.fs-mutate-neon .fs-btn{color:#fff;box-shadow:0 0 18px rgba(255,47,179,.65)}
+body.fs-mutate-neon .fs-chip:hover{box-shadow:0 0 14px rgba(0,229,255,.55)}
+
+/* ⚪ minimal — flat, quiet, thin lines, generous calm */
+body.fs-mutate-minimal{--fs-bg:#111113;--fs-card:#17171a;--fs-card2:#1b1b1f;--fs-text:#ececee;--fs-muted:#9c9ca3;--fs-border:#2c2c31;
+  --fs-accent:#e8eaed;--fs-accent2:#9aa0a6;--accent:#e8eaed;--accent2:#9aa0a6;--blue:#e8eaed;
+  --fl-font:-apple-system,"Segoe UI",Arial,Helvetica,sans-serif;--fl-display:-apple-system,"Segoe UI",Arial,Helvetica,sans-serif;
+  --fl-radius:10px;--fl-lift:-1px;--fl-tilt:0deg;background:#111113;color:#ececee}
+body.fs-mutate-minimal .fs-section,body.fs-mutate-minimal .fl-panel{box-shadow:none}
+body.fs-mutate-minimal h1,body.fs-mutate-minimal h2{font-weight:300;letter-spacing:.3px}
+body.fs-mutate-minimal .fs-btn{color:#111113;font-weight:600}
+
+/* 🪟 retro98 — beveled dark teal, square corners, Tahoma */
+body.fs-mutate-retro98{--fs-bg:#062a2a;--fs-card:#0b3d3d;--fs-card2:#0e4a4a;--fs-text:#e6fff8;--fs-muted:#a7d8d0;--fs-border:#5eead4;
+  --fs-accent:#5eead4;--fs-accent2:#fde68a;--accent:#5eead4;--accent2:#fde68a;--blue:#5eead4;
+  --fl-font:Tahoma,Verdana,Arial,sans-serif;--fl-display:Tahoma,Verdana,Arial,sans-serif;
+  --fl-radius:0px;--fl-lift:-1px;--fl-tilt:0deg;background:#062a2a;color:#e6fff8}
+body.fs-mutate-retro98 .fs-section,body.fs-mutate-retro98 .fl-panel,body.fs-mutate-retro98 .fl-preview{
+  border:2px outset #2dd4bf;box-shadow:4px 4px 0 rgba(0,0,0,.45)}
+body.fs-mutate-retro98 .fs-btn,body.fs-mutate-retro98 .fs-chip{border:2px outset #99f6e4;color:#04211d;background:#5eead4}
+body.fs-mutate-retro98 .fs-btn:active,body.fs-mutate-retro98 .fs-chip:active{border-style:inset;transform:none}
+body.fs-mutate-retro98 .fs-input{background:#04211d;border:2px inset #2dd4bf}
+body.fs-mutate-retro98 h2{text-shadow:2px 2px 0 rgba(0,0,0,.5)}
+
+/* 👑 royal — deep purple + gold, ornate serif display */
+body.fs-mutate-royal{--fs-bg:#160a24;--fs-card:#1f0f33;--fs-card2:#281544;--fs-text:#f7ead0;--fs-muted:#c9b18c;--fs-border:#8a6d2f;
+  --fs-accent:#fbbf24;--fs-accent2:#c084fc;--accent:#fbbf24;--accent2:#c084fc;--blue:#fbbf24;
+  --fl-font:Georgia,"Times New Roman",serif;--fl-display:"Palatino Linotype",Georgia,serif;
+  --fl-radius:12px;--fl-lift:-3px;--fl-tilt:.3deg;background:radial-gradient(ellipse at 50% -10%,#2e1065,#12071f 65%);color:#f7ead0}
+body.fs-mutate-royal .fs-section{border:3px double #8a6d2f;box-shadow:0 0 30px rgba(251,191,36,.14)}
+body.fs-mutate-royal h1,body.fs-mutate-royal h2{letter-spacing:1.5px;text-shadow:0 0 16px rgba(251,191,36,.35)}
+body.fs-mutate-royal .fs-btn{color:#2a1a02;background:linear-gradient(180deg,#fde68a,#f59e0b)}
+
+/* reduced motion: no physics, no breathing, no bob — colors/type still mutate */
+@media(prefers-reduced-motion:reduce){
+  body[class*="fs-mutate-"] *,body[class*="fs-mutate-"]{transition:none!important;animation:none!important}
+  body[class*="fs-mutate-"] .fs-card:hover,body[class*="fs-mutate-"] .fl-panel:hover,
+  body[class*="fs-mutate-"] .fs-btn:hover,body[class*="fs-mutate-"] .fs-chip:hover{transform:none}
+  .fl-org-avatar,.fl-loading::after{animation:none}
+  .fl-org-home-energy>i{transition:none}
+}

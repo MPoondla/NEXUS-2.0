@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>🕵️ Nexus Secret Vault</title>
+<link rel="stylesheet" href="/secrets.css">
+<style>body{background:#131318;margin:0}</style>
+</head>
+<body>
+<main class="vault-wrap">
+  <div id="roomHead"></div>
+  <nav class="vault-rooms" aria-label="Secret rooms">
+    <a href="/">← Nexus home</a>
+    <a href="/vault-7f3k">🔐 The Vault</a>
+    <a href="/moonbase-42">🌕 Moonbase 42</a>
+    <a href="/golden-door-9">🚪 Golden Door</a>
+    <a href="/underground-arcade">🕹️ Underground Arcade</a>
+    <a href="/captains-bridge">🖖 Captain's Bridge</a>
+    <a href="/treasure-room-13">💎 Treasure Room 13</a>
+  </nav>
+  <div class="vault-progress"><div id="vaultBar" style="width:0%"></div></div>
+  <p class="vault-sub" id="vaultCount">Loading secrets…</p>
+  <h2>🏅 Your secret badges</h2>
+  <p class="vault-badges" id="vaultBadges">No badges yet — find a secret to earn your first.</p>
+  <h2>🕵️ Secret catalog</h2>
+  <p class="vault-sub">Found secrets show their trigger and can be activated here. Locked ones show only a hint — the full list is in SECRETS.md in the update zip, for Murali's eyes only. Tip: type <strong>OPENSESAME</strong> on the homepage to reveal secrets inside Quantum and Ctrl+K.</p>
+  <div class="vault-grid" id="vaultGrid"></div>
+</main>
+<script src="/secrets.js"></script>
+<script>
+(function () {
+  var rooms = {
+    "/vault-7f3k": ["🔐", "The Secret Vault", "Every hidden feature in Nexus, catalogued. You found the door — now find them all."],
+    "/moonbase-42": ["🌕", "Moonbase 42", "Welcome to the Nexus Moonbase. The answer to everything is 42 — and the secrets are below."],
+    "/golden-door-9": ["🚪", "The Golden Door", "Behind the golden door: every secret Nexus has been hiding from you."],
+    "/underground-arcade": ["🕹️", "Underground Arcade", "Insert coin. The secret games and cheats live down here."],
+    "/captains-bridge": ["🖖", "Captain's Bridge", "Captain Murali on the bridge. All secret systems at your command."],
+    "/treasure-room-13": ["💎", "Treasure Room 13", "Room 13 holds the treasure: 24,829 tools and every secret in Nexus."]
+  };
+  var room = rooms[location.pathname] || rooms["/vault-7f3k"];
+  document.title = room[0] + " " + room[1] + " — Nexus";
+  document.getElementById("roomHead").innerHTML = "<div style='font-size:54px'>" + room[0] + "</div><h1>" + room[1] + "</h1><p class='vault-sub'>" + room[2] + "</p>";
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function render() {
+    var S = window.NexusSecrets;
+    if (!S) { document.getElementById("vaultCount").textContent = "Secrets engine failed to load."; return; }
+    var found = S.found().length, total = S.count;
+    document.getElementById("vaultBar").style.width = Math.round(found / total * 100) + "%";
+    document.getElementById("vaultCount").innerHTML = "<strong>" + found + " of " + total + " secrets found</strong> (" + Math.round(found / total * 100) + "%)" + (found >= total ? " — 🌌 NEXUS LEGEND. You found them ALL." : "");
+    var badges = S.badges();
+    if (badges.length) document.getElementById("vaultBadges").textContent = badges.join("  ·  ");
+    document.getElementById("vaultGrid").innerHTML = S.catalog.map(function (s) {
+      var isF = S.isFound(s.id);
+      return "<article class='vault-card" + (isF ? "" : " locked") + "'><div class='v-ico'>" + (isF ? s.icon : "🔒") + "</div>" +
+        "<h3>" + (isF ? esc(s.name) : "Locked secret") + "</h3>" +
+        "<p>" + (isF ? esc(s.trigger) : "Hint: " + esc(s.hint)) + "</p>" +
+        (isF ? "<button type='button' class='vault-btn' data-run='" + s.id + "'>▶ Activate</button>" : "") +
+        "</article>";
+    }).join("");
+    document.querySelectorAll("[data-run]").forEach(function (b) {
+      b.onclick = function () { S.activateById(b.dataset.run); setTimeout(render, 600); };
+    });
+  }
+  render();
+})();
+</script>
+</body>
+</html>
