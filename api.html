@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#202124">
 <title>Nexus API — free keys that work anywhere</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%234285f4'/%3E%3Ctext x='32' y='44' font-family='Arial' font-size='36' font-weight='700' fill='white' text-anchor='middle'%3EN%3C/text%3E%3C/svg%3E">
+<meta name="description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever.">
+
 <link rel="stylesheet" href="/edge.css">
 <link rel="stylesheet" href="/chameleon.css">
-</head>
+<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png"><link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png"><link rel="shortcut icon" href="/favicon.ico"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"><link rel="canonical" href="https://nexus-2-0-0xe6.onrender.com/developers"><meta property="og:type" content="website"><meta property="og:site_name" content="Nexus"><meta property="og:title" content="Nexus API — free keys that work anywhere"><meta property="og:description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever."><meta property="og:url" content="https://nexus-2-0-0xe6.onrender.com/developers"><meta property="og:image" content="https://nexus-2-0-0xe6.onrender.com/favicon-512.png"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="Nexus API — free keys that work anywhere"><meta name="twitter:description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever."><meta name="twitter:image" content="https://nexus-2-0-0xe6.onrender.com/favicon-512.png"></head>
 <body class="edge-page">
 <header class="edge-top">
   <a class="edge-logo" href="/" aria-label="Nexus home"><span class="b">N</span><span class="r">E</span><span class="y">X</span><span class="b">U</span><span class="g">S</span></a>
@@ -58,20 +59,20 @@
     <h2>♾️ Unlimited keys · Unlimited usage · Free forever</h2>
     <p class="edge-muted"><b>No key limit. No daily quota. No tiers. No paywall — ever.</b> Generate as many real API keys as you want and use them as much as you want. The only guard is anti-abuse: max 600 requests/minute per key so one runaway script can't kill the site (you'll get a clear 429 and can retry seconds later).</p>
     <table class="edge-table">
-      <thead><tr><th>Tier</th><th>Per minute</th><th>Per day</th><th>Cost</th></tr></thead>
+      <thead><tr><th>Plan</th><th>Per minute</th><th>Per day</th><th>Cost</th></tr></thead>
       <tbody>
         <tr><td><b>Unlimited</b></td><td>600 requests (burst guard)</td><td>♾️ Unlimited</td><td>Free forever</td></tr>
         <tr><td><b>Keys per account</b></td><td colspan="2">♾️ Unlimited — restock mints 5 more anytime</td><td>Free forever</td></tr>
       </tbody>
     </table>
     <p class="edge-muted">Keys are real and working: <code>POST /api/v1/chat</code> with <code>Authorization: Bearer nxk_…</code> from anywhere (CORS open). Usage counts below are just stats — they never block you.</p>
-    <h3>Admin: keys</h3><p class="edge-muted">Every key is already Unlimited — nothing to assign.</p>
-    <div class="edge-row">
+    <h3>Admin: keys</h3><p class="edge-muted">Every key is already Unlimited — nothing to assign, no quotas to restock.</p>
+    <p class="edge-muted" id="adminConfigured">Admin configured on server: checking…</p>
+    <form id="adminUnlockForm" class="edge-row">
       <input id="adminPw" type="password" class="edge-input" placeholder="Admin password" autocomplete="current-password">
-      <button id="adminUnlock" class="edge-btn ghost" type="button">Unlock admin</button>
-      <button id="restockQuotas" class="edge-btn ghost" type="button" title="All keys are unlimited; this just resets today's usage stats">🔄 Reset usage stats (admin)</button>
+      <button id="adminUnlock" class="edge-btn ghost" type="submit">Unlock admin</button>
       <span id="adminMsg" class="edge-muted"></span>
-    </div>
+    </form>
     <div id="adminKeys" style="margin-top:10px"></div>
   </section>
 
@@ -245,38 +246,32 @@ for (;;) {
   /* admin free-tier assignment */
   const adminMsg = document.querySelector("#adminMsg"), adminKeys = document.querySelector("#adminKeys");
   async function loadAdmin() {
-    const d = await api("/api/admin/keys");
+    const d = await api("/api/admin/keys", null, "GET");
     adminKeys.innerHTML = d.keys.length ? d.keys.map((k) =>
-      `<div class="edge-mem-item"><span class="txt"><b>${esc(k.name)}</b> <code>${esc(k.prefix)}</code> — ${esc(k.tierLabel)}, ${k.usageToday} today</span>` +
+      `<div class="edge-mem-item"><span class="txt"><b>${esc(k.name)}</b> <code>${esc(k.prefix)}</code> — ♾️ Unlimited, ${k.usageToday} today</span>` +
       `<span class="edge-muted">♾️ Unlimited</span></div>`).join("")
       : `<p class="edge-muted">No keys yet.</p>`;
   }
-  document.querySelector("#adminUnlock").onclick = async () => {
+  async function refreshAdminStatus() {
     try {
-      await api("/api/admin/unlock", { password: document.querySelector("#adminPw").value });
+      const d = await api("/api/admin/status", null, "GET");
+      const ind = document.querySelector("#adminConfigured");
+      if (ind) ind.textContent = d.adminConfigured ? "Admin configured on server: yes ✅" + (d.admin ? " · 🔓 You are unlocked." : " · 🔒 Locked — unlock with the exact NEXUS_ADMIN_PASSWORD from Render Environment.") : "Admin configured on server: NO ❌ — set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.";
+      if (d.admin) loadAdmin();
+      return d;
+    } catch (e) { adminMsg.textContent = "⚠ Could not check admin status: " + e.message; }
+  }
+  document.querySelector("#adminUnlockForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    adminMsg.textContent = "Unlocking…";
+    try {
+      await api("/api/admin/unlock", { password: document.querySelector("#adminPw").value.trim() });
       document.querySelector("#adminPw").value = "";
       adminMsg.textContent = "🔓 Admin unlocked.";
-      loadAdmin();
-    } catch (e) { adminMsg.textContent = "⚠ " + e.message; }
-  };
-  document.querySelector("#restockQuotas").onclick = async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    try {
-      const d = await api("/api/admin/keys/restock-quotas", {});
-      adminMsg.textContent = "✅ " + (d.note || "Quotas restocked free.");
-      loadAdmin(); loadKeys();
-    } catch (err) {
-      adminMsg.textContent = /unlock/i.test(err.message) ? "⚠ Unlock admin first, then restock quotas." : "⚠ " + err.message;
-    } finally { btn.disabled = false; }
-  };
-  adminKeys.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-tier]");
-    if (!b) return;
-    const [id, tier] = b.dataset.tier.split(":");
-    try { await api("/api/admin/keys/tier", { id, tier }); adminMsg.textContent = `✅ Tier set to ${tier} (free).`; loadAdmin(); loadKeys(); }
-    catch (err) { adminMsg.textContent = "⚠ " + err.message; }
+      refreshAdminStatus();
+    } catch (err) { adminMsg.textContent = "⚠ " + err.message; refreshAdminStatus(); }
   });
+  refreshAdminStatus();
   loadKeys();
 })();
 </script>

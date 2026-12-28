@@ -15,8 +15,8 @@
 .fl-preview p{margin:0 0 12px;color:var(--fs-muted);line-height:1.55}
 
 /* ---------- Reality-Stitcher ---------- */
-.fl-stitch-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px;margin-top:16px}
-.fl-panel{background:var(--fs-card2);border:1px solid var(--fs-border);border-radius:16px;padding:16px;min-width:0;overflow:hidden}
+.fl-stitch-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:14px;margin-top:16px;padding:6px;box-sizing:border-box;max-width:100%}
+.fl-panel{background:var(--fs-card2);border:1px solid var(--fs-border);border-radius:16px;padding:16px;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden;overflow-wrap:anywhere;transform-origin:center center;will-change:transform}
 .fl-panel-wide{grid-column:1/-1}
 .fl-panel-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
 .fl-panel-head h3{margin:0;font-size:17px}
@@ -190,3 +190,10 @@ body.fs-mutate-royal .fs-btn{color:#2a1a02;background:linear-gradient(180deg,#fd
   .fl-org-avatar,.fl-loading::after{animation:none}
   .fl-org-home-energy>i{transition:none}
 }
+
+.fl-panel-body{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.fl-panel-body a{overflow-wrap:anywhere}
+.fl-web-list li{min-width:0}
+.fl-fact-row{display:flex;flex-wrap:wrap;gap:6px}
+.fl-fact-chip{border:1px solid var(--fs-border);border-radius:999px;padding:2px 10px;font-size:12px;color:var(--fs-accent2)}
+@media(max-width:640px){.fl-stitch-grid{grid-template-columns:minmax(0,1fr);padding:4px}.fl-panel{padding:13px}.fl-wiki-thumb{width:88px}}

@@ -127,6 +127,7 @@
       if (o.error) throw new Error(typeof o.error === "string" ? o.error : o.error.message || "AI failed.");
       if (o.model) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), model: o.model, task: o.task };
       if (o.sources) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), sources: o.sources };
+      if (o.intelligence) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), intelligence: o.intelligence, models: o.models };
       const tok = extract(o);
       if (tok) { acc += tok; if (onToken) onToken(tok, acc); }
     };
@@ -170,7 +171,8 @@
       method: "POST", headers: { "Content-Type": "application/json" }, signal,
       body: JSON.stringify({ messages, persona,
         live_search: (() => { try { return localStorage.getItem("nexus2-live-search") === "1"; } catch { return false; } })(),
-        memory: Mega.incognito ? [] : memoryFacts() }),
+        memory: Mega.incognito ? [] : memoryFacts(),
+        intelligence: (() => { try { return localStorage.getItem("nexus2-intelligence") || "auto"; } catch { return "auto"; } })() }),
     });
     if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `AI failed (HTTP ${res.status}).`); }
     return readNdjson(res, (o) => o.content || "", onToken);
@@ -212,6 +214,7 @@
     `<label class="muted small" title="How fast reply text appears">⌨ Text <select id="megaAiReveal" style="${selStyle}"><option value="slow">Slow</option><option value="normal" selected>Normal</option><option value="fast">Fast</option></select></label>` +
     `<button type="button" class="btn ghost" data-ai-act="stop" id="megaAiStop" hidden>⏹ Stop</button>` +
     `<label class="muted small" title="Fetch live web results and cite sources"><input type="checkbox" id="megaAiLive" style="width:auto"> 🌐 Live search</label>` +
+    `<label class="muted small" title="Nexus AI intelligence level: Auto picks by question difficulty. Mega = multi-model ensemble + judge. Super = plan, research, reflect, verify. Strongest free models combined.">🧠 <select id="megaAiIntel" style="${selStyle}"><option value="auto">Auto intelligence</option><option value="normal">Normal</option><option value="mega">Mega Intelligence</option><option value="super">Super Intelligence</option></select></label>` +
     `<button type="button" class="btn ghost" data-ai-act="memory">🧠 Memory</button>` +
     `<button type="button" class="btn ghost" data-ai-act="prompts">✨ Prompts</button>` +
     `<button type="button" class="btn ghost" data-ai-act="chats">🗂 Chats</button>` +
@@ -246,6 +249,11 @@
   if (liveToggle) {
     try { liveToggle.checked = localStorage.getItem("nexus2-live-search") === "1"; } catch {}
     liveToggle.onchange = () => { try { localStorage.setItem("nexus2-live-search", liveToggle.checked ? "1" : "0"); } catch {} };
+  }
+  const intelSel = q("#megaAiIntel", bar);
+  if (intelSel) {
+    try { intelSel.value = localStorage.getItem("nexus2-intelligence") || "auto"; } catch {}
+    intelSel.onchange = () => { try { localStorage.setItem("nexus2-intelligence", intelSel.value); } catch {} };
   }
   personaSel.onchange = savePrefs;
   revealSel.onchange = savePrefs;
@@ -456,7 +464,8 @@
         out.innerHTML = renderMd(reveal.acc);
         history.push({ role: "assistant", content: reveal.acc });
         const meta = window.__nexusAiMeta || {};
-        const metaLabel = [meta.model ? "🧭 " + meta.model : "",
+        const metaLabel = [meta.intelligence && meta.intelligence !== "normal" ? (meta.intelligence === "super" ? "🚀 Super Intelligence" : "🧠 Mega Intelligence") + (meta.models?.length ? ` (${meta.models.length} models)` : "") : "",
+          meta.model ? "🧭 " + meta.model : "",
           meta.sources?.length ? "🌐 " + meta.sources.map((x) => x.domain).filter(Boolean).slice(0, 4).join(", ") : ""]
           .filter(Boolean).join(" · ");
         statsLine(out, reveal.acc, streamMs || performance.now() - t0,

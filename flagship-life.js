@@ -157,7 +157,7 @@
         if (!r.width || !r.height) return;
         var dx = clamp((e.clientX - r.left) / r.width - 0.5, -0.5, 0.5);
         var dy = clamp((e.clientY - r.top) / r.height - 0.5, -0.5, 0.5);
-        tiltEl.style.transform = "translateY(-3px) perspective(700px) rotateY(" + (dx * 5).toFixed(2) + "deg) rotateX(" + (-dy * 5).toFixed(2) + "deg)";
+        tiltEl.style.transform = "translateY(-3px) scale(.995) perspective(900px) rotateY(" + (dx * 3.5).toFixed(2) + "deg) rotateX(" + (-dy * 3.5).toFixed(2) + "deg)";
       });
     }, { passive: true });
     document.addEventListener("pointerout", function (e) {
@@ -384,17 +384,36 @@
         if (!alive()) return;
         d = d || {};
         var title = d.title || "", extract = d.extract || d.summary || "";
-        if (!extract) { fail(wikiP.body, "No Wikipedia summary found for this one."); return; }
-        var url = safeUrl(d.url);
+        var searchUrl = "https://en.wikipedia.org/w/index.php?search=" + encodeURIComponent(q);
+        if (!extract) {
+          wikiP.body.innerHTML = '<p class="fs-note">No Wikipedia article found for \u201c' + esc(q) + '\u201d.</p>' +
+            '<a href="' + esc(searchUrl) + '" target="_blank" rel="noopener">Search Wikipedia \u2197</a>';
+          return;
+        }
+        var url = safeUrl(d.url) || searchUrl;
         var thumb = safeUrl(d.thumbnail && (d.thumbnail.source || d.thumbnail));
+        var factsHtml = "";
+        if (d.description) factsHtml += '<span class="fl-fact-chip">' + esc(d.description) + "</span>";
+        if (d.coordinates && isFinite(d.coordinates.lat)) factsHtml += '<span class="fl-fact-chip">\u{1F4CD} ' + Number(d.coordinates.lat).toFixed(2) + ", " + Number(d.coordinates.lon).toFixed(2) + "</span>";
+        var related = Array.isArray(d.related) ? d.related.slice(0, 4) : [];
         wikiP.body.innerHTML =
-          (thumb ? '<img class="fl-wiki-thumb" src="' + esc(thumb) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : "") +
-          "<p><strong>" + esc(title || q) + "</strong></p><p>" + esc(FS.clip(extract, 700)) + "</p>" +
-          (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">Read on Wikipedia ↗</a>' : "");
+          (thumb ? '<img class="fl-wiki-thumb" src="' + esc(thumb) + '" alt="' + esc(title || q) + '" loading="lazy" referrerpolicy="no-referrer">' : "") +
+          "<p><strong>" + esc(title || q) + "</strong></p>" +
+          (factsHtml ? '<p class="fl-fact-row">' + factsHtml + "</p>" : "") +
+          "<p>" + esc(FS.clip(extract, 700)) + "</p>" +
+          (related.length ? '<p class="fs-note">Related: ' + related.map(function (r) {
+            return '<a href="https://en.wikipedia.org/wiki/' + encodeURIComponent(String(r).replace(/\s+/g, "_")) + '" target="_blank" rel="noopener">' + esc(r) + "</a>";
+          }).join(" \u00b7 ") + "</p>" : "") +
+          '<a href="' + esc(url) + '" target="_blank" rel="noopener">Read more on Wikipedia \u2197</a>';
         var img = wikiP.body.querySelector("img");
         if (img) img.addEventListener("error", function () { img.remove(); });
         facts.push("Wikipedia (" + (title || q) + "): " + FS.clip(extract, 500));
-      }).catch(function () { if (alive()) fail(wikiP.body, "Wikipedia panel unavailable right now."); }));
+      }).catch(function (err) {
+        if (!alive()) return;
+        var searchUrl = (err && err.searchUrl) || ("https://en.wikipedia.org/w/index.php?search=" + encodeURIComponent(q));
+        wikiP.body.innerHTML = '<p class="fs-note">No Wikipedia article found for \u201c' + esc(q) + '\u201d.</p>' +
+          '<a href="' + esc(searchUrl) + '" target="_blank" rel="noopener">Search Wikipedia \u2197</a>';
+      }));
 
       /* --- Geo + map + weather --- */
       var placeGuess = placeFromQuery(q);

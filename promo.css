@@ -1,0 +1,52 @@
+/* 🎬 Why Nexus promo page — dark, fast, lazy. */
+*{box-sizing:border-box}
+body{margin:0;background:#070d1a;color:#e8f0fe;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:#8ab4f8}
+.promo-wrap{max-width:1080px;margin:0 auto;padding:20px 18px 70px}
+.promo-top{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.promo-top a{text-decoration:none;font-weight:600}
+.promo-logo{font-size:26px;font-weight:800;letter-spacing:2px;margin-left:auto}
+.promo-logo .b{color:#8ab4f8}.promo-logo .r{color:#f28b82}.promo-logo .y{color:#fdd663}.promo-logo .g{color:#81c995}
+.promo-hero{text-align:center;padding:34px 10px 8px}
+.promo-hero h1{font-size:clamp(32px,6vw,56px);margin:0 0 12px;line-height:1.08}
+.promo-hero p{color:#a9bedd;font-size:clamp(16px,2.4vw,20px);max-width:720px;margin:0 auto 22px;line-height:1.55}
+.promo-cta{display:inline-block;background:#8ab4f8;color:#081020;font-weight:800;border-radius:999px;padding:14px 30px;text-decoration:none;margin:4px}
+.promo-cta.ghost{background:transparent;color:#8ab4f8;border:1px solid #2b4a7a}
+.promo-cta:hover{filter:brightness(1.12)}
+.promo-counters{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:26px 0 6px}
+.promo-counter{background:#0b1a33;border:1px solid #24406b;border-radius:14px;padding:16px 22px;min-width:150px;text-align:center}
+.promo-counter b{display:block;font-size:30px;color:#8ab4f8}
+.promo-counter span{color:#a9bedd;font-size:13px}
+.promo-video{margin:30px auto 6px;max-width:860px}
+.promo-video-frame{position:relative;border-radius:18px;overflow:hidden;border:1px solid #2b4a7a;aspect-ratio:16/9;
+  background:linear-gradient(120deg,#0b1e3a,#1a1033,#0e2a1e,#0b1e3a);background-size:300% 300%;animation:promoShift 14s ease infinite}
+@keyframes promoShift{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+.promo-video-frame video{width:100%;height:100%;display:block;background:#000}
+.promo-video-fallback{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px}
+.promo-video-fallback .big{font-size:clamp(24px,5vw,44px);font-weight:800}
+.promo-video-fallback p{color:#a9bedd;margin:8px auto 0;max-width:520px;line-height:1.5}
+.promo-note{text-align:center;color:#7d93b8;font-size:13px;margin:10px 0 0}
+.promo-h2{font-size:clamp(24px,4vw,34px);text-align:center;margin:52px 0 6px}
+.promo-sub{text-align:center;color:#a9bedd;max-width:680px;margin:0 auto 24px;line-height:1.55}
+.promo-reels{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.promo-reel{background:#0b1526;border:1px solid #24406b;border-radius:18px;overflow:hidden}
+.promo-reel canvas{width:100%;aspect-ratio:16/9;display:block;background:#050a16}
+.promo-reel-body{padding:16px 18px 18px}
+.promo-reel-body h3{margin:0 0 6px;font-size:18px}
+.promo-reel-body p{margin:0 0 14px;color:#a9bedd;line-height:1.55;font-size:14.5px}
+.promo-reel-row{display:flex;gap:10px;align-items:center}
+.promo-try{background:#fdd663;color:#1a1400;font-weight:800;border-radius:999px;padding:9px 18px;text-decoration:none}
+.promo-play{background:#16305a;color:#e8f0fe;border:1px solid #2b4a7a;border-radius:999px;padding:9px 16px;font-weight:700;cursor:pointer}
+.promo-table-wrap{overflow-x:auto;border:1px solid #24406b;border-radius:16px}
+table.promo-table{width:100%;border-collapse:collapse;min-width:640px;background:#0b1526;font-size:14.5px}
+.promo-table th,.promo-table td{padding:12px 14px;text-align:left;border-bottom:1px solid #1b2c4d;vertical-align:top}
+.promo-table th{background:#0e2142}
+.promo-table td:first-child{font-weight:700;color:#cfe0fb}
+.promo-table .yes{color:#81c995;font-weight:700}
+.promo-table .no{color:#7d93b8}
+.promo-story{background:linear-gradient(160deg,#0b1e3a,#141033);border:1px solid #2b4a7a;border-radius:20px;padding:30px 26px;text-align:center}
+.promo-story h2{margin-top:0}
+.promo-story p{color:#c3d4f2;line-height:1.65;max-width:700px;margin:0 auto 14px}
+.promo-final{text-align:center;margin-top:46px}
+.promo-foot{text-align:center;color:#5f759c;font-size:13px;margin-top:40px;line-height:1.6}
+@media (prefers-reduced-motion:reduce){.promo-video-frame{animation:none}}

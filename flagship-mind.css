@@ -55,6 +55,26 @@
 .fm-saved-name{font-weight:700;font-size:14px;color:var(--fs-text,#e8eaed);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:320px}
 .fm-saved-date{color:var(--fs-muted,#9aa0a6);font-size:12px}
+.fm-remix-label{color:var(--fs-muted,#9aa0a6);font-size:13px;font-weight:700;margin-top:14px}
+.fm-limits{color:var(--fs-muted,#9aa0a6);font-size:12px;line-height:1.5;margin-top:8px}
+.fm-progress{display:flex;gap:8px;flex-wrap:wrap;list-style:none;margin:14px 0 0;padding:0;counter-reset:fm-step}
+.fm-progress li{border:1px solid var(--fs-border,#3c4043);border-radius:999px;padding:6px 14px;
+  font-size:13px;color:var(--fs-muted,#9aa0a6);background:var(--fs-card2,#26272b)}
+.fm-progress li.fm-step-active{border-color:var(--fs-accent,#78b2ff);color:var(--fs-accent,#78b2ff);font-weight:700}
+.fm-progress li.fm-step-done{border-color:var(--fs-good,#34d399);color:var(--fs-good,#34d399)}
+.fm-progress li.fm-step-done::before{content:"✓ "}
+.fm-source-badge{border:1px solid var(--fs-accent2,#c084fc);color:var(--fs-accent2,#c084fc);
+  border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700;white-space:nowrap}
+.fm-tab-on{border-color:var(--fs-accent,#78b2ff)!important;color:var(--fs-accent,#78b2ff)!important;font-weight:700}
+.fm-edit-row{display:flex;gap:10px;flex-wrap:wrap;padding:12px 14px;background:var(--fs-card2,#26272b);
+  border-bottom:1px solid var(--fs-border,#3c4043)}
+.fm-edit-row .fs-input{flex:1;min-width:220px}
+.fm-code{margin:0;height:480px;overflow:auto;background:#101114;color:var(--fs-text,#e8eaed);
+  padding:16px;font-size:12.5px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.fm-frame-wrap:fullscreen{background:#101114;display:flex;flex-direction:column}
+.fm-frame-wrap:fullscreen .fm-frame{flex:1;height:auto}
+.fm-starter-select{background:var(--fs-card2,#26272b);color:var(--fs-text,#e8eaed);
+  border:1px solid var(--fs-border,#3c4043);border-radius:999px;padding:7px 12px;font-size:13px;max-width:100%}
 
 /* ---------- 3 · Reverse-Search ---------- */
 .fm-stats{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
@@ -84,7 +104,7 @@
   .fm-orb::before,.fm-orb::after,.fm-dots::after,.fm-clue.fm-new{animation:none}
 }
 @media(max-width:640px){
-  .fm-frame{height:420px}
+  .fm-frame,.fm-code{height:420px}
   .fm-frame-name,.fm-saved-name{max-width:200px}
   .fm-orb{width:36px;height:36px}
 }
