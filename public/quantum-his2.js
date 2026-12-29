@@ -561,7 +561,7 @@
     el.innerHTML = '<div class="q-row"><input class="q-in" data-r="city" value="' + esc(city) + '" placeholder="City" style="flex:1;min-width:160px">' +
       '<button type="button" class="q-btn" data-r="go">Get weather</button></div><div class="q-out" data-r="res">Loading…</div>' +
       '<div class="q-row"><button type="button" class="q-btn" data-r="radar">🛰 Show radar map</button>' +
-      '<a class="q-btn" data-r="radarlink" target="_blank" rel="noopener" style="text-decoration:none">Open radar in new tab</a></div><div data-r="frame"></div>';
+      '<a class="q-btn" data-r="radarlink" rel="noopener" style="text-decoration:none">Open radar in new tab</a></div><div data-r="frame"></div>';
     var WCODE = { 0: "Clear ☀️", 1: "Mostly clear", 2: "Partly cloudy ⛅", 3: "Cloudy ☁️", 45: "Fog 🌫", 48: "Fog 🌫", 51: "Drizzle", 53: "Drizzle", 55: "Drizzle", 61: "Rain 🌧", 63: "Rain 🌧", 65: "Heavy rain 🌧", 71: "Snow ❄️", 73: "Snow ❄️", 75: "Heavy snow ❄️", 80: "Showers", 81: "Showers", 82: "Heavy showers", 95: "Thunderstorm ⛈" };
     function load() {
       var c = q(el, '[data-r="city"]').value.trim(); if (!c) return;
@@ -706,7 +706,7 @@
     function inline(s) {
       return s.replace(/`([^`]+)`/g, "<code>$1</code>")
         .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\*([^*]+)\*/g, "<i>$1</i>")
-        .replace(/\[([^\]]+)\]\((https?:[^)\s]+|mailto:[^)\s]+|#[^)\s]*)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+        .replace(/\[([^\]]+)\]\((https?:[^)\s]+|mailto:[^)\s]+|#[^)\s]*)\)/g, '<a href="$2" rel="noopener">$1</a>');
     }
     lines.forEach(function (line) {
       if (/^```/.test(line)) { html.push(inCode ? "</pre>" : "<pre>"); inCode = !inCode; return; }

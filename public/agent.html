@@ -112,7 +112,7 @@
           el.scrollIntoView({ behavior: "smooth", block: "nearest" });
         } else if (o.type === "sources") {
           sourcesEl.innerHTML = "<h3>Sources</h3>" + o.sources.map((s, i) =>
-            `<div>[${i + 1}] <a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a> <span>(${esc(s.domain)})</span></div>`).join("");
+            `<div>[${i + 1}] <a href="${esc(s.url)}" rel="noopener">${esc(s.title)}</a> <span>(${esc(s.domain)})</span></div>`).join("");
         } else if (o.type === "model") modelTag.textContent = o.model;
         else if (o.type === "token") { answerCard.hidden = false; answerEl.textContent += o.content; }
         else if (o.type === "done") statusEl.textContent = `✅ Done — ${o.steps} steps, model ${o.model}.`;

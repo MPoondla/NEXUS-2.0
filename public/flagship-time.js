@@ -24,7 +24,7 @@
       var url = safeUrl(typeof s === "string" ? s : (s && (s.url || s.link)));
       if (!url) return;
       var label = (s && (s.title || s.domain)) || hostOf(url, url);
-      links.push('<a href="' + FS.esc(url) + '" target="_blank" rel="noopener">' + FS.esc(FS.clip(label, 60)) + "</a>");
+      links.push('<a href="' + FS.esc(url) + '" rel="noopener">' + FS.esc(FS.clip(label, 60)) + "</a>");
     });
     return links.length ? '<div class="ft-src">Sources: ' + links.join(" · ") + "</div>" : "";
   }
@@ -413,7 +413,7 @@
       box.innerHTML = '<div class="ft-evidence-head">🧾 ' + FS.esc(heading) + ' <span>live sources — opens in a new window ↗</span></div>' +
         fresh.map(function (r) {
           var url = safeUrl(r.url || r.link);
-          return '<a class="ft-evidence-card" href="' + FS.esc(url) + '" target="_blank" rel="noopener"><strong>' +
+          return '<a class="ft-evidence-card" href="' + FS.esc(url) + '" rel="noopener"><strong>' +
             FS.esc(FS.clip(r.title || r.domain || hostOf(url), 110)) + "</strong>" +
             (r.snippet ? "<span>" + FS.esc(FS.clip(r.snippet, 170)) + "</span>" : "") +
             "<em>" + FS.esc(r.domain || hostOf(url)) + "</em></a>";

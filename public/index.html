@@ -95,7 +95,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
         <a class="g-app" href="/memory"><span class="g-app-icon" style="--c:#00acc1">🧠</span>Twin Memory</a>
         <a class="g-app" href="/developers"><span class="g-app-icon" style="--c:#fbbc05">🔑</span>API</a>
         <a class="g-app" href="/thoughtmap"><span class="g-app-icon" style="--c:#c084fc">🧠</span>4D Thought-Map</a>
-        <a class="g-app" href="#quantum"><span class="g-app-icon" style="--c:#00bfa5">⚛️</span>Quantum 24985</a>
+        <a class="g-app" href="#quantum"><span class="g-app-icon" style="--c:#00bfa5">⚛️</span>Quantum 24995</a>
         <a class="g-app" href="/flagship"><span class="g-app-icon" style="--c:#c084fc">🚀</span>Flagship</a>
         <a class="g-app" href="/playground"><span class="g-app-icon" style="--c:#f472b6">🪐</span>Playground</a>
         <a class="g-app" href="/reality"><span class="g-app-icon" style="--c:#34d399">🌌</span>Reality</a>
@@ -116,7 +116,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
   </div>
 </header>
 <div id="tickerStrip" class="ticker-strip" aria-label="Market ticker"><div class="ticker-track" id="tickerTrack">Loading markets…</div></div>
-<div id="systemBar" class="system-bar"><span id="sysClock"></span><button type="button" id="todayPill" class="auto-pill today-pill" hidden></button><button type="button" id="holidayPill" class="auto-pill holiday-pill" hidden></button><button type="button" id="marketBadge" class="auto-pill market-badge" hidden></button><span id="sysOnline"></span><span id="sysStreak"></span></div>
+<div id="systemBar" class="system-bar"><span id="sysClock"></span><button type="button" id="todayPill" class="auto-pill today-pill" aria-label="Today" hidden></button><button type="button" id="holidayPill" class="auto-pill holiday-pill" aria-label="Holiday" hidden></button><button type="button" id="marketBadge" class="auto-pill market-badge" aria-label="Market status" hidden></button><span id="sysOnline"></span><span id="sysStreak"></span></div>
 <div id="specialDayBanner" class="special-day-banner" hidden></div>
 
 <main id="main" class="app-main">
@@ -163,7 +163,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
       <button type="button" id="presidentBrainstorm" class="president-pill"><span aria-hidden="true">💡</span> Brainstorm</button>
       <button type="button" id="luckyBtn" class="president-pill">I&rsquo;m Feeling Lucky</button>
       <a class="president-pill" href="/thoughtmap"><span aria-hidden="true">🧠</span> 4D Thought-Map</a>
-      <a class="president-pill" href="#quantum"><span aria-hidden="true">⚛️</span> Quantum — 24985</a>
+      <a class="president-pill" href="#quantum"><span aria-hidden="true">⚛️</span> Quantum — 24995</a>
       <a class="president-pill" href="/flagship"><span aria-hidden="true">🚀</span> Flagship 12</a>
       <a class="president-pill" href="/playground"><span aria-hidden="true">🪐</span> Playground 10</a>
       <a class="president-pill" href="/reality"><span aria-hidden="true">🌌</span> Reality Simulator</a>
@@ -218,7 +218,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
       <button type="button" id="weekendReading">🔖 Reading list</button>
       <a href="#discover">📰 Discover</a>
       <button type="button" id="weekendGames">🎮 Mini-games</button>
-      <a href="https://www.youtube.com" target="_blank" rel="noopener">YouTube</a>
+      <a href="https://www.youtube.com" rel="noopener">YouTube</a>
     </div>
     <div class="suggestions" aria-label="Suggested searches">
       <span>Try:</span>
@@ -248,8 +248,8 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
 
   <section class="quantum-section" id="quantum" aria-labelledby="quantumTitle">
     <div class="quantum-head">
-      <h2 id="quantumTitle">⚛️ Quantum — 24985</h2>
-      <p>24985 tools, games, themes and explorers — your 120 + 24865 more, including hidden secrets, flagship, playground, Reality Simulator, Nexus Store, unlimited API keys, Nexus Anti-Abuse, the Facility Interactive World (cars, drone, interiors, rocket to Moon/Mars, house, weather, sim-life) and Nexus Stocks. Tap one — everything runs right here.</p>
+      <h2 id="quantumTitle">⚛️ Quantum — 24995</h2>
+      <p>24995 tools, games, themes and explorers — your 120 + 24875 more, including hidden secrets, flagship, playground, Reality Simulator, Nexus Store, unlimited API keys, Nexus Anti-Abuse, the Facility Interactive World (cars, drone, interiors, rocket to Moon/Mars, house, weather, sim-life) and Nexus Stocks. Tap one — everything runs right here.</p>
     </div>
     <div id="nexusQuantum" aria-label="Quantum tools"></div>
   </section>
@@ -635,7 +635,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
   <div class="nx-modal-card"><button type="button" class="nx-modal-close" data-president-close aria-label="Close">×</button>
   <h2 id="howTitle">How Nexus works</h2>
   <ul class="nx-help-list">
-    <li>Type in the search bar and press Enter — results open inside Nexus — click a blue link and the page loads in the Nexus viewer (reader view if the site blocks embedding).</li>
+    <li>Type in the search bar and press Enter — click a blue link and the website opens in this same tab, like Google or Bing — Back returns to your results. Preview in Nexus is optional.</li>
     <li>🎤 voice search, 📷 search by image, ✦ AI Mode asks Nexus AI®.</li>
     <li>Bangs work too: <code>!yt</code>, <code>!wiki</code>, <code>!ai</code> — press <kbd>?</kbd> for all shortcuts.</li>
     <li>The app grid (top right) opens every Nexus feature.</li>
@@ -652,6 +652,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
   <p>Nexus is provided as-is for personal use. Search results, AI answers, weather and stock data come from third-party sources and may be wrong — check important facts before acting on them. Don’t use Nexus to break the law or other services’ rules. Features may change or stop working if a free upstream service changes.</p></div>
 </div>
 
+<script src="/embed.js"></script>
 <script src="/app.js"></script>
 <script src="/mega-core.js"></script>
 <script src="/mega-search.js"></script>

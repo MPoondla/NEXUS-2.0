@@ -1,7 +1,7 @@
 /* 📈 Stocks registry — 8 + 8 hand-written entries on top of 24,959 = 24,975.
    TradingView summary/screener/advanced chart/overview/news/technical/
    market-movers/sectors, symbol switcher, promo-reels playable fix.
-   Made by Jeeva credit now lives only in the promo video/reels. */
+   Promo movie + reels live on the Why page. */
 (function () {
   "use strict";
   var F = window.NexusQuantumFeatures = window.NexusQuantumFeatures || [];
@@ -22,7 +22,7 @@
   entry("klac-card", "🔵", "KLAC Quick Card", "One tap from Stocks into a Nexus search for KLAC price, news and context.", "/?q=KLAC%20stock%20today", "Search KLAC →");
   entry("widget-fallback", "🛟", "Stocks Widget Fallback", "If TradingView widgets are blocked or slow, Stocks shows an honest fallback with direct links instead of a blank panel.", "/stocks", "Open Stocks →");
   entry("disclaimer", "⚖️", "Not Financial Advice Disclaimer", "Stocks page clearly states data may be delayed and Nexus Stocks is information only, not financial advice.", "/stocks", "Read disclaimer →");
-  entry("promo-credit", "🎬", "Made by Jeeva Promo Credit", "Made by Jeeva credit inside the Nexus promo video and animated reels on the Why page.", "/why#reels", "Watch promo reels →");
+  entry("promo-movie", "🎬", "Nexus Promo Movie", "Watch the Nexus promo movie and animated reels on the Why page.", "/why#reels", "Watch promo reels →");
   entry("advanced-chart", "📊", "TradingView Advanced Chart", "Full advanced chart on Stocks with symbol change enabled.", "/stocks#advancedChartTitle", "Open advanced chart →");
   entry("symbol-overview", "🔭", "Symbol Overview Chart", "Header, chart and performance overview for AAPL, switchable to NVDA, KLAC and TSLA.", "/stocks#overviewTitle", "Open symbol overview →");
   entry("news-feed", "📰", "TradingView News Feed", "Live market news feed inside Nexus Stocks.", "/stocks#newsTitle", "Read market news →");

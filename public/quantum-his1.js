@@ -28,7 +28,7 @@ var TRACK_RE=/^(utm_|fbclid$|gclid$|dclid$|msclkid$|mc_cid$|mc_eid$|igshid$|_hse
 function stripTracking(u){try{var x=new URL(u);var kill=[];x.searchParams.forEach(function(v,k){if(TRACK_RE.test(k))kill.push(k);});kill.forEach(function(k){x.searchParams.delete(k);});return x.toString();}catch(e){return u;}}
 function zeroTrackingOn(){return !!lsGet(P+"zero-tracking",false);}
 function cleanLink(u){return zeroTrackingOn()?stripTracking(u):u;}
-function openWin(u){var w=window.open(u,"_blank","noopener");return w;}
+function openWin(u){var w=window.open(u,"_self","noopener");return w;}
 function domainRules(){return{blocked:lsGet(P+"blocked-domains",[]),pinned:lsGet(P+"pinned-domains",[])};}
 function applyDomainRules(results){var r=domainRules();var kept=results.filter(function(x){var d=(x.domain||domainOf(x.url)).toLowerCase();
   return !r.blocked.some(function(b){return d===b||d.endsWith("."+b);});});
@@ -57,7 +57,7 @@ function aiInto(el,prompt,fallback){busy(el,"Asking Nexus AI…");return aiAsk(p
   setOut(el,"⚠️ "+esc(e.message)+(fb?"<br><br><b>Local fallback:</b><br>"+fb:"<br><span class=\"q-label\">Nexus AI needs a GROQ key configured on the host.</span>"));
   return null;});}
 function resultHtml(r,opts){opts=opts||{};var url=cleanLink(r.url||"");var d=r.domain||domainOf(r.url);
-  return '<div style="margin:0 0 12px"><a href="'+esc(url)+'" target="_blank" rel="noopener"><b>'+esc(r.title||url)+"</b></a>"+
+  return '<div style="margin:0 0 12px"><a href="'+esc(url)+'" rel="noopener"><b>'+esc(r.title||url)+"</b></a>"+
   (isPinned(r)?' <span title="Pinned domain">📌</span>':"")+
   '<div class="q-label">'+esc(d)+"</div>"+(r.snippet?"<div>"+esc(r.snippet)+"</div>":"")+
   (opts.eye!=null?' <button type="button" class="q-btn" data-eye="'+opts.eye+'">👁 Preview</button>':"")+"</div>";}
@@ -138,7 +138,7 @@ add("his-003","◧","Side-by-Side Split Search","Search+","Two queries, two resu
   '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px"><div class="q-out" data-col-a>Left results appear here.</div><div class="q-out" data-col-b>Right results appear here.</div></div>';
   function column(sel,q){var col=$(el,sel);if(!q){col.innerHTML="Type a query for this side.";return;}
     col.innerHTML="⏳ Searching <b>"+esc(q)+"</b>…";
-    var ext='<div class="q-row"><a class="q-btn" target="_blank" rel="noopener" href="'+esc(ENGINES[0].url(q))+'">Google ↗</a><a class="q-btn" target="_blank" rel="noopener" href="'+esc(ENGINES[1].url(q))+'">DDG ↗</a></div>';
+    var ext='<div class="q-row"><a class="q-btn" rel="noopener" href="'+esc(ENGINES[0].url(q))+'">Google ↗</a><a class="q-btn" rel="noopener" href="'+esc(ENGINES[1].url(q))+'">DDG ↗</a></div>';
     searchApi(q).then(function(results){var f=applyDomainRules(results);
       col.innerHTML="<b>"+esc(q)+"</b>"+ext+resultsHtml(f.results,f.removed);})
     .catch(function(e){col.innerHTML="⚠️ "+esc(e.message)+ext;});}
@@ -208,7 +208,7 @@ add("his-005","🗂️","Custom Site Indexer","Search+","Add your own sites as h
   function sites(){return lsGet(P+"custom-sites",[]);}
   function draw(){var needle=$(el,"[data-q]").value.trim().toLowerCase();
     var list=sites().filter(function(s){return !needle||(s.name+" "+s.url+" "+(s.tags||"")).toLowerCase().indexOf(needle)>=0;});
-    setOut(el,list.length?list.map(function(s,i){return '<div style="margin:0 0 10px;border-left:4px solid gold;padding-left:10px">⭐ <a href="'+esc(cleanLink(s.url))+'" target="_blank" rel="noopener"><b>'+esc(s.name)+"</b></a> "+
+    setOut(el,list.length?list.map(function(s,i){return '<div style="margin:0 0 10px;border-left:4px solid gold;padding-left:10px">⭐ <a href="'+esc(cleanLink(s.url))+'" rel="noopener"><b>'+esc(s.name)+"</b></a> "+
       '<span class="q-label">'+esc(domainOf(s.url))+(s.tags?" · "+esc(s.tags):"")+'</span> <button type="button" class="q-btn" data-del="'+esc(s.url)+'">Remove</button></div>';}).join("")
       :(sites().length?"No indexed site matches that.":"Your index is empty — add a site above. It is saved in this browser only."));
     $$(el,"[data-del]").forEach(function(b){b.onclick=function(){lsSet(P+"custom-sites",sites().filter(function(s){return s.url!==b.dataset.del;}));draw();};});}
@@ -281,8 +281,8 @@ add("his-008","🕰️","Time-Machine Filter","Search+","Search only the last ho
       nexusQ=q+" "+({h:"past hour",d:new Date().toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"}),w:"past week",m:"past month",y:"past year"}[range]);}
     busy(el,"Searching "+label.toLowerCase()+"…");
     searchApi(nexusQ).then(function(results){var f=applyDomainRules(results);
-      setOut(el,"<b>"+esc(label)+": "+esc(q)+'</b> <a class="q-btn" target="_blank" rel="noopener" href="'+esc(googleUrl)+'">Exact dates on Google ↗</a><br><br>'+resultsHtml(f.results,f.removed));})
-    .catch(function(e){setOut(el,"⚠️ "+esc(e.message)+'<br><a class="q-btn" target="_blank" rel="noopener" href="'+esc(googleUrl)+'">Open on Google with date filter ↗</a>');});};});
+      setOut(el,"<b>"+esc(label)+": "+esc(q)+'</b> <a class="q-btn" rel="noopener" href="'+esc(googleUrl)+'">Exact dates on Google ↗</a><br><br>'+resultsHtml(f.results,f.removed));})
+    .catch(function(e){setOut(el,"⚠️ "+esc(e.message)+'<br><a class="q-btn" rel="noopener" href="'+esc(googleUrl)+'">Open on Google with date filter ↗</a>');});};});
 });
 
 /* 9 — File-Type Quick Pills (improved: homepage has PDFs-only checkbox) */
@@ -297,7 +297,7 @@ add("his-009","📎","File-Type Quick Pills","Search+","PDF, MP4, ZIP, HTML, DOC
     var full=q+" filetype:"+b.dataset.ft;
     busy(el,"Searching "+full+"…");
     searchApi(full).then(function(results){var f=applyDomainRules(results);
-      setOut(el,"<b>"+esc(full)+'</b> <a class="q-btn" target="_blank" rel="noopener" href="'+esc(ENGINES[0].url(full))+'">Google ↗</a><br><br>'+resultsHtml(f.results,f.removed));})
+      setOut(el,"<b>"+esc(full)+'</b> <a class="q-btn" rel="noopener" href="'+esc(ENGINES[0].url(full))+'">Google ↗</a><br><br>'+resultsHtml(f.results,f.removed));})
     .catch(function(e){fail(el,e);});};});
 });
 
@@ -309,7 +309,7 @@ add("his-010","▦","Visual Grid View","Search+","Search results as a card grid 
     setOut(el,"<b>"+esc(q)+"</b> — "+results.length+" results"+
       '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-top:12px">'+
       results.map(function(r){var d=r.domain||domainOf(r.url);
-        return '<a href="'+esc(cleanLink(r.url))+'" target="_blank" rel="noopener" style="border:1px solid var(--line,#5f6368);border-radius:14px;padding:14px;text-decoration:none;color:inherit;display:block">'+
+        return '<a href="'+esc(cleanLink(r.url))+'" rel="noopener" style="border:1px solid var(--line,#5f6368);border-radius:14px;padding:14px;text-decoration:none;color:inherit;display:block">'+
         '<img src="https://www.google.com/s2/favicons?domain='+encodeURIComponent(d)+'&sz=64" alt="" width="32" height="32" loading="lazy" onerror="this.style.display=\'none\'">'+
         "<div><b>"+esc(r.title||d)+'</b></div><div class="q-label">'+esc(d)+(isPinned(r)?" 📌":"")+"</div><div>"+esc(String(r.snippet||"").slice(0,140))+"</div></a>";}).join("")+"</div>"+
       (removed?note(removed+" hidden by your domain blocker."):""));});}
@@ -366,7 +366,7 @@ add("his-012","📁","Saved Search Collections","Search+","Research folders of s
     setOut(el,names.map(function(n){var items=all[n]||[];
       return "<b>📁 "+esc(n)+"</b> ("+items.length+") "+'<button type="button" class="q-btn" data-delfolder="'+esc(n)+'">Delete folder</button><br>'+
       (items.length?items.map(function(it,i){var isUrl=/^https?:\/\//i.test(it.text);
-        return (isUrl?'<a href="'+esc(cleanLink(it.text))+'" target="_blank" rel="noopener">'+esc(it.text)+"</a>"
+        return (isUrl?'<a href="'+esc(cleanLink(it.text))+'" rel="noopener">'+esc(it.text)+"</a>"
           :'<button type="button" class="q-btn" data-run="'+esc(it.text)+'">🔍 '+esc(it.text)+"</button>")+
           ' <span class="q-label">'+new Date(it.at).toLocaleDateString()+'</span> <button type="button" class="q-btn" data-delitem="'+esc(n)+"|"+i+'">✕</button><br>';}).join("")
         :'<span class="q-label">Empty — save a query or link above.</span><br>');}).join("<br>"));
@@ -468,7 +468,7 @@ add("his-016","🎲","Random Discovery / Lucky 2.0","Search+","Roll a random top
   var current="";
   function roll(){current=seeds[Math.floor(Math.random()*seeds.length)];
     setOut(el,"🎲 Your topic: <b>"+esc(current)+'</b><br><button type="button" class="q-btn" data-search>Search it in Nexus</button> '+
-      '<a class="q-btn" target="_blank" rel="noopener" href="'+esc(ENGINES[0].url(current))+'">Google ↗</a>');
+      '<a class="q-btn" rel="noopener" href="'+esc(ENGINES[0].url(current))+'">Google ↗</a>');
     $(el,"[data-search]").onclick=function(){doSearch(el,current);};return current;}
   $(el,"[data-roll]").onclick=roll;
   $(el,"[data-lucky]").onclick=function(){var topic=current||roll();
@@ -525,7 +525,7 @@ function previewDrawer(el,results){return function(idx){var r=results[idx];if(!r
   var drawer=$(el,"[data-drawer]");drawer.hidden=false;
   drawer.innerHTML='<div class="q-row"><b style="flex:1">👁 Preview</b><button type="button" class="q-btn" data-closedrawer>✕ Close</button></div>'+
   "<h4 style=\"margin:8px 0\">"+esc(r.title||r.url)+'</h4><div class="q-label">'+esc(r.domain||domainOf(r.url))+"</div><p>"+esc(r.snippet||"No snippet.")+"</p>"+
-  '<div class="q-row"><a class="q-btn" target="_blank" rel="noopener" href="'+esc(cleanLink(r.url))+'">Open full page ↗</a>'+
+  '<div class="q-row"><a class="q-btn" rel="noopener" href="'+esc(cleanLink(r.url))+'">Open full page ↗</a>'+
   '<button type="button" class="q-btn" data-tryframe>Try live frame</button></div><div data-frame></div>'+
   note("Many sites refuse to be framed (X-Frame-Options), so the frame may stay blank — the summary above and Open button always work.");
   $(drawer,"[data-closedrawer]").onclick=function(){drawer.hidden=true;drawer.innerHTML="";};
@@ -553,7 +553,7 @@ add("his-019","🖍️","Keyword Highlighter","Search+","Your query terms glow i
   function run(){var q=$(el,"[data-q]").value.trim();
     doSearch(el,q,function(results,removed){
       setOut(el,"<b>"+highlightHtml(q,q)+"</b><br><br>"+(results.length?results.map(function(r){
-        return '<div style="margin:0 0 12px"><a href="'+esc(cleanLink(r.url))+'" target="_blank" rel="noopener"><b>'+highlightHtml(r.title||r.url,q)+"</b></a>"+
+        return '<div style="margin:0 0 12px"><a href="'+esc(cleanLink(r.url))+'" rel="noopener"><b>'+highlightHtml(r.title||r.url,q)+"</b></a>"+
         '<div class="q-label">'+esc(r.domain||domainOf(r.url))+"</div><div>"+highlightHtml(r.snippet||"",q)+"</div></div>";}).join(""):resultsHtml(results,removed)));});}
   $(el,"[data-go]").onclick=run;onEnter($(el,"[data-q]"),run);
   $(el,"[data-highlight]").onclick=function(){var q=$(el,"[data-q]").value.trim(),text=$(el,"[data-text]").value;
@@ -1022,7 +1022,7 @@ add("his-040","🔖","Smart Bookmark Tagger","AI+","Paste a URL — AI suggests 
   function draw(msg){var needle=$(el,"[data-q]").value.trim().toLowerCase();
     var list=bookmarks().filter(function(b){return !needle||(b.title+" "+b.url+" "+b.tags.join(" ")).toLowerCase().indexOf(needle)>=0;});
     setOut(el,(msg?esc(msg)+"<br><br>":"")+(list.length?list.map(function(b){
-      return '<div style="margin:0 0 10px">🔖 <a href="'+esc(cleanLink(b.url))+'" target="_blank" rel="noopener"><b>'+esc(b.title)+"</b></a> "+
+      return '<div style="margin:0 0 10px">🔖 <a href="'+esc(cleanLink(b.url))+'" rel="noopener"><b>'+esc(b.title)+"</b></a> "+
       '<span class="q-label">'+esc(domainOf(b.url))+"</span><br>"+b.tags.map(function(t){
         return '<button type="button" class="q-btn" data-tagfilter="'+esc(t)+'">#'+esc(t)+"</button>";}).join(" ")+
       ' <button type="button" class="q-btn" data-del="'+esc(b.url)+'">Remove</button></div>';}).join("")

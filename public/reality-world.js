@@ -416,7 +416,7 @@
         "</div>";
       panel.querySelector(".rx-close").addEventListener("click", function () { panel.hidden = true; canvas.focus(); });
       var site = panel.querySelector('[data-act="site"]');
-      if (site) site.addEventListener("click", function () { location.href = "/view?url=" + encodeURIComponent(b.url); });
+      if (site) site.addEventListener("click", function () { location.href = b.url; });
       var search = panel.querySelector('[data-act="search"]');
       if (search) search.addEventListener("click", function () { location.href = "/?q=" + encodeURIComponent(b.title); });
       panel.querySelector('[data-act="whatif"]').addEventListener("click", function () {

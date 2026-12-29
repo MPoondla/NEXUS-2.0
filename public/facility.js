@@ -359,7 +359,7 @@
       '<button type="button" class="nfpc-close">✕ Esc</button></div>' +
       '<div class="nfpc-tabs">' +
       ["search:🔍 Search","ai:✦ Nexus AI®","apps:🧩 Mini Apps","monitor:📊 System Monitor","files:🗂️ Files"].map(function(x){var a=x.split(":");return '<button type="button" data-tab="'+a[0]+'">'+a[1]+"</button>";}).join("") + "</div>" +
-      '<div class="nfpc-pane" data-pane="search"><p>Search the real web with Nexus (opens inside Nexus).</p><form class="nfpc-search-form"><input class="nfpc-search-q" placeholder="Search Nexus…" aria-label="Search query"><button>Search</button></form></div>' +
+      '<div class="nfpc-pane" data-pane="search"><p>Search the real web with Nexus. Blue links open websites in this same tab, like Google or Bing.</p><form class="nfpc-search-form"><input class="nfpc-search-q" placeholder="Search Nexus…" aria-label="Search query"><button>Search</button></form></div>' +
       '<div class="nfpc-pane" data-pane="ai" hidden><div class="nfpc-ai-log"></div><form class="nfpc-ai-form"><input class="nfpc-ai-q" placeholder="Ask Nexus AI®…" aria-label="Ask Nexus AI"><button>Ask</button></form></div>' +
       '<div class="nfpc-pane" data-pane="apps" hidden><div class="nfpc-apps">' +
       [["🚀 Flagship","/flagship"],["🪐 Playground","/playground"],["🌌 Reality","/reality"],["🏎️ Drift Racer","/game"],["🛍️ Store","/store"],["🎬 Why Nexus","/why"]].map(function(a){return '<a href="'+a[1]+'">'+a[0]+"</a>";}).join("") + "</div></div>" +

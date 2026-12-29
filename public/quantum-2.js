@@ -455,7 +455,7 @@ add('q2-markdown','📝','Markdown Preview','Text tools','Write Markdown and see
     s=s.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/__([^_]+)__/g,'<strong>$1</strong>');
     s=s.replace(/\*([^*]+)\*/g,'<em>$1</em>').replace(/(^|\W)_([^_]+)_/g,'$1<em>$2</em>');
     s=s.replace(/~~([^~]+)~~/g,'<del>$1</del>');
-    s=s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    s=s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" rel="noopener noreferrer">$1</a>');
     return s;}
   function render(md){var lines=md.split('\n'),html='',i=0;
     while(i<lines.length){var l=lines[i];

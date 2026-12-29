@@ -738,3 +738,12 @@ body.president-light .g-overview{background:#f8f9fa;border-color:#dadce0}
 body.president-light .g-overview-head{color:#202124}
 body.president-light .g-overview-body{color:#3c4043}
 @media(max-width:640px){.result.g-result h3{font-size:18px}.g-tab{padding:9px 8px;font-size:13px}}
+
+/* Google/Bing-style same-tab results + optional preview */
+.g-result-actions{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap}
+.g-preview-btn{display:inline-block;border:1px solid #5f6368;border-radius:999px;padding:3px 10px;color:#bdc1c6!important;font-size:12px;text-decoration:none}
+.g-preview-btn:hover{color:#8ab4f8!important;border-color:#8ab4f8;text-decoration:none!important}
+.g-indexed-badge{border:1px solid #3c4043;background:#28292c;color:#81c995;border-radius:999px;padding:3px 9px;font-size:12px}
+.g-image-result{margin:0;min-width:0}.g-image-result figcaption{display:flex;flex-direction:column;gap:5px;align-items:flex-start;margin-top:6px;font-size:13px}
+.g-image-result figcaption a:first-child{color:#8ab4f8;text-decoration:none;overflow-wrap:anywhere}
+body.president-light .g-preview-btn{color:#5f6368!important;border-color:#dadce0}

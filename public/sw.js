@@ -1,7 +1,7 @@
 /* Nexus service worker — NETWORK-FIRST always.
    Fresh code wins every time; cache is only an offline fallback.
    API calls are never cached. Bump VERSION to force-clear old caches. */
-const VERSION = "nexus-v24985-story-tilt-1";
+const VERSION = "nexus-v24995-promo-clean-1";
 const CACHE = VERSION;
 self.addEventListener("install", (e) => { self.skipWaiting(); });
 self.addEventListener("activate", (e) => {
@@ -9,7 +9,9 @@ self.addEventListener("activate", (e) => {
 });
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  if (e.request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")
+      || url.pathname === "/promo.mp4" || e.request.headers.has("range")
+      || ["/tools", "/agent", "/memory", "/signin"].includes(url.pathname)) return;
   e.respondWith(
     fetch(e.request).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }

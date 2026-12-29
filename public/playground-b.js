@@ -17,7 +17,7 @@
     return '<div class="pgb-result' + (extra && extra.cls ? " " + extra.cls : "") + '"' +
       (extra && extra.attrs ? " " + extra.attrs : "") + ">" +
       (extra && extra.img && safeUrl(extra.img) ? '<img src="' + esc(safeUrl(extra.img)) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : "") +
-      "<strong>" + (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener">' + title + "</a>" : title) + "</strong>" +
+      "<strong>" + (url ? '<a href="' + esc(url) + '" rel="noopener">' + title + "</a>" : title) + "</strong>" +
       '<span class="pgb-dom">' + esc((r && (r.domain || r.url)) || "") + "</span>" +
       ((r && r.snippet) ? "<p>" + esc(FS.clip(r.snippet, 320)) + "</p>" : "") +
       (extra && extra.foot ? extra.foot : "") + "</div>";
@@ -329,7 +329,7 @@
             "<strong>" + esc(r.title || "Untitled") + "</strong>" +
             '<span class="pgb-dom">' + esc(r.domain || r.url || "") + "</span>" +
             (r.snippet ? "<p>" + esc(FS.clip(r.snippet, 180)) + "</p>" : "") +
-            (url ? '<a class="pgb-open" href="' + esc(url) + '" target="_blank" rel="noopener">Open ↗</a>' : "") +
+            (url ? '<a class="pgb-open" href="' + esc(url) + '" rel="noopener">Open ↗</a>' : "") +
             "</div>";
         }).join("");
         pads = Array.prototype.slice.call(padsEl.querySelectorAll(".pgb-pad"));

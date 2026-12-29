@@ -141,7 +141,7 @@
           var url = safeUrl(r.url);
           var title = esc(FS.clip(r.title || r.domain || "Result", 120));
           var head = url
-            ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + title + " ↗</a>"
+            ? '<a href="' + esc(url) + '" rel="noopener noreferrer">' + title + " ↗</a>"
             : "<span>" + title + "</span>";
           return '<div class="pgc-today-item">' + head +
             (r.domain ? ' <span class="pgc-domain">' + esc(r.domain) + "</span>" : "") +
@@ -515,7 +515,7 @@
         var url = safeUrl(s.url);
         var title = esc(FS.clip(s.title || s.domain || url || "Source", 110));
         return '<div class="pgc-source"><span class="pgc-source-n">' + (i + 1) + "</span>" +
-          (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + title + " ↗</a>" : "<span>" + title + "</span>") +
+          (url ? '<a href="' + esc(url) + '" rel="noopener noreferrer">' + title + " ↗</a>" : "<span>" + title + "</span>") +
           (s.domain ? ' <span class="pgc-domain">' + esc(s.domain) + "</span>" : "") + "</div>";
       }).join("");
     }
@@ -546,7 +546,7 @@
         d.className = "pgc-card";
         d.style.transitionDelay = FS.reduced ? "0ms" : (i * 110) + "ms";
         d.innerHTML = '<div class="pgc-card-head"><span class="pgc-card-n">' + (i + 1) + "</span>" +
-          (url ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(FS.clip(s.title || s.domain || "Source", 90)) + " ↗</a>"
+          (url ? '<a href="' + esc(url) + '" rel="noopener noreferrer">' + esc(FS.clip(s.title || s.domain || "Source", 90)) + " ↗</a>"
                : "<span>" + esc(FS.clip(s.title || "Source", 90)) + "</span>") + "</div>" +
           (s.domain ? '<div class="pgc-domain">' + esc(s.domain) + "</div>" : "") +
           (s.snippet ? '<div class="pgc-card-snip">' + highlight(s.snippet, question) + "</div>" : "");

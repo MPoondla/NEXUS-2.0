@@ -54,8 +54,8 @@
       '<div class="nx-launch-row">' +
       '<button type="button" data-act="copy">📋 Copy invite link</button>' +
       (navigator.share ? '<button type="button" data-act="native">📤 Share…</button>' : "") +
-      '<a class="nx-launch-btn" target="_blank" rel="noopener" href="https://twitter.com/intent/tweet?text=' + encodeURIComponent(shareText) + "&url=" + encodeURIComponent(link) + '">𝕏 Post</a>' +
-      '<a class="nx-launch-btn" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(shareText + " " + link) + '">WhatsApp</a>' +
+      '<a class="nx-launch-btn" rel="noopener" href="https://twitter.com/intent/tweet?text=' + encodeURIComponent(shareText) + "&url=" + encodeURIComponent(link) + '">𝕏 Post</a>' +
+      '<a class="nx-launch-btn" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(shareText + " " + link) + '">WhatsApp</a>' +
       '</div><p class="nx-launch-msg" aria-live="polite"></p>');
     p.addEventListener("click", function (e) {
       var act = e.target && e.target.dataset && e.target.dataset.act;
@@ -105,7 +105,7 @@
       '<p class="nx-launch-sub">Search engines show you links. Nexus lets you <b>play with the answer</b> — build apps from a sentence, ' +
       "debate two AIs, bend timelines, find 132 secret features. Free, dark, and you can try it all as a guest.</p>" +
       '<div class="nx-launch-counters">' +
-      '<div class="nx-launch-counter"><b data-count="24985">0</b><span>updates &amp; tools</span></div>' +
+      '<div class="nx-launch-counter"><b data-count="24995">0</b><span>updates &amp; tools</span></div>' +
       '<div class="nx-launch-counter"><b data-count="132">0</b><span>secret features</span></div>' +
       '<div class="nx-launch-counter"><b data-count="12">0</b><span>flagship features</span></div>' +
       '<div class="nx-launch-counter"><b>∞</b><span>free API keys, unlimited</span></div></div>' +

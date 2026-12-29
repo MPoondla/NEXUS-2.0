@@ -199,8 +199,8 @@
                 domain: "Nexus AI® merge", snippet: FS.clip(text, 240), url: a.data.url }, midX, midY, true);
         panel.innerHTML = '<div class="pga-panel-title">✦ Merged insight</div>' +
           '<div class="fs-out pga-panel-text">' + FS.esc(text) + "</div>" +
-          '<p class="fs-note">Sources: [1] <a class="pga-link" target="_blank" rel="noopener" href="' + FS.esc(a.data.url || "#") + '">' + FS.esc(a.data.domain || a.data.url || "source 1") + '</a>' +
-          ' · [2] <a class="pga-link" target="_blank" rel="noopener" href="' + FS.esc(b.data.url || "#") + '">' + FS.esc(b.data.domain || b.data.url || "source 2") + "</a></p>";
+          '<p class="fs-note">Sources: [1] <a class="pga-link" rel="noopener" href="' + FS.esc(a.data.url || "#") + '">' + FS.esc(a.data.domain || a.data.url || "source 1") + '</a>' +
+          ' · [2] <a class="pga-link" rel="noopener" href="' + FS.esc(b.data.url || "#") + '">' + FS.esc(b.data.domain || b.data.url || "source 2") + "</a></p>";
         status.textContent = "Merged card spawned in the arena. Smash it into another card to merge again.";
       }).catch(function (e) {
         a.el.classList.remove("pga-smashing"); b.el.classList.remove("pga-smashing");

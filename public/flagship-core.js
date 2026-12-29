@@ -75,7 +75,7 @@
     } catch (e) { return fallback; }
   };
   /* Open a real site in a new window (synchronous-safe when called from click). */
-  FS.openNew = function (url) { window.open(url, "_blank", "noopener"); };
+  FS.openNew = function (url) { location.href = url; };
   FS.searchNew = function (q) { FS.openNew("/?q=" + encodeURIComponent(q)); };
   /* Feed the Living Organism (feature 10) — it listens for this event. */
   FS.feed = function (kind, detail) {

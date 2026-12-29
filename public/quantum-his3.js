@@ -11,7 +11,7 @@ var AC=null;function tone(f,dur,type,vol){try{AC=AC||new (window.AudioContext||w
 function note(el,msg){var o=q(el,'[data-r=out]');if(o)o.innerHTML=msg;}
 function safeUrl(u){u=String(u||'').trim();if(!u)return '';if(!/^https?:\/\//i.test(u))u='https://'+u;try{var x=new URL(u);return (x.protocol==='http:'||x.protocol==='https:')?x.href:'';}catch(e){return '';}}
 function apiSearch(query){return fetch('/api/search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({q:query,type:'web'})}).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d.results||[];});});}
-function resultsHtml(list){if(!list.length)return 'No results came back. Try different words.';return list.slice(0,10).map(function(r){var u=safeUrl(r.url||r.link||'');return '<div style="margin:8px 0"><a href="'+esc(u)+'" target="_blank" rel="noopener"><b>'+esc(r.title||u)+'</b></a><br><span style="opacity:.75;font-size:13px">'+esc(u)+'</span><br>'+esc(r.snippet||r.description||'')+'</div>';}).join('');}
+function resultsHtml(list){if(!list.length)return 'No results came back. Try different words.';return list.slice(0,10).map(function(r){var u=safeUrl(r.url||r.link||'');return '<div style="margin:8px 0"><a href="'+esc(u)+'" rel="noopener"><b>'+esc(r.title||u)+'</b></a><br><span style="opacity:.75;font-size:13px">'+esc(u)+'</span><br>'+esc(r.snippet||r.description||'')+'</div>';}).join('');}
 function aiAsk(messages,onChunk){return fetch('/api/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:messages})}).then(function(r){
  if(!r.ok||!r.body)return r.text().then(function(t){var m=t;try{m=JSON.parse(t).error||t;}catch(e){}throw new Error(m||('HTTP '+r.status));});
  var reader=r.body.getReader(),dec=new TextDecoder(),buf='',acc='';
@@ -152,7 +152,7 @@ add('his-088','👥','Multiplayer Live Search Rooms','Social','Create or join a 
  function fail(e){note(el,'⚠️ '+esc(e.message)+' — if this says 404, the rooms server piece isn’t deployed on this host yet. Everything else in Nexus still works.');}
  function render(d){var log=q(el,'[data-r=log]');log.hidden=false;
   var msgs=(d.messages||[]).map(function(m){return '<div><b>'+esc(m.name||'?')+'</b> <span style="opacity:.6;font-size:12px">'+esc(m.at?new Date(m.at).toLocaleTimeString():'')+'</span><br>'+esc(m.text||'')+'</div>';}).join('');
-  var links=(d.links||[]).map(function(l){var u=safeUrl(l.url);return '<div>🔗 <b>'+esc(l.name||'?')+'</b> shared <a href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(l.title||u)+'</a></div>';}).join('');
+  var links=(d.links||[]).map(function(l){var u=safeUrl(l.url);return '<div>🔗 <b>'+esc(l.name||'?')+'</b> shared <a href="'+esc(u)+'" rel="noopener">'+esc(l.title||u)+'</a></div>';}).join('');
   log.innerHTML=(msgs||'<i>No messages yet.</i>')+(links?'<hr>'+links:'');log.scrollTop=log.scrollHeight;}
  function refresh(){if(!code)return;fetch('/api/rooms/'+encodeURIComponent(code)).then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;});})
   .then(function(d){note(el,'👥 In room <b>'+esc(code)+'</b> — share this code. Polling every 3s.');render(d);}).catch(function(e){stopPoll();fail(e);});}
@@ -193,7 +193,7 @@ add('his-089','🌌','3D Spatial Web Galaxy View','Explore','A rotating node-gal
   raf=requestAnimationFrame(draw);}
  build('');draw();
  q(el,'[data-a=demo]').onclick=function(){var t=q(el,'[data-r=topic]').value.trim();build(t);note(el,'🌌 Orbiting ideas around <b>'+esc(t||'Nexus')+'</b>. Open the Thought-Map for the real AI-built map.');};
- q(el,'[data-a=open]').onclick=function(){var t=q(el,'[data-r=topic]').value.trim();window.open('/thoughtmap'+(t?'?topic='+encodeURIComponent(t):''),'_blank','noopener');};
+ q(el,'[data-a=open]').onclick=function(){var t=q(el,'[data-r=topic]').value.trim();window.open('/thoughtmap'+(t?'?topic='+encodeURIComponent(t):''),"_self",'noopener');};
 });
 
 /* 90 EmulatorJS Ready Hub */
@@ -203,7 +203,7 @@ add('his-090','🎮','EmulatorJS Ready Hub','Games','Launch retro emulators in y
   +systems.map(function(s){return '<button class="q-btn" data-sys="'+esc(s[1])+'" style="text-align:left;border-radius:14px">'+s[0]+' <b>'+esc(s[1])+'</b><br><span style="font-weight:400;font-size:13px">'+esc(s[2])+'</span></button>';}).join('')+'</div>'
   +'<div class="q-row"><label class="q-label">Check a ROM file you own (stays on your device, nothing uploads):</label><input class="q-in" type="file" data-r=rom></div>'
   +'<div class="q-out" data-r=out>Honest limits: Nexus does <b>not</b> bundle ROMs or BIOS files and can’t run them itself — these cards open the free <b>EmulatorJS</b> site in a new window, where you load a game file you legally own. EmulatorJS runs entirely in your browser.</div>';
- qa(el,'[data-sys]').forEach(function(b){b.onclick=function(){note(el,'🎮 Opening EmulatorJS for <b>'+esc(b.dataset.sys)+'</b> in a new window — pick that system there and load your own file.');window.open('https://demo.emulatorjs.org/','_blank','noopener');};});
+ qa(el,'[data-sys]').forEach(function(b){b.onclick=function(){note(el,'🎮 Opening EmulatorJS for <b>'+esc(b.dataset.sys)+'</b> in a new window — pick that system there and load your own file.');window.open('https://demo.emulatorjs.org/',"_self",'noopener');};});
  q(el,'[data-r=rom]').onchange=function(){var f=this.files[0];if(!f)return;
   note(el,'📁 <b>'+esc(f.name)+'</b> ('+Math.round(f.size/1024)+' KB) is ready on your device. Open EmulatorJS above and select this same file there — Nexus never uploads it.');};
 });
@@ -576,7 +576,7 @@ add('his-100','🛡️','Safe Frame Reader','Browse','View a page in a sandboxed
   note(el,'📄 Fetching Nexus search snippets about '+esc(u)+'…');
   apiSearch(u).then(function(list){note(el,'<b>Reader snippets for '+esc(u)+'</b><br>'+resultsHtml(list));})
    .catch(function(e){note(el,'⚠️ '+esc(e.message));});};
- q(el,'[data-a=open]').onclick=function(){var u=url();if(u)window.open(u,'_blank','noopener');};
+ q(el,'[data-a=open]').onclick=function(){var u=url();if(u)window.open(u,"_self",'noopener');};
 });
 
 /* 101 Community Hub Directory */
@@ -596,7 +596,7 @@ add('his-101','🏘️','Community Hub Directory','Explore','Indie games, tools 
  +'<div class="q-out" data-r=out>Cards open in a new window. Your added cards are saved in this browser only.</div>';
  function render(){var mine=load('community',[]);
   q(el,'[data-r=cards]').innerHTML=BUILTIN.concat(mine).map(function(c,i){
-   return '<div class="q-out" style="margin:0"><b>'+esc(c[0])+'</b><br><span style="font-size:14px">'+esc(c[2])+'</span><br><a href="'+esc(safeUrl(c[1]))+'" target="_blank" rel="noopener">Visit ↗</a>'
+   return '<div class="q-out" style="margin:0"><b>'+esc(c[0])+'</b><br><span style="font-size:14px">'+esc(c[2])+'</span><br><a href="'+esc(safeUrl(c[1]))+'" rel="noopener">Visit ↗</a>'
     +(i>=BUILTIN.length?' · <button class="q-btn" data-del="'+(i-BUILTIN.length)+'" style="padding:2px 10px">Remove</button>':'')+'</div>';}).join('');
   qa(el,'[data-del]').forEach(function(b){b.onclick=function(){var m=load('community',[]);m.splice(+b.dataset.del,1);save('community',m);render();};});}
  q(el,'[data-a=add]').onclick=function(){var name=q(el,'[data-r=name]').value.trim(),u=safeUrl(q(el,'[data-r=url]').value),d=q(el,'[data-r=desc]').value.trim();
@@ -784,7 +784,7 @@ add('his-108','📱','PWA Installable','Platform','Install Nexus like an app —
 /* 109 OpenSearch XML Support */
 add('his-109','🧭','OpenSearch — Nexus as Default Search','Platform','Add Nexus to your browser’s search engines via OpenSearch XML.',function(el){
  var origin=location.origin;
- el.innerHTML='<div class="q-row"><button class="q-btn" data-a=test>🧪 Test /opensearch.xml</button><a class="q-btn" href="/opensearch.xml" target="_blank" rel="noopener" style="text-decoration:none">↗ View the XML</a></div>'
+ el.innerHTML='<div class="q-row"><button class="q-btn" data-a=test>🧪 Test /opensearch.xml</button><a class="q-btn" href="/opensearch.xml" rel="noopener" style="text-decoration:none">↗ View the XML</a></div>'
  +'<div class="q-out" data-r=out>OpenSearch lets Chrome, Edge and Firefox offer Nexus as a search engine. '
  +'<br><b>Chrome:</b> Settings → Search engine → Manage search engines → Add → Name: Nexus · Keyword: nexus · URL: <code>'+esc(origin)+'/?q=%s</code>'
  +'<br><b>Edge:</b> Settings → Privacy, search and services → Address bar and search → Manage search engines → Add (same URL).'
@@ -845,7 +845,7 @@ add('his-111','🔗','URL Shortener & Expander','Tools','Local short codes for l
  function render(){var map=links(),codes=Object.keys(map);
   q(el,'[data-r=list]').innerHTML=codes.length?codes.map(function(c){
    return '<div class="q-row" style="justify-content:space-between;border-bottom:1px solid rgba(128,128,128,.2);padding:4px 0"><span><code>#/s/'+esc(c)+'</code> → '+esc(map[c])+'</span><span><button class="q-btn" data-open="'+esc(c)+'" style="padding:2px 12px">Open</button><button class="q-btn" data-del="'+esc(c)+'" style="padding:2px 12px">Delete</button></span></div>';}).join(''):'';
-  qa(el,'[data-open]').forEach(function(b){b.onclick=function(){window.open(links()[b.dataset.open],'_blank','noopener');};});
+  qa(el,'[data-open]').forEach(function(b){b.onclick=function(){window.open(links()[b.dataset.open],"_self",'noopener');};});
   qa(el,'[data-del]').forEach(function(b){b.onclick=function(){var m=links();delete m[b.dataset.del];save('shortlinks',m);render();};});}
  q(el,'[data-a=shorten]').onclick=function(){var u=safeUrl(q(el,'[data-r=url]').value);if(!u)return note(el,'Enter a valid URL first.');
   var code=Math.random().toString(36).slice(2,7),map=links();map[code]=u;save('shortlinks',map);render();
@@ -952,7 +952,7 @@ add('his-115','🗂️','Multi-Tab Workspace Saver','Productivity','Save sets of
     +'<div class="q-row"><button class="q-btn" data-open="'+i+'">↗ Open all</button><button class="q-btn" data-del="'+i+'">Delete</button></div></div>';}).join('')
    :'<div class="q-out">No workspaces saved yet.</div>';
   qa(el,'[data-open]').forEach(function(b){b.onclick=function(){var w=spaces()[+b.dataset.open],blocked=0;
-   w.urls.forEach(function(u){if(!window.open(u,'_blank','noopener'))blocked++;});
+   w.urls.forEach(function(u){if(!window.open(u,"_self",'noopener'))blocked++;});
    note(el,blocked?'⚠️ '+blocked+' tab(s) blocked by the pop-up blocker — allow pop-ups for Nexus, then retry.':'↗ Opened '+w.urls.length+' tabs for <b>'+esc(w.name)+'</b>.');};});
   qa(el,'[data-del]').forEach(function(b){b.onclick=function(){var l=spaces();l.splice(+b.dataset.del,1);save('workspaces',l);render();};});}
  q(el,'[data-a=current]').onclick=function(){var ta=q(el,'[data-r=urls]');ta.value=(ta.value?ta.value+'\n':'')+location.href;};

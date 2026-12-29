@@ -7,16 +7,26 @@ async function api(path, body) {
   if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
   return d;
 }
-/* ---- search results open INSIDE Nexus (same tab, /view viewer) ----
-   Latest preference (Dec 29): clicking a link only opens in Nexus itself,
-   never a new window. The viewer iframes the live site when allowed and
-   falls back to the Nexus Reader view when framing is blocked. */
-function viewerUrl(url, title, q) {
-  return "/view?url=" + encodeURIComponent(url) +
+/* ---- Google/Bing-style navigation ----
+   Blue result links navigate the SAME TAB directly to the website, so no
+   embedding block can stop any site from working. Back returns to Nexus
+   with the query, tab, results and scroll restored. /view is only the
+   optional small "Preview in Nexus" button (YouTube embeds play there). */
+function previewUrl(url, title, q) {
+  const clean = window.NexusEmbed?.normalize ? NexusEmbed.normalize(url) : url;
+  return "/view?url=" + encodeURIComponent(clean || url) +
     (title ? "&title=" + encodeURIComponent(title) : "") +
     (q ? "&q=" + encodeURIComponent(q) : "");
 }
-function openInNexus(url, title) { location.href = viewerUrl(url, title || "", $("#q")?.value.trim() || ""); }
+const viewerUrl = previewUrl; // old name kept for optional-preview callers
+function directUrl(url) {
+  return (window.NexusEmbed?.normalize ? NexusEmbed.normalize(url) : "") || url;
+}
+function openExternal(url) { saveSearchState(); location.href = directUrl(url); }
+function openPreview(url, title) { saveSearchState(); location.href = previewUrl(url, title || "", $("#q")?.value.trim() || ""); }
+function previewButton(url, title, q) {
+  return `<a class="g-preview-btn" href="${esc(previewUrl(url, title, q))}" title="Optional preview inside Nexus">Preview in Nexus</a>`;
+}
 function siteNameOf(r) {
   if (r.siteName) return r.siteName;
   const d = String(r.domain || "").toLowerCase();
@@ -38,15 +48,15 @@ function resultHtml(r, q) {
       <span class="g-result-site"><span class="g-site-name">${esc(siteNameOf(r))}</span>
       <span class="g-breadcrumb">${esc(breadcrumbOf(r.url))}</span></span>
     </div>
-    <h3><a href="${esc(viewerUrl(r.url, r.title, q))}" data-page-url="${esc(r.url)}" data-view-title="${esc(r.title)}">${esc(r.title)}</a></h3>
+    <h3><a href="${esc(directUrl(r.url))}" data-page-url="${esc(r.url)}">${esc(r.title)}</a></h3>
     <p>${r.date ? `<span class="g-date">${esc(r.date)} — </span>` : ""}${esc(r.snippet || "")}</p>
+    <div class="g-result-actions">${r.indexed ? `<span class="g-indexed-badge" title="Ranked from the small stored Nexus index">Nexus index</span>` : ""}${previewButton(r.url, r.title, q)}</div>
   </div>`;
 }
 document.addEventListener("click", (e) => {
-  const a = e.target.closest("#results a[data-page-url], #discoverFeed a[data-page-url], #tabSearchOut a[data-page-url]");
-  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  e.preventDefault();
-  location.href = a.getAttribute("href");
+  const a = e.target.closest("#results a[data-page-url], #discoverFeed a[data-page-url], #tabSearchOut a[data-page-url], #results .g-preview-btn, #results .wiki-panel a");
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button > 0) return;
+  saveSearchState(); // normal same-tab anchor navigation; Back restores this
 });
 $("#logout").onclick = async () => { await api("/api/logout"); location.href = "/signin"; };
 fetch("/api/me").then((r) => r.json()).then((d) => {
@@ -77,7 +87,7 @@ async function loadWikiPanel(q) {
     const d = await r.json().catch(() => ({}));
     if (seq !== wikiPanelSeq || !slot.isConnected) return;
     if (!r.ok || !d.extract) {
-      slot.innerHTML = `<div class="muted small">📚 Wikipedia</div><p class="muted">No Wikipedia article found for “${esc(q)}”.</p><p><a href="${esc(viewerUrl(d.searchUrl || searchUrl, "Search Wikipedia", q))}">Search Wikipedia</a></p>`;
+      slot.innerHTML = `<div class="muted small">📚 Wikipedia</div><p class="muted">No Wikipedia article found for “${esc(q)}”.</p><p><a href="${esc(directUrl(d.searchUrl || searchUrl))}">Search Wikipedia</a> ${previewButton(d.searchUrl || searchUrl, "Search Wikipedia", q)}</p>`;
       return;
     }
     const thumb = d.thumbnail && /^https:\/\//.test(d.thumbnail) ? d.thumbnail : "";
@@ -85,12 +95,12 @@ async function loadWikiPanel(q) {
     slot.innerHTML = `<div class="muted small">📚 Wikipedia${d.description ? " · " + esc(d.description) : ""}</div>` +
       (thumb ? `<img class="wiki-thumb" src="${esc(thumb)}" alt="${esc(d.title || q)}" loading="lazy" referrerpolicy="no-referrer">` : "") +
       `<h3>${esc(d.title || q)}</h3><p>${esc(String(d.extract).slice(0, 700))}</p>` +
-      `<p><a href="${esc(viewerUrl(url, d.title || "Wikipedia", q))}">Read more on Wikipedia</a></p>`;
+      `<p><a href="${esc(directUrl(url))}">Read more on Wikipedia</a> ${previewButton(url, d.title || "Wikipedia", q)}</p>`;
     const img = slot.querySelector("img");
     if (img) img.addEventListener("error", () => img.remove());
   } catch {
     if (seq !== wikiPanelSeq || !slot.isConnected) return;
-    slot.innerHTML = `<div class="muted small">📚 Wikipedia</div><p class="muted">Wikipedia is unavailable right now.</p><p><a href="${esc(viewerUrl(searchUrl, "Search Wikipedia", q))}">Search Wikipedia</a></p>`;
+    slot.innerHTML = `<div class="muted small">📚 Wikipedia</div><p class="muted">Wikipedia is unavailable right now.</p><p><a href="${esc(directUrl(searchUrl))}">Search Wikipedia</a> ${previewButton(searchUrl, "Search Wikipedia", q)}</p>`;
   }
 }
 
@@ -105,11 +115,54 @@ function setSearchTab(tab) {
   });
   const sel = $("#type"); if (sel) sel.value = searchTab === "images" ? "images" : "web";
 }
+const SEARCH_STATE_KEY = "nexus2-search-state";
+function saveSearchState() {
+  try {
+    const q = $("#q")?.value.trim() || "";
+    const results = $("#results");
+    if (!q || !results?.innerHTML.trim()) return;
+    sessionStorage.setItem(SEARCH_STATE_KEY, JSON.stringify({
+      q, tab: searchTab, type: $("#type")?.value || "web",
+      msg: $("#searchMsg")?.textContent || "", html: results.innerHTML.slice(0, 450000),
+      scrollY: window.scrollY, at: Date.now(),
+    }));
+  } catch {}
+}
+function syncSearchUrl(q) {
+  try {
+    const u = new URL(location.href);
+    if (q) u.searchParams.set("q", q); else u.searchParams.delete("q");
+    if (searchTab !== "all") u.searchParams.set("tab", searchTab); else u.searchParams.delete("tab");
+    history.replaceState({ nexusSearch: q, tab: searchTab }, "", u);
+  } catch {}
+}
+function restoreSearchFromUrl() {
+  const params = new URLSearchParams(location.search);
+  const q = (params.get("q") || "").trim();
+  const tab = params.get("tab") || "all";
+  if (!q) return false;
+  $("#q").value = q;
+  setSearchTab(TAB_TYPES[tab] ? tab : "all");
+  try {
+    const state = JSON.parse(sessionStorage.getItem(SEARCH_STATE_KEY) || "null");
+    if (state && state.q === q && state.tab === searchTab && state.html && Date.now() - state.at < 60 * 60 * 1000) {
+      $("#results").innerHTML = state.html;
+      $("#searchMsg").textContent = state.msg || "";
+      const tabsEl = $("#gTabs"); if (tabsEl) tabsEl.hidden = false;
+      requestAnimationFrame(() => window.scrollTo(0, Number(state.scrollY) || 0));
+      return true;
+    }
+  } catch {}
+  setTimeout(() => $("#searchForm").requestSubmit(), 0);
+  return true;
+}
+window.addEventListener("pagehide", saveSearchState);
+window.addEventListener("pageshow", (e) => { if (e.persisted) restoreSearchFromUrl(); });
 function overviewHtml(q, results) {
   const top = results.slice(0, 5);
   const sentences = top.map((r) => String(r.snippet || "").trim()).filter(Boolean).slice(0, 3);
   const sources = top.map((r, i) =>
-    `<a class="g-source-chip" href="${esc(viewerUrl(r.url, r.title, q))}" data-page-url="${esc(r.url)}">[${i + 1}] ${esc(siteNameOf(r))}</a>`).join(" ");
+    `<a class="g-source-chip" href="${esc(directUrl(r.url))}" data-page-url="${esc(r.url)}">[${i + 1}] ${esc(siteNameOf(r))}</a>`).join(" ");
   return `<div class="g-overview" id="aiOverview">
     <div class="g-overview-head">✦ AI Overview</div>
     <div class="g-overview-body" id="aiOverviewBody">${esc(sentences.join(" ") || "No summary yet — the sources below are the best matches.")}</div>
@@ -134,24 +187,29 @@ $("#searchForm").addEventListener("submit", async (e) => {
   const rawQ = $("#q").value.trim();
   const type = TAB_TYPES[searchTab] || $("#type").value;
   if (typeof handleBang === "function" && handleBang(rawQ)) return;
+  const asUrl = !/\s/.test(rawQ) && /^(https?:\/\/|www\.|[a-z0-9-]+\.[a-z]{2,}(\/\S*)?$|[a-z0-9-]+\.$)/i.test(rawQ)
+    ? directUrl(rawQ) : "";
+  if (asUrl && !/^(nexus|search)$/i.test(rawQ)) { location.href = asUrl; return; }
+  syncSearchUrl(rawQ);
   const q = typeof applySearchModifiers === "function" ? applySearchModifiers(rawQ) : rawQ;
   $("#searchMsg").textContent = "Searching…"; $("#results").innerHTML = "";
   const calc = typeof tryCalculator === "function" ? tryCalculator(rawQ) : null;
   const calcHtml = calc ? `<div class="result"><h3>🧮 ${esc(calc.title)}</h3><p>${calc.body}</p></div>` : "";
   const enc = encodeURIComponent(rawQ);
-  const externalHtml = `<p class="muted">Open this search inside Nexus on:</p><p>
-    <a class="g-btn" href="${esc(viewerUrl("https://www.google.com/search?q=" + enc, "Google search", rawQ))}">Google</a>
-    <a class="g-btn" href="${esc(viewerUrl("https://www.bing.com/search?q=" + enc, "Bing search", rawQ))}">Bing</a>
-    <a class="g-btn" href="${esc(viewerUrl("https://duckduckgo.com/?q=" + enc, "DuckDuckGo search", rawQ))}">DuckDuckGo</a></p>`;
+  const externalHtml = `<p class="muted">Try this search on:</p><p>
+    <a class="g-btn" href="https://www.google.com/search?q=${enc}">Google</a>
+    <a class="g-btn" href="https://www.bing.com/search?q=${enc}">Bing</a>
+    <a class="g-btn" href="https://duckduckgo.com/?q=${enc}">DuckDuckGo</a></p>`;
   try {
     const d = await api("/api/search", { q, type });
-    $("#searchMsg").textContent = `${d.results.length} results — click one to open it inside Nexus`;
+    $("#searchMsg").textContent = `${d.results.length} results${d.index?.matched ? ` · ${d.index.matched} from Nexus index` : ""} — click a blue link to open the website`;
     const tabsEl = $("#gTabs"); if (tabsEl) tabsEl.hidden = false;
     $("#results").innerHTML = calcHtml + (type === "images"
-      ? `<div class="imgs">${d.results.map((r) => `<a href="${esc(viewerUrl(r.url, r.title, rawQ))}" data-view-image="${esc(r.image)}" data-view-title="${esc(r.title)}" data-page-url="${esc(r.url)}"><img src="${esc(r.image)}" alt="${esc(r.title)}" loading="lazy"></a>`).join("")}</div>`
+      ? `<div class="imgs">${d.results.map((r) => `<figure class="g-image-result"><a href="${esc(directUrl(r.url))}" data-page-url="${esc(r.url)}"><img src="${esc(r.image)}" alt="${esc(r.title)}" loading="lazy"></a><figcaption><a href="${esc(directUrl(r.url))}" data-page-url="${esc(r.url)}">${esc(r.title)}</a>${previewButton(r.url, r.title, rawQ)}</figcaption></figure>`).join("")}</div>`
       : (searchTab === "all" && d.results.length ? overviewHtml(rawQ, d.results) : "") +
         d.results.map((r) => resultHtml(r, rawQ)).join(""));
     if (!d.results.length && !calc) $("#results").innerHTML = "<p class='muted'>No results came back from the search service.</p>" + externalHtml;
+    saveSearchState();
     if (searchTab === "all" && d.results.length) enhanceOverview(rawQ, d.results);
     if (type !== "images" && rawQ) loadWikiPanel(rawQ);
     $("#results").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -181,6 +239,7 @@ $("#gToolsBtn")?.addEventListener("click", () => {
   const d = document.querySelector(".president-more");
   if (d) { d.open = true; d.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
 });
+restoreSearchFromUrl();
 const history = [];
 function bubble(text, cls) { const d = document.createElement("div"); d.className = "bubble " + cls; d.textContent = text; $("#chat").appendChild(d); $("#chat").scrollTop = 1e9; return d; }
 $("#aiForm").addEventListener("submit", async (e) => {
@@ -614,8 +673,8 @@ $("#luckyBtn").onclick = async () => {
     const first = (d.results || [])[0];
     if (first && first.url) {
       saveSearchHistory(q);
-      $("#searchMsg").textContent = "Opening inside Nexus: " + first.title;
-      location.href = viewerUrl(first.url, first.title, q);
+      $("#searchMsg").textContent = "Opening: " + first.title;
+      location.href = directUrl(first.url);
     } else {
       $("#searchMsg").textContent = "No lucky result found. Try Nexus Search.";
     }
@@ -678,7 +737,7 @@ function renderShortcuts() {
   $("#shortcuts").innerHTML = items.map((s, i) => {
     let host = ""; try { host = new URL(s.url).hostname; } catch {}
     return `<span class="g-shortcut">
-      <a href="${esc(viewerUrl(s.url, s.name))}" title="${esc(s.url)}">
+      <a href="${esc(directUrl(s.url))}" title="${esc(s.url)}">
         <span class="g-shortcut-icon"><img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64" alt="" loading="lazy"></span>
         <span class="g-shortcut-name">${esc(s.name)}</span>
       </a>
@@ -712,7 +771,7 @@ async function loadDiscover(query) {
     const results = (d.results || []).slice(0, 9);
     $("#discoverMsg").textContent = results.length ? "" : "No stories found right now.";
     $("#discoverFeed").innerHTML = results.map((r) =>
-      `<a class="g-discover-card" href="${esc(viewerUrl(r.url, r.title))}" data-page-url="${esc(r.url)}" data-view-title="${esc(r.title)}">
+      `<a class="g-discover-card" href="${esc(directUrl(r.url))}" data-page-url="${esc(r.url)}">
         <span class="g-discover-source">${esc(r.domain || "Web")}</span>
         <strong>${esc(r.title)}</strong>
         <span class="g-discover-snippet">${esc(r.snippet || "")}</span>
@@ -882,7 +941,7 @@ document.querySelectorAll(".bang-chip").forEach((b) => b.onclick = () => {
   if (b.dataset.bang.endsWith(" ")) $("#q").focus(); else $("#searchForm").requestSubmit();
 });
 function scrollToId(id) { document.querySelector(id)?.scrollIntoView({ behavior: "smooth" }); }
-function openExternal(url) { openInNexus(url, ""); } /* bangs open inside Nexus too */
+/* bangs navigate same-tab directly, like Google/Bing result clicks */
 const BANGS = ["yt","youtube","g","w","wiki","gh","r","maps","news","img","ai","stock","weather","play","tools","game","racing","media"];
 function customBangs() { try { return JSON.parse(localStorage.getItem("nexus2-custom-bangs") || "{}"); } catch { return {}; } }
 function customEngines() { try { return JSON.parse(localStorage.getItem("nexus2-engines") || "[]"); } catch { return []; } }
@@ -1001,7 +1060,7 @@ function renderVault() {
   const d = vaultData();
   $("#vaultNotes").value = d.notes || "";
   $("#vaultLinks").innerHTML = (d.links || []).map((l, i) =>
-    `<li><a href="${esc(viewerUrl(l.url, l.name || l.url))}">${esc(l.name || l.url)}</a>
+    `<li><a href="${esc(directUrl(l.url))}">${esc(l.name || l.url)}</a>
      <button type="button" class="media-remove" data-vault-remove="${i}" aria-label="Remove link">×</button></li>`).join("")
     || '<li class="muted small">No saved links yet.</li>';
 }
@@ -1697,7 +1756,7 @@ function saveReading(items) { localStorage.setItem("nexus2-reading", JSON.string
 function renderReading() {
   const items = readingItems();
   $("#readingList").innerHTML = items.map((it, i) =>
-    `<li><a href="${esc(viewerUrl(it.url, it.title || it.url))}">${esc(it.title || it.url)}</a>
+    `<li><a href="${esc(directUrl(it.url))}">${esc(it.title || it.url)}</a>
      <button type="button" class="media-remove" data-reading-remove="${i}" aria-label="Remove">×</button></li>`).join("")
     || '<li class="muted small">Nothing saved yet.</li>';
 }
@@ -2015,7 +2074,7 @@ $("#q").addEventListener("input", () => {
         const row = d[id];
         if (!row) throw new Error("no data");
         showInstant("Crypto: " + id, `<strong>$${Number(row.usd).toLocaleString()}</strong> <span class="${row.usd_24h_change >= 0 ? "ok" : "err"}">${row.usd_24h_change >= 0 ? "▲" : "▼"} ${Math.abs(row.usd_24h_change).toFixed(2)}% (24h)</span> <span class="muted small">CoinGecko</span>`);
-      } catch { showInstant("Crypto: " + id, `Price service unavailable. <a href="${esc(viewerUrl("https://www.coingecko.com/en/coins/" + id, "CoinGecko"))}">Open CoinGecko</a>`); }
+      } catch { showInstant("Crypto: " + id, `Price service unavailable. <a href="https://www.coingecko.com/en/coins/${esc(id)}">Open CoinGecko</a>`); }
       return;
     }
     const pingM = q.match(/^ping\s+(\S+)$/i);
@@ -2086,7 +2145,7 @@ function renderPalette(filter = "") {
     () => { scrollToId("#quantum"); if (window.NexusQuantum) NexusQuantum.open(f.id); },
   ]);
   const allCommands = [
-    ["⚛️ Quantum — 24985 tools", () => { scrollToId("#quantum"); if (window.loadQuantum) loadQuantum(); }],
+    ["⚛️ Quantum — 24995 tools", () => { scrollToId("#quantum"); if (window.loadQuantum) loadQuantum(); }],
     ...COMMANDS,
     ...quantumCommands,
   ];
@@ -2356,7 +2415,7 @@ function renderOsPanel(tool) {
         const r = await fetch("https://en.wikipedia.org/api/rest_v1/page/random/summary");
         const d = await r.json();
         $("#knowledgeOut").innerHTML = `<strong>${esc(d.title)}</strong><p>${esc(d.extract || "")}</p>
-          <a href="${esc(viewerUrl(d.content_urls?.desktop?.page || "https://en.wikipedia.org", d.title || "Wikipedia"))}">Read on Wikipedia</a>`;
+          <a href="${esc(directUrl(d.content_urls?.desktop?.page || "https://en.wikipedia.org"))}">Read on Wikipedia</a>`;
       } catch {
         const words = [["serendipity", "finding something good by accident"], ["petrichor", "the smell after rain"], ["sonder", "realizing every passerby has a vivid life"]];
         const w = words[Math.floor(Math.random() * words.length)];
@@ -2399,9 +2458,9 @@ function renderOsPanel(tool) {
         <span class="small muted">${urls.length} sites · opens first inside Nexus</span></div>`).join("")}
       <div class="row"><input id="routineName" placeholder="Routine name"><input id="routineUrls" placeholder="URLs, comma separated">
       <button class="btn ghost" id="routineSave" type="button">Save routine</button></div>
-      <p class="small muted">Routines open inside Nexus (first site).</p>`);
+      <p class="small muted">Routines open the first site in this tab.</p>`);
     $("#osPanel").querySelectorAll("[data-routine]").forEach((b) => b.onclick = () => {
-      const urls = routines[b.dataset.routine] || []; if (urls[0]) openInNexus(urls[0], b.dataset.routine);
+      const urls = routines[b.dataset.routine] || []; if (urls[0]) openExternal(urls[0]);
     });
     $("#routineSave").onclick = () => {
       const name = $("#routineName").value.trim(); if (!name) return;
@@ -2414,7 +2473,7 @@ function renderOsPanel(tool) {
     osPanel(`<h3>Speed dial</h3>` + Object.entries(groups).map(([group, items]) => `
       <h4>${esc(group)}</h4><div class="speeddial-grid">
       ${items.map((s) => { let host = ""; try { host = new URL(s.url).hostname; } catch {}
-        return `<a class="speeddial-card" href="${esc(viewerUrl(s.url, s.name))}">
+        return `<a class="speeddial-card" href="${esc(directUrl(s.url))}">
           <img src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64" alt="" loading="lazy"><span>${esc(s.name)}</span></a>`; }).join("")}
       </div>`).join("") + `
       <div class="row" style="margin-top:12px"><input id="dialGroup" placeholder="Folder"><input id="dialName" placeholder="Name">
