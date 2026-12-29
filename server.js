@@ -183,10 +183,10 @@ function guestModeState() {
   const s = settingsStore();
   return { enabled: s.guestMode !== false, source: typeof s.guestMode === "boolean" ? "settings" : "default" };
 }
-const GUEST_PAGES = new Set(["/", "/embed", "/embed/", "/standalone", "/game", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/developers", "/stocks"]);
+const GUEST_PAGES = new Set(["/", "/embed", "/embed/", "/standalone", "/game", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/story", "/developers", "/stocks", "/view"]);
 function guestPageAllowed(p) { return GUEST_PAGES.has(p) || p.startsWith("/flagship/") || p.startsWith("/playground/") || p.startsWith("/reality/") || p.startsWith("/store/"); }
 function guestApiAllowed(p) {
-  if (["/api/me", "/api/search", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon"].includes(p)) return true;
+  if (["/api/me", "/api/search", "/api/reader", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon"].includes(p)) return true;
   return p.startsWith("/api/flagship/");
 }
 /* Aggregate-only analytics: counts + hashed-IP-per-day uniques. No tracking
@@ -252,6 +252,22 @@ function unwrapBingUrl(raw) {
   } catch {}
   return url;
 }
+const SITE_NAMES = { "en.wikipedia.org": "Wikipedia", "wikipedia.org": "Wikipedia", "youtube.com": "YouTube", "youtu.be": "YouTube", "reddit.com": "Reddit", "github.com": "GitHub", "amazon.com": "Amazon", "play.google.com": "Google Play", "news.google.com": "Google News", "x.com": "X", "twitter.com": "X", "facebook.com": "Facebook", "instagram.com": "Instagram", "tiktok.com": "TikTok", "bbc.com": "BBC", "bbc.co.uk": "BBC", "cnn.com": "CNN", "nytimes.com": "The New York Times", "theverge.com": "The Verge", "arstechnica.com": "Ars Technica" };
+function siteNameFor(domain) {
+  const d = String(domain || "").toLowerCase();
+  if (SITE_NAMES[d]) return SITE_NAMES[d];
+  const base = d.replace(/^(www|m|en|news|blog|shop|store)\./, "").split(".")[0] || d;
+  return base ? base.charAt(0).toUpperCase() + base.slice(1) : "Web";
+}
+function extractDate(text) {
+  const t = String(text || "");
+  const rel = t.match(/\b(\d+)\s+(minute|hour|day|week|month|year)s?\s+ago\b/i);
+  if (rel) return rel[0];
+  const abs = t.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},\s+20\d{2}\b/);
+  if (abs) return abs[0];
+  const iso = t.match(/\b20\d{2}-\d{2}-\d{2}\b/);
+  return iso ? iso[0] : "";
+}
 function parseWeb(html) {
   const out = []; const seen = new Set();
   const blocks = html.split(/<li class="b_algo"/i).slice(1);
@@ -263,7 +279,8 @@ function parseWeb(html) {
     const snip = block.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
     seen.add(url);
     let domain = ""; try { domain = new URL(url).hostname.replace(/^www\./, ""); } catch {}
-    out.push({ title: stripTags(link[2]), url, domain, snippet: snip ? stripTags(snip[1]) : "" });
+    const snippet = snip ? stripTags(snip[1]) : "";
+    out.push({ title: stripTags(link[2]), url, domain, siteName: siteNameFor(domain), date: extractDate(stripTags(block.slice(0, 2500))), snippet });
     if (out.length >= 12) break;
   }
   return out;
@@ -298,21 +315,30 @@ function parseDdgLite(html) {
     if (!/^https?:\/\//i.test(url) || seen.has(url)) { i++; continue; }
     seen.add(url);
     let domain = ""; try { domain = new URL(url).hostname.replace(/^www\./, ""); } catch {}
-    out.push({ title: stripTags(m[2]), url, domain, snippet: snippets[i] || "" });
+    out.push({ title: stripTags(m[2]), url, domain, siteName: siteNameFor(domain), date: extractDate(snippets[i] || ""), snippet: snippets[i] || "" });
     i++;
     if (out.length >= 12) break;
   }
   return out;
 }
 const webSearchCache = new Map(); // key -> {at, results, source}
+const SEARCH_TYPES = {
+  web: { suffix: "" },
+  images: { suffix: "" },
+  videos: { suffix: " video youtube vimeo watch", prefer: /(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|twitch\.tv)/i },
+  news: { suffix: " latest news today", prefer: /(news|bbc\.|cnn\.|reuters\.|apnews\.|nytimes\.|theverge\.|techcrunch\.)/i },
+  shopping: { suffix: " buy online price amazon ebay walmart", prefer: /(amazon\.|ebay\.|walmart\.com|target\.com|bestbuy\.com|etsy\.com|shopify\.com)/i },
+  shortvideos: { suffix: " youtube shorts tiktok reels", prefer: /(youtube\.com\/shorts|tiktok\.com|instagram\.com\/reel)/i },
+};
 async function search(q, type = "web", page = 1) {
+  if (!SEARCH_TYPES[type]) type = "web";
   const key = type + "|" + page + "|" + q.toLowerCase();
   const hit = webSearchCache.get(key);
   if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.results;
   let results = [];
   try {
     const u = new URL(type === "images" ? "https://www.bing.com/images/search" : "https://www.bing.com/search");
-    u.searchParams.set("q", q); u.searchParams.set("count", "20");
+    u.searchParams.set("q", q + SEARCH_TYPES[type].suffix); u.searchParams.set("count", "20");
     u.searchParams.set("first", String((Math.max(1, page) - 1) * 20 + 1));
     const { text } = await fetchText(u.toString(), { timeout: 12000 });
     results = type === "images" ? parseImages(text) : parseWeb(text);
@@ -320,9 +346,13 @@ async function search(q, type = "web", page = 1) {
   if (!results.length && type !== "images") {
     // Bing blocked/empty (common from cloud IPs) -> DuckDuckGo Lite fallback
     try {
-      const { text } = await fetchText("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q), { timeout: 12000 });
+      const { text } = await fetchText("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q + SEARCH_TYPES[type].suffix), { timeout: 12000 });
       results = parseDdgLite(text);
     } catch {}
+  }
+  if (results.length && SEARCH_TYPES[type].prefer) {
+    const pref = SEARCH_TYPES[type].prefer;
+    results = [...results.filter((r) => pref.test(r.url)), ...results.filter((r) => !pref.test(r.url))];
   }
   if (results.length) {
     webSearchCache.set(key, { at: Date.now(), results });
@@ -367,12 +397,118 @@ function isPrivateIp(ip) {
 async function assertPublicUrl(raw) {
   const u = new URL(raw);
   if (!/^https?:$/.test(u.protocol)) throw new Error("Only http/https URLs.");
-  const host = u.hostname.toLowerCase();
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) throw new Error("Blocked local address.");
   if (net.isIP(host)) { if (isPrivateIp(host)) throw new Error("Blocked private address."); return u; }
   const records = await dns.lookup(host, { all: true });
   if (!records.length || records.some((r) => isPrivateIp(r.address))) throw new Error("Blocked private address.");
   return u;
+}
+
+/* ---------- in-Nexus viewer reader (SSRF-safe) ----------
+   Clicking a search result opens inside Nexus (/view). The viewer iframes
+   the real site when framing is allowed; many sites block framing with
+   X-Frame-Options / CSP frame-ancestors, so this endpoint reports whether
+   framing is allowed AND returns a sanitized text/images reader extract as
+   the honest fallback. Every redirect hop is re-checked against private /
+   local addresses; http/https only; size + time capped. */
+const readerCache = new Map();
+async function fetchPublicPage(rawUrl, { timeout = 10000, limit = 1500 * 1024 } = {}) {
+  let current = String(rawUrl || "").trim();
+  for (let hop = 0; hop <= 5; hop++) {
+    const u = await assertPublicUrl(current); // throws on private/local/non-http
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), timeout);
+    let r;
+    try {
+      r = await fetch(u.toString(), {
+        signal: ctrl.signal, redirect: "manual",
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36 NexusViewer/2.0", "Accept": "text/html,application/xhtml+xml,text/plain;q=0.8", "Accept-Language": "en-US,en;q=0.9" },
+      });
+    } finally { clearTimeout(t); }
+    if ([301, 302, 303, 307, 308].includes(r.status)) {
+      const loc = r.headers.get("location");
+      if (!loc) throw new Error("Redirect without a destination.");
+      current = new URL(loc, u).toString();
+      continue;
+    }
+    const buf = Buffer.from(await r.arrayBuffer());
+    return {
+      status: r.status, finalUrl: u.toString(),
+      contentType: String(r.headers.get("content-type") || ""),
+      xFrameOptions: String(r.headers.get("x-frame-options") || ""),
+      csp: String(r.headers.get("content-security-policy") || ""),
+      text: buf.slice(0, limit).toString("utf8"),
+      truncated: buf.length > limit,
+    };
+  }
+  throw new Error("Too many redirects.");
+}
+function framingAllowed(page) {
+  const xfo = page.xFrameOptions.toLowerCase();
+  if (xfo.includes("deny") || xfo.includes("sameorigin")) return false;
+  const fa = page.csp.toLowerCase().match(/frame-ancestors([^;]*)/);
+  if (fa && !fa[1].includes("*")) return false; // 'self'/'none'/specific hosts block Nexus
+  return true;
+}
+function extractReader(html, baseUrl) {
+  const clean = String(html || "")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ").replace(/<svg[\s\S]*?<\/svg>/gi, " ")
+    .replace(/<!--[^>]*-->/g, " ");
+  const title = stripTags((clean.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "");
+  const descM = clean.match(/<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']*)["']/i)
+    || clean.match(/<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["'](?:description|og:description)["']/i);
+  const description = descM ? decodeHtml(descM[1]).trim() : "";
+  const main = (clean.match(/<(?:article|main)[^>]*>([\s\S]*?)<\/(?:article|main)>/i) || [])[1] || clean;
+  const blocks = [];
+  for (const m of main.matchAll(/<(h1|h2|h3|p|li|blockquote)[^>]*>([\s\S]*?)<\/\1>/gi)) {
+    const text = stripTags(m[2]);
+    if (text.length < (m[1].toLowerCase().startsWith("h") ? 3 : 40)) continue;
+    if (blocks.some((b) => b.text === text)) continue;
+    blocks.push({ kind: m[1].toLowerCase(), text: clip(text, 1200) });
+    if (blocks.length >= 80) break;
+  }
+  const images = [];
+  for (const m of main.matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi)) {
+    try {
+      const src = new URL(decodeHtml(m[1]), baseUrl);
+      if (!/^https?:$/.test(src.protocol)) continue;
+      if (/(sprite|icon|logo|pixel|tracking|avatar)/i.test(src.pathname)) continue;
+      const alt = decodeHtml((m[0].match(/alt=["']([^"']*)["']/i) || [])[1] || "");
+      if (!images.some((i) => i.src === src.toString())) images.push({ src: src.toString(), alt: clip(alt, 160) });
+      if (images.length >= 12) break;
+    } catch {}
+  }
+  const links = [];
+  for (const m of main.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    try {
+      const href = new URL(decodeHtml(m[1]), baseUrl);
+      if (!/^https?:$/.test(href.protocol)) continue;
+      const text = stripTags(m[2]);
+      if (text.length < 4 || links.some((l) => l.url === href.toString())) continue;
+      links.push({ url: href.toString(), text: clip(text, 120) });
+      if (links.length >= 25) break;
+    } catch {}
+  }
+  return { title, description, blocks, images, links };
+}
+async function readerFor(rawUrl) {
+  const key = String(rawUrl || "").trim();
+  const hit = readerCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.data;
+  const page = await fetchPublicPage(key);
+  const framable = framingAllowed(page);
+  let data;
+  if (!/text\/html|application\/xhtml|text\/plain/i.test(page.contentType)) {
+    data = { url: key, finalUrl: page.finalUrl, framable, reader: null, note: "This link is not a readable web page (" + (page.contentType || "unknown type") + "), so Nexus shows it live if framing is allowed." };
+  } else {
+    const reader = extractReader(page.text, page.finalUrl);
+    data = { url: key, finalUrl: page.finalUrl, framable, reader, note: framable ? "" : "This site blocks embedding (X-Frame-Options / frame-ancestors), so Nexus shows its reader view instead of the live page." };
+  }
+  readerCache.set(key, { at: Date.now(), data });
+  if (readerCache.size > 100) readerCache.delete(readerCache.keys().next().value);
+  return data;
 }
 
 /* ---------- AI providers ---------- */
@@ -1370,7 +1506,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/signin" && req.method === "GET") return serveFile(res, path.join(PUBLIC, "signin.html"));
     if (p === "/promo.mp4" && (req.method === "GET" || req.method === "HEAD")) return servePromo(req, res);
     /* Google Search site-name/favicon SEO: crawlable without login */
-    if (["/manifest.webmanifest", "/sw.js", "/icon.svg", "/favicon.png", "/favicon-144.png", "/favicon-192.png", "/favicon-512.png", "/favicon.ico", "/apple-touch-icon.png", "/robots.txt", "/sitemap.xml", "/google76e884337cf53be9.html"].includes(p) && (req.method === "GET" || req.method === "HEAD")) return serveFile(res, path.join(PUBLIC, p.slice(1)));
+    if (["/manifest.webmanifest", "/sw.js", "/icon.svg", "/favicon.png", "/favicon-144.png", "/favicon-192.png", "/favicon-512.png", "/favicon.ico", "/apple-touch-icon.png", "/robots.txt", "/sitemap.xml", "/google76e884337cf53be9.html", "/promo-poster.jpg"].includes(p) && (req.method === "GET" || req.method === "HEAD")) return serveFile(res, path.join(PUBLIC, p.slice(1)));
     if (p === "/opensearch.xml" && req.method === "GET") {
       const origin = `${req.headers["x-forwarded-proto"] || "http"}://${req.headers.host || "localhost"}`;
       const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">\n<ShortName>Nexus</ShortName>\n<Description>Search with Nexus 2.0</Description>\n<InputEncoding>UTF-8</InputEncoding>\n<Image width="16" height="16" type="image/svg+xml">${origin}/icon.svg</Image>\n<Url type="text/html" template="${origin}/?q={searchTerms}"/>\n<Url type="application/x-suggestions+json" template="${origin}/api/suggest-opensearch?q={searchTerms}"/>\n</OpenSearchDescription>`;
@@ -1380,7 +1516,7 @@ const server = http.createServer(async (req, res) => {
     if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)));
     if (/^\/flagship(-[a-z]+)?\.(js|css)$/.test(p) || /^\/playground(-[a-z]+)?\.(js|css)$/.test(p)
         || /^\/(reality\/)?reality(-[a-z]+)?\.(js|css)$/.test(p) || /^\/store\.(js|css)$/.test(p)
-        || p === "/quantum-flagship.js" || p === "/quantum-reality.js" || p === "/quantum-facility.js" || p === "/quantum-stocks.js")
+        || p === "/quantum-flagship.js" || p === "/quantum-reality.js" || p === "/quantum-facility.js" || p === "/quantum-stocks.js" || p === "/quantum-search.js" || p === "/quantum-story.js" || p === "/tilt.js" || p === "/tilt.css")
       return serveFile(res, path.join(PUBLIC, path.basename(p)));
 
     if (p === "/api/login" && req.method === "POST") {
@@ -1451,7 +1587,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && guestPageAllowed(p)) noteVisit(req, u.searchParams.get("ref"));
     if (p === "/" || p === "/embed" || p === "/embed/" || p === "/standalone") return serveFile(res, path.join(PUBLIC, "index.html"));
     if (p === "/why") return serveFile(res, path.join(PUBLIC, "why.html"));
+    if (p === "/story") return serveFile(res, path.join(PUBLIC, "story.html"));
     if (p === "/stocks") return serveFile(res, path.join(PUBLIC, "stocks.html"));
+    if (p === "/view") return serveFile(res, path.join(PUBLIC, "viewer.html"));
     if (p === "/tools") return serveFile(res, path.join(PUBLIC, "tools.html"));
     if (p === "/game") return serveFile(res, path.join(PUBLIC, "game.html"));
     if (p === "/agent") return serveFile(res, path.join(PUBLIC, "agent.html"));
@@ -1533,7 +1671,14 @@ const server = http.createServer(async (req, res) => {
       const q = clip(body.q || "", 300).trim();
       if (!q) return json(res, 400, { error: "Type a search." });
       if (isGuest) noteAnalytics((a, day) => { a.guestSearches++; day.guestSearches++; });
-      return json(res, 200, { results: await search(q, body.type === "images" ? "images" : "web", body.page || 1) });
+      return json(res, 200, { results: await search(q, SEARCH_TYPES[body.type] ? body.type : "web", body.page || 1) });
+    }
+    if (p === "/api/reader" && req.method === "GET") {
+      if (rateLimited(req, isGuest ? "guest-reader" : "reader", isGuest ? 30 : 90, 60000)) return json(res, 429, { error: "Slow down a little." });
+      const target = clip(u.searchParams.get("url") || "", 2000).trim();
+      if (!target) return json(res, 400, { error: "Missing url." });
+      try { return json(res, 200, await readerFor(target)); }
+      catch (err) { return json(res, err.status || 502, { error: "Nexus could not read that page: " + err.message, framable: false, reader: null }); }
     }
     if (p === "/api/suggest" && req.method === "GET") {
       if (rateLimited(req, isGuest ? "guest-suggest" : "suggest", isGuest ? 120 : 240, 60000)) return json(res, 200, { suggestions: [] });

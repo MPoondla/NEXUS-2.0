@@ -29,7 +29,7 @@ Open http://localhost:3000
 Never put real passwords or keys in code, GitHub, or chat. Type them only in the host's environment settings.
 
 ## What's inside
-- Dashboard, web + image search (Bing), streaming AI chat (Groq), 5K-capable racing game
+- Dashboard, Google-style web/image/video/news/shopping search (Bing) with AI Overview — results open INSIDE Nexus (/view viewer + reader fallback, never a new window), streaming AI chat (Groq), 5K-capable racing game
 - Admin Tools: writing/editing/summarizing, research with sources, code workspace + JS runner,
   image generation/editing, WebM video maker, text-to-speech + mic transcription,
   camera/upload vision, tasks/reminders/notes, txt/md/csv/json file analysis,
