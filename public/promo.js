@@ -10,8 +10,14 @@
   var fallback = document.getElementById("promoVideoFallback");
   var note = document.getElementById("promoVideoNote");
   if (video) {
+    video.addEventListener("error", function () {
+      video.hidden = true;
+      if (fallback) fallback.style.display = "";
+      if (note) note.textContent = "Animated preview reels below — each one deep-links to the real feature.";
+    }, true);
     fetch("/promo.mp4", { method: "HEAD" }).then(function (r) {
-      if (r.ok) {
+      var ct = (r.headers && r.headers.get && r.headers.get("content-type")) || "";
+      if (r.ok && /video|octet-stream/i.test(ct)) {
         video.src = "/promo.mp4";
         video.hidden = false;
         if (fallback) fallback.style.display = "none";
@@ -42,6 +48,14 @@
 
   /* ---------- animated reels ---------- */
   var COLORS = ["#8ab4f8", "#f28b82", "#fdd663", "#81c995", "#c58af9", "#78d9ec"];
+  function rr(g, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    g.beginPath();
+    g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
+    g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r);
+    g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y); g.closePath();
+  }
   function particles(n, w, h) {
     var out = [];
     for (var i = 0; i < n; i++) out.push({ x: Math.random() * w, y: Math.random() * h,
@@ -100,7 +114,7 @@
         var appear = Math.min(1, Math.max(0, ((t % 4500) / 4500) * 8 - i));
         var bw = 150, bh = 44, x = w / 2 - bw / 2 + (i % 2 ? 86 : -86), y = 96 + Math.floor(i / 2) * 62;
         g.globalAlpha = appear; g.fillStyle = COLORS[i % COLORS.length];
-        g.beginPath(); g.roundRect(x, y, bw, bh, 10); g.fill();
+        rr(g, x, y, bw, bh, 10); g.fill();
         g.globalAlpha = appear * 0.9; g.fillStyle = "#081020"; g.font = "800 16px system-ui";
         g.fillText(["input", "button", "chart", "list", "timer", "share"][i], x + bw / 2, y + 28);
       }
@@ -113,7 +127,7 @@
       g.fillStyle = "#f28b82"; g.fillText("AGAINST", w * 0.74, 66);
       [[0.26, "#8ab4f8", 0.5 + swing * 0.28], [0.74, "#f28b82", 0.5 - swing * 0.28]].forEach(function (s) {
         var bh = 60 + s[2] * 150;
-        g.fillStyle = s[1]; g.beginPath(); g.roundRect(w * s[0] - 62, h - 60 - bh, 124, bh, 10); g.fill();
+        g.fillStyle = s[1]; rr(g, w * s[0] - 62, h - 60 - bh, 124, bh, 10); g.fill();
         g.fillStyle = "#081020"; g.font = "800 21px system-ui";
         g.fillText(Math.round(s[2] * 100) + "%", w * s[0], h - 74 - bh + 34);
       });
@@ -175,26 +189,53 @@
     var w = canvas.width, h = canvas.height;
     var ps = particles(26, w, h);
     var playing = !reduced, visible = false, raf = null;
-    var btn = canvas.closest(".promo-reel").querySelector(".promo-play");
+    var reelEl = canvas.closest ? canvas.closest(".promo-reel") : null;
+    var btn = reelEl ? reelEl.querySelector(".promo-play") : null;
     function frame(t) {
       g.clearRect(0, 0, w, h);
       var bg = g.createLinearGradient(0, 0, w, h);
       bg.addColorStop(0, "#071426"); bg.addColorStop(1, "#120b2a");
       g.fillStyle = bg; g.fillRect(0, 0, w, h);
-      draw(g, w, h, t, ps);
+      try { draw(g, w, h, t, ps); } catch (e) {
+        g.fillStyle = "#e8f0fe"; g.font = "800 24px system-ui"; g.textAlign = "center";
+        g.fillText("▶ Nexus promo reel", w / 2, h / 2);
+      }
+      g.globalAlpha = 0.92; g.fillStyle = "rgba(4,10,22,.68)";
+      rr(g, w - 158, h - 38, 144, 26, 13); g.fill();
+      g.globalAlpha = 1; g.fillStyle = "#e8f0fe"; g.font = "800 14px system-ui"; g.textAlign = "center";
+      g.fillText("Made by Jeeva", w - 86, h - 20);
       if (playing && visible) raf = requestAnimationFrame(frame);
       else raf = null;
     }
     function kick() { if (playing && visible && !raf) raf = requestAnimationFrame(frame); }
     function still() { frame(1400); } /* one composed frame when paused/reduced */
-    if (btn) {
+    function syncBtn() {
+      if (!btn) return;
       btn.textContent = playing ? "⏸ Pause" : "▶ Play";
-      btn.addEventListener("click", function () {
-        playing = !playing;
-        btn.textContent = playing ? "⏸ Pause" : "▶ Play";
-        if (playing) kick(); else if (raf) { cancelAnimationFrame(raf); raf = null; }
-      });
+      btn.setAttribute("aria-pressed", playing ? "true" : "false");
+      btn.setAttribute("aria-label", (playing ? "Pause " : "Play ") + type + " promo reel");
     }
+    function toggle() {
+      playing = !playing;
+      syncBtn();
+      if (playing) {
+        var r = canvas.getBoundingClientRect();
+        visible = r.bottom > 0 && r.top < (window.innerHeight || 800);
+        if (!visible) visible = true; /* user pressed play: always run */
+        kick();
+      } else if (raf) { cancelAnimationFrame(raf); raf = null; still(); }
+    }
+    syncBtn();
+    if (btn) btn.addEventListener("click", toggle);
+    canvas.setAttribute("tabindex", "0");
+    canvas.setAttribute("role", "button");
+    canvas.setAttribute("aria-label", "Toggle " + type + " promo reel play or pause");
+    canvas.title = "Click to play / pause";
+    canvas.addEventListener("click", toggle);
+    canvas.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+    });
+    still(); /* composed first frame immediately — never blank */
     if ("IntersectionObserver" in window) {
       new IntersectionObserver(function (es) {
         visible = es[0].isIntersecting;

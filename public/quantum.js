@@ -1,4 +1,4 @@
-/* ⚛️ Quantum shell — 24,967 tools: 11,829 + 13,000 (incl. 132 secrets) + 40 flagship/playground + 20 reality/store/api/anti-abuse + 70 facility interactive world + grand circuit + 8 stocks/Made by Jeeva (hand-written) */
+/* ⚛️ Quantum shell — 24,975 tools: 11,829 + 13,000 (incl. 132 secrets) + 40 flagship/playground + 20 reality/store/api/anti-abuse + 70 facility interactive world + grand circuit + 8 stocks + 8 stocks-widgets/promo-playable (hand-written; promo credit entry repurposed) */
 (function () {
   "use strict";
   var host = document.getElementById("nexusQuantum");

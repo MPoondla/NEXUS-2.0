@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#202124">
-<meta name="description" content="Nexus Stocks — live market summary and most-capitalized stock screener powered by TradingView widgets. Made by Jeeva.">
+<meta name="description" content="Nexus Stocks — advanced chart, symbol overview, news, technicals, market movers, sectors and screener powered by TradingView widgets.">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Nexus">
 <meta property="og:title" content="Nexus Stocks — Markets">
-<meta property="og:description" content="Market summary + stock screener inside Nexus. Free as a guest. Made by Jeeva.">
+<meta property="og:description" content="Charts, news, technicals, movers and screener inside Nexus. Free as a guest.">
 <meta property="og:url" content="https://nexus-2-0-0xe6.onrender.com/stocks">
 <meta property="og:image" content="https://nexus-2-0-0xe6.onrender.com/favicon-512.png">
 <meta name="twitter:card" content="summary"><meta name="twitter:title" content="Nexus Stocks — Markets">
@@ -37,13 +37,22 @@
   .panel h2{margin:2px 0 6px;font-size:21px}.panel p{color:var(--muted);line-height:1.5;margin:0 0 14px}
   .widget{min-height:220px;background:#131722;border-radius:14px;overflow:auto}
   .widget.screener{min-height:560px}
-  tv-market-summary,tv-screener{display:block;width:100%}
+  tv-market-summary,tv-screener,tv-advanced-chart,tv-symbol-overview-chart,tv-news-feed,tv-technical-analysis,tv-market-overview{display:block;width:100%;height:100%}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:16px}
+  .grid2 .panel{margin:0}
+  .widget.chart{min-height:620px;height:620px}
+  .widget.tall{min-height:520px;height:520px}
+  .widget.mid{min-height:460px;height:460px}
+  .switcher{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+  .switcher button{cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:999px;padding:9px 16px;font-weight:700}
+  .switcher button:hover,.switcher button.active{border-color:var(--green);color:var(--green)}
+  .switcher button:focus-visible{outline:3px solid #fdd663;outline-offset:2px}
   .fallback{border:1px dashed #5f6368;border-radius:14px;padding:16px;color:var(--muted);line-height:1.55;background:#1b1c20}
   .fallback[hidden]{display:none}
   .loading{color:var(--muted);font-size:14px;margin:10px 2px 0}
   .disclaimer{color:var(--muted);font-size:13px;line-height:1.6;border-top:1px solid var(--line);padding-top:16px;margin-top:24px}
   footer{text-align:center;color:var(--muted);padding:22px 0 4px;line-height:1.7}
-  @media(max-width:640px){.widget.screener{min-height:480px}.panel{padding:12px}}
+  @media(max-width:640px){.widget.screener{min-height:480px}.widget.chart{height:520px;min-height:520px}.panel{padding:12px}}
 </style>
 </head>
 <body>
@@ -57,7 +66,7 @@
 
   <main>
     <h1>📈 Nexus Stocks</h1>
-    <p class="sub">Live market summary and the most-capitalized stock screener, powered by TradingView widgets — inside Nexus, free as a guest.</p>
+    <p class="sub">Advanced chart, symbol overview, market news, technicals, movers, indices/stocks/crypto overview and the most-capitalized screener — TradingView widgets inside Nexus, free as a guest.</p>
 
     <section class="quick" aria-label="Quick stock searches">
       <a class="card" href="/?q=NVDA%20stock%20today"><b>NVDA</b><span>NVIDIA — quick Nexus search for price, news and context.</span><em>Search NVDA in Nexus →</em></a>
@@ -93,11 +102,89 @@
       </div>
     </section>
 
+
+    <section class="panel" aria-labelledby="advancedChartTitle">
+      <h2 id="advancedChartTitle">Advanced chart</h2>
+      <p>Full TradingView chart — change the symbol right inside the chart.</p>
+      <div class="widget chart" id="advancedChartWidget">
+<script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-advanced-chart.js"></script>
+<tv-advanced-chart allow-symbol-change></tv-advanced-chart>
+      </div>
+      <p class="loading" id="advancedChartLoading">Loading TradingView advanced chart…</p>
+      <div class="fallback" id="advancedChartFallback" hidden>The advanced-chart widget did not load — it may be blocked or slow. Open <a href="https://www.tradingview.com/chart/" target="_blank" rel="noopener">TradingView Chart ↗</a>.</div>
+    </section>
+
+    <section class="panel" aria-labelledby="switcherTitle">
+      <h2 id="switcherTitle">Symbol focus</h2>
+      <p>Pick a symbol — the overview and technical-analysis widgets below update together.</p>
+      <div class="switcher" role="group" aria-label="Choose stock symbol">
+        <button type="button" data-symbol="NASDAQ:NVDA">NVDA</button>
+        <button type="button" data-symbol="NASDAQ:KLAC">KLAC</button>
+        <button type="button" data-symbol="NASDAQ:AAPL" class="active" aria-pressed="true">AAPL</button>
+        <button type="button" data-symbol="NASDAQ:TSLA">TSLA</button>
+      </div>
+      <div class="grid2">
+        <section aria-labelledby="overviewTitle">
+          <h2 id="overviewTitle">Symbol overview</h2>
+          <p>Header, chart and performance.</p>
+          <div class="widget tall" id="overviewWidget">
+<script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-symbol-overview-chart.js"></script>
+<tv-symbol-overview-chart symbol="NASDAQ:AAPL" sections="header,chart,performance" hide-section-titles></tv-symbol-overview-chart>
+          </div>
+          <p class="loading" id="overviewLoading">Loading symbol overview…</p>
+          <div class="fallback" id="overviewFallback" hidden>The symbol-overview widget did not load — it may be blocked or slow. Search the ticker in <a href="/">Nexus</a> instead.</div>
+        </section>
+        <section aria-labelledby="technicalTitle">
+          <h2 id="technicalTitle">Technical analysis</h2>
+          <p>Oscillators and moving averages at a glance.</p>
+          <div class="widget tall" id="technicalWidget">
+<script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-technical-analysis.js"></script>
+<tv-technical-analysis symbol="NASDAQ:AAPL"></tv-technical-analysis>
+          </div>
+          <p class="loading" id="technicalLoading">Loading technical analysis…</p>
+          <div class="fallback" id="technicalFallback" hidden>The technical-analysis widget did not load — it may be blocked or slow. Open <a href="https://www.tradingview.com/markets/stocks-usa/technical-analysis/" target="_blank" rel="noopener">TradingView Technical Analysis ↗</a>.</div>
+        </section>
+      </div>
+    </section>
+
+    <div class="grid2">
+      <section class="panel" aria-labelledby="newsTitle">
+        <h2 id="newsTitle">Market news</h2>
+        <p>Latest market headlines from TradingView.</p>
+        <div class="widget tall" id="newsWidget">
+<script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-news-feed.js"></script>
+<tv-news-feed></tv-news-feed>
+        </div>
+        <p class="loading" id="newsLoading">Loading market news…</p>
+        <div class="fallback" id="newsFallback" hidden>The news-feed widget did not load — it may be blocked or slow. Try a <a href="/?q=stock%20market%20news%20today">Nexus market-news search</a>.</div>
+      </section>
+
+      <section class="panel" aria-labelledby="moversTitle">
+        <h2 id="moversTitle">Market movers</h2>
+        <p>Biggest movers across the market.</p>
+        <div class="widget tall" id="moversWidget">
+<script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-market-overview.js"></script>
+<tv-market-overview mode="market-movers"></tv-market-overview>
+        </div>
+        <p class="loading" id="moversLoading">Loading market movers…</p>
+        <div class="fallback" id="moversFallback" hidden>The market-movers widget did not load — it may be blocked or slow. Open <a href="https://www.tradingview.com/markets/" target="_blank" rel="noopener">TradingView Markets ↗</a>.</div>
+      </section>
+    </div>
+
+    <section class="panel" aria-labelledby="sectorsTitle">
+      <h2 id="sectorsTitle">Indices · Stocks · Crypto</h2>
+      <p>S&amp;P 500, Nasdaq 100, Dow, FTSE 100 — AAPL, ADBE, NVDA, TSLA — BTC, ETH, XRP.</p>
+      <div class="widget mid" id="sectorsWidget">
+<tv-market-overview symbol-sectors='[{"sectionName":"Indices","symbols":["FOREXCOM:SPXUSD","FOREXCOM:NSXUSD","FOREXCOM:DJI","FOREXCOM:UKXGBP"]},{"sectionName":"Stocks","symbols":["NASDAQ:AAPL","NASDAQ:ADBE","NASDAQ:NVDA","NASDAQ:TSLA"]},{"sectionName":"Crypto","symbols":["BITSTAMP:BTCUSD","BITSTAMP:ETHUSD","CRYPTO:XRPUSD"]}]'></tv-market-overview>
+      </div>
+      <p class="loading" id="sectorsLoading">Loading indices, stocks and crypto overview…</p>
+      <div class="fallback" id="sectorsFallback" hidden>The market-overview widget did not load — it may be blocked or slow. Open <a href="https://www.tradingview.com/markets/" target="_blank" rel="noopener">TradingView Markets ↗</a>.</div>
+    </section>
+
     <p class="disclaimer">Market data is provided by TradingView widgets and may be delayed or unavailable. Nexus Stocks is for information only and is <b>not financial advice</b>. Do your own research before making investment decisions.</p>
   </main>
 
   <footer>
-    <div>Made by Jeeva</div>
     <div><a href="/">← Nexus home</a> · <a href="/why">Why Nexus?</a> · <a href="/store">Store</a> · <a href="/developers">API keys</a></div>
   </footer>
 </div>
@@ -127,6 +214,34 @@
   }
   watch("tv-market-summary", "summaryLoading", "summaryFallback");
   watch("tv-screener", "screenerLoading", "screenerFallback");
+  watch("tv-advanced-chart", "advancedChartLoading", "advancedChartFallback");
+  watch("tv-symbol-overview-chart", "overviewLoading", "overviewFallback");
+  watch("tv-technical-analysis", "technicalLoading", "technicalFallback");
+  watch("tv-news-feed", "newsLoading", "newsFallback");
+  watch("tv-market-overview", "moversLoading", "moversFallback");
+  watch("tv-market-overview", "sectorsLoading", "sectorsFallback");
+
+  var buttons = Array.prototype.slice.call(document.querySelectorAll(".switcher button[data-symbol]"));
+  function setSymbol(sym) {
+    var overview = document.getElementById("overviewWidget");
+    var technical = document.getElementById("technicalWidget");
+    if (overview) overview.innerHTML = '<tv-symbol-overview-chart symbol="' + sym + '" sections="header,chart,performance" hide-section-titles></tv-symbol-overview-chart>';
+    if (technical) technical.innerHTML = '<tv-technical-analysis symbol="' + sym + '"></tv-technical-analysis>';
+    buttons.forEach(function (b) {
+      var on = b.getAttribute("data-symbol") === sym;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    try { history.replaceState(null, "", "#symbol=" + encodeURIComponent(sym)); } catch (e) {}
+  }
+  buttons.forEach(function (b) {
+    b.addEventListener("click", function () { setSymbol(b.getAttribute("data-symbol")); });
+  });
+  var m = /symbol=([^&]+)/.exec(location.hash || "");
+  if (m) {
+    var wanted = decodeURIComponent(m[1]);
+    if (buttons.some(function (b) { return b.getAttribute("data-symbol") === wanted; })) setSymbol(wanted);
+  }
 })();
 </script>
 <script src="/launch.js" defer></script>

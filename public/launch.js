@@ -105,7 +105,7 @@
       '<p class="nx-launch-sub">Search engines show you links. Nexus lets you <b>play with the answer</b> — build apps from a sentence, ' +
       "debate two AIs, bend timelines, find 132 secret features. Free, dark, and you can try it all as a guest.</p>" +
       '<div class="nx-launch-counters">' +
-      '<div class="nx-launch-counter"><b data-count="24967">0</b><span>updates &amp; tools</span></div>' +
+      '<div class="nx-launch-counter"><b data-count="24975">0</b><span>updates &amp; tools</span></div>' +
       '<div class="nx-launch-counter"><b data-count="132">0</b><span>secret features</span></div>' +
       '<div class="nx-launch-counter"><b data-count="12">0</b><span>flagship features</span></div>' +
       '<div class="nx-launch-counter"><b>∞</b><span>free API keys, unlimited</span></div></div>' +
@@ -116,7 +116,7 @@
       '<a class="nx-launch-card" href="/game"><span class="nx-launch-ico">🏎️</span><h3>Drift racer</h3><p>A full racing game hiding inside a search engine. Because why not?</p><span class="nx-launch-try">Race →</span></a>' +
       "</div>" +
       '<a class="nx-launch-cta" href="/why">▶ Watch why Nexus wins</a>' +
-      '<p class="nx-launch-fine">Made by Jeeva. No ads, no tracking cookies — aggregate visitor counts only.</p>';
+      '<p class="nx-launch-fine">No ads, no tracking cookies — aggregate visitor counts only.</p>';
     var main = document.querySelector("main") || document.body;
     main.appendChild(sec);
     var counted = false;
