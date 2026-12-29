@@ -33,16 +33,22 @@
   .card{display:block;background:linear-gradient(145deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:18px;padding:18px;text-decoration:none;color:var(--text)}
   .card:hover{border-color:var(--green)}
   .card b{font-size:24px}.card span{display:block;color:var(--muted);margin-top:5px;line-height:1.45}.card em{display:block;color:var(--green);font-style:normal;margin-top:12px;font-size:14px}
-  .panel{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:16px;margin:16px 0;overflow:hidden}
-  .panel h2{margin:2px 0 6px;font-size:21px}.panel p{color:var(--muted);line-height:1.5;margin:0 0 14px}
-  .widget{min-height:220px;background:#131722;border-radius:14px;overflow:auto}
-  .widget.screener{min-height:560px}
-  tv-market-summary,tv-screener,tv-advanced-chart,tv-symbol-overview-chart,tv-news-feed,tv-technical-analysis,tv-market-overview{display:block;width:100%;height:100%}
-  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:16px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:12px;margin:16px 0;overflow:hidden}
+  .panel h2{margin:2px 0 6px;font-size:21px}.panel p{color:var(--muted);line-height:1.5;margin:0 0 10px}
+  /* Explicit heights on BOTH wrapper and tv-* element: height:100% alone
+     collapses when the wrapper has only min-height (tiny widget + blank card). */
+  .widget{background:#131722;border-radius:14px;overflow:hidden;width:100%}
+  .widget.summary{height:auto;min-height:0}
+  .widget.screener{height:700px;min-height:700px}
+  .widget.chart{height:620px;min-height:620px}
+  .widget.overview{height:520px;min-height:520px}
+  .widget.technical{height:480px;min-height:480px}
+  .widget.news{height:520px;min-height:520px}
+  .widget.overview-market{height:520px;min-height:520px}
+  tv-screener,tv-advanced-chart,tv-symbol-overview-chart,tv-news-feed,tv-technical-analysis,tv-market-overview{display:block;width:100%!important;height:100%!important;min-height:100%}
+  tv-market-summary{display:block;width:100%!important;height:auto}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:16px;grid-auto-rows:auto;align-items:start}
   .grid2 .panel{margin:0}
-  .widget.chart{min-height:620px;height:620px}
-  .widget.tall{min-height:520px;height:520px}
-  .widget.mid{min-height:460px;height:460px}
   .switcher{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
   .switcher button{cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:999px;padding:9px 16px;font-weight:700}
   .switcher button:hover,.switcher button.active{border-color:var(--green);color:var(--green)}
@@ -52,7 +58,7 @@
   .loading{color:var(--muted);font-size:14px;margin:10px 2px 0}
   .disclaimer{color:var(--muted);font-size:13px;line-height:1.6;border-top:1px solid var(--line);padding-top:16px;margin-top:24px}
   footer{text-align:center;color:var(--muted);padding:22px 0 4px;line-height:1.7}
-  @media(max-width:640px){.widget.screener{min-height:480px}.widget.chart{height:520px;min-height:520px}.panel{padding:12px}}
+  @media(max-width:640px){.widget.screener{height:560px;min-height:560px}.widget.chart{height:520px;min-height:520px}.widget.overview,.widget.news,.widget.overview-market{height:460px;min-height:460px}.widget.technical{height:440px;min-height:440px}.panel{padding:10px}}
 </style>
 </head>
 <body>
@@ -77,7 +83,7 @@
     <section class="panel" aria-labelledby="summaryTitle">
       <h2 id="summaryTitle">Market summary</h2>
       <p>Indexes, currencies, crypto and futures at a glance.</p>
-      <div class="widget" id="summaryWidget">
+      <div class="widget summary" id="summaryWidget">
 <script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-market-summary.js"></script>
 <tv-market-summary direction="horizontal"></tv-market-summary>
       </div>
@@ -93,7 +99,7 @@
       <p>Stock screener overview, sorted by market capitalization.</p>
       <div class="widget screener" id="screenerWidget">
 <script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-screener.js"></script>
-<tv-screener screener-type="stock" columns="overview" screen="most_capitalized"></tv-screener>
+<tv-screener screener-type="stock" columns="overview" screen="most_capitalized" style="display:block;width:100%;height:700px"></tv-screener>
       </div>
       <p class="loading" id="screenerLoading">Loading TradingView stock screener…</p>
       <div class="fallback" id="screenerFallback" hidden>
@@ -108,7 +114,7 @@
       <p>Full TradingView chart — change the symbol right inside the chart.</p>
       <div class="widget chart" id="advancedChartWidget">
 <script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-advanced-chart.js"></script>
-<tv-advanced-chart allow-symbol-change></tv-advanced-chart>
+<tv-advanced-chart allow-symbol-change style="display:block;width:100%;height:620px"></tv-advanced-chart>
       </div>
       <p class="loading" id="advancedChartLoading">Loading TradingView advanced chart…</p>
       <div class="fallback" id="advancedChartFallback" hidden>The advanced-chart widget did not load — it may be blocked or slow. Open <a href="https://www.tradingview.com/chart/" target="_blank" rel="noopener">TradingView Chart ↗</a>.</div>
@@ -127,9 +133,9 @@
         <section aria-labelledby="overviewTitle">
           <h2 id="overviewTitle">Symbol overview</h2>
           <p>Header, chart and performance.</p>
-          <div class="widget tall" id="overviewWidget">
+          <div class="widget overview" id="overviewWidget">
 <script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-symbol-overview-chart.js"></script>
-<tv-symbol-overview-chart symbol="NASDAQ:AAPL" sections="header,chart,performance" hide-section-titles></tv-symbol-overview-chart>
+<tv-symbol-overview-chart symbol="NASDAQ:AAPL" sections="header,chart,performance" hide-section-titles style="display:block;width:100%;height:520px"></tv-symbol-overview-chart>
           </div>
           <p class="loading" id="overviewLoading">Loading symbol overview…</p>
           <div class="fallback" id="overviewFallback" hidden>The symbol-overview widget did not load — it may be blocked or slow. Search the ticker in <a href="/">Nexus</a> instead.</div>
@@ -137,9 +143,9 @@
         <section aria-labelledby="technicalTitle">
           <h2 id="technicalTitle">Technical analysis</h2>
           <p>Oscillators and moving averages at a glance.</p>
-          <div class="widget tall" id="technicalWidget">
+          <div class="widget technical" id="technicalWidget">
 <script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-technical-analysis.js"></script>
-<tv-technical-analysis symbol="NASDAQ:AAPL"></tv-technical-analysis>
+<tv-technical-analysis symbol="NASDAQ:AAPL" style="display:block;width:100%;height:480px"></tv-technical-analysis>
           </div>
           <p class="loading" id="technicalLoading">Loading technical analysis…</p>
           <div class="fallback" id="technicalFallback" hidden>The technical-analysis widget did not load — it may be blocked or slow. Open <a href="https://www.tradingview.com/markets/stocks-usa/technical-analysis/" target="_blank" rel="noopener">TradingView Technical Analysis ↗</a>.</div>
@@ -151,9 +157,9 @@
       <section class="panel" aria-labelledby="newsTitle">
         <h2 id="newsTitle">Market news</h2>
         <p>Latest market headlines from TradingView.</p>
-        <div class="widget tall" id="newsWidget">
+        <div class="widget news" id="newsWidget">
 <script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-news-feed.js"></script>
-<tv-news-feed></tv-news-feed>
+<tv-news-feed style="display:block;width:100%;height:520px"></tv-news-feed>
         </div>
         <p class="loading" id="newsLoading">Loading market news…</p>
         <div class="fallback" id="newsFallback" hidden>The news-feed widget did not load — it may be blocked or slow. Try a <a href="/?q=stock%20market%20news%20today">Nexus market-news search</a>.</div>
@@ -162,9 +168,9 @@
       <section class="panel" aria-labelledby="moversTitle">
         <h2 id="moversTitle">Market movers</h2>
         <p>Biggest movers across the market.</p>
-        <div class="widget tall" id="moversWidget">
+        <div class="widget overview-market" id="moversWidget">
 <script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-market-overview.js"></script>
-<tv-market-overview mode="market-movers"></tv-market-overview>
+<tv-market-overview mode="market-movers" style="display:block;width:100%;height:520px"></tv-market-overview>
         </div>
         <p class="loading" id="moversLoading">Loading market movers…</p>
         <div class="fallback" id="moversFallback" hidden>The market-movers widget did not load — it may be blocked or slow. Open <a href="https://www.tradingview.com/markets/" target="_blank" rel="noopener">TradingView Markets ↗</a>.</div>
@@ -174,8 +180,8 @@
     <section class="panel" aria-labelledby="sectorsTitle">
       <h2 id="sectorsTitle">Indices · Stocks · Crypto</h2>
       <p>S&amp;P 500, Nasdaq 100, Dow, FTSE 100 — AAPL, ADBE, NVDA, TSLA — BTC, ETH, XRP.</p>
-      <div class="widget mid" id="sectorsWidget">
-<tv-market-overview symbol-sectors='[{"sectionName":"Indices","symbols":["FOREXCOM:SPXUSD","FOREXCOM:NSXUSD","FOREXCOM:DJI","FOREXCOM:UKXGBP"]},{"sectionName":"Stocks","symbols":["NASDAQ:AAPL","NASDAQ:ADBE","NASDAQ:NVDA","NASDAQ:TSLA"]},{"sectionName":"Crypto","symbols":["BITSTAMP:BTCUSD","BITSTAMP:ETHUSD","CRYPTO:XRPUSD"]}]'></tv-market-overview>
+      <div class="widget overview-market" id="sectorsWidget">
+<tv-market-overview symbol-sectors='[{"sectionName":"Indices","symbols":["FOREXCOM:SPXUSD","FOREXCOM:NSXUSD","FOREXCOM:DJI","FOREXCOM:UKXGBP"]},{"sectionName":"Stocks","symbols":["NASDAQ:AAPL","NASDAQ:ADBE","NASDAQ:NVDA","NASDAQ:TSLA"]},{"sectionName":"Crypto","symbols":["BITSTAMP:BTCUSD","BITSTAMP:ETHUSD","CRYPTO:XRPUSD"]}]' style="display:block;width:100%;height:520px"></tv-market-overview>
       </div>
       <p class="loading" id="sectorsLoading">Loading indices, stocks and crypto overview…</p>
       <div class="fallback" id="sectorsFallback" hidden>The market-overview widget did not load — it may be blocked or slow. Open <a href="https://www.tradingview.com/markets/" target="_blank" rel="noopener">TradingView Markets ↗</a>.</div>
@@ -225,8 +231,8 @@
   function setSymbol(sym) {
     var overview = document.getElementById("overviewWidget");
     var technical = document.getElementById("technicalWidget");
-    if (overview) overview.innerHTML = '<tv-symbol-overview-chart symbol="' + sym + '" sections="header,chart,performance" hide-section-titles></tv-symbol-overview-chart>';
-    if (technical) technical.innerHTML = '<tv-technical-analysis symbol="' + sym + '"></tv-technical-analysis>';
+    if (overview) overview.innerHTML = '<tv-symbol-overview-chart symbol="' + sym + '" sections="header,chart,performance" hide-section-titles style="display:block;width:100%;height:100%"></tv-symbol-overview-chart>';
+    if (technical) technical.innerHTML = '<tv-technical-analysis symbol="' + sym + '" style="display:block;width:100%;height:100%"></tv-technical-analysis>';
     buttons.forEach(function (b) {
       var on = b.getAttribute("data-symbol") === sym;
       b.classList.toggle("active", on);
