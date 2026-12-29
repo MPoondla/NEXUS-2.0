@@ -45,9 +45,8 @@ disallows /view. No weather-fix folder.
   AAC, faststart, 2.2MB, poster public/promo-poster.jpg. Animated scenes:
   logo, search/blue results, AI Overview, sim world (car/drone/rocket),
   stocks, 132 secrets, 24,983 counter, end card. Captions + generated
-  music bed (no TTS voice available in build env; Made by Jeeva watermark
-  + end credit). Autoplays muted with controls; placeholder text removed.
+  music bed (no TTS voice available in build env). Autoplays muted with controls; placeholder text removed.
 - 🎞️ All 8 Why reels: autoplay (muted canvas) when in view, Pause/Play +
-  canvas click + keyboard toggle; "Made by Jeeva" watermark REMOVED from
-  every reel (credit only on the main movie).
+  canvas click + keyboard toggle; watermark REMOVED from
+  every reel and the main movie.
 - ⚖️ Why heading renamed "Honest comparison" -> "Comparison".

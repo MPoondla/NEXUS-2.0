@@ -7,6 +7,8 @@ const crypto = require("crypto");
 const dns = require("dns").promises;
 const net = require("net");
 const { spawn } = require("child_process");
+const zlib = require("zlib");
+const NexusEmbed = require("./public/embed.js");
 
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, "public");
@@ -33,7 +35,7 @@ function headers(res, type, extra = {}) {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(self), microphone=(self), geolocation=()",
-    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://widgets.tradingview-widget.com; style-src 'self' 'unsafe-inline' https://widgets.tradingview-widget.com; img-src 'self' data: https:; media-src 'self' data: https:; connect-src 'self' https:; frame-src 'self' data: blob: https:; font-src 'self' data: https://widgets.tradingview-widget.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors *",
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://widgets.tradingview-widget.com; style-src 'self' 'unsafe-inline' https://widgets.tradingview-widget.com; img-src 'self' data: https:; media-src 'self' data: https:; connect-src 'self' https:; frame-src 'self' data: blob: https:; font-src 'self' data: https://widgets.tradingview-widget.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors " + (extra.frameAncestors || "'self'"),
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     "X-Permitted-Cross-Domain-Policies": "none",
     "Cache-Control": extra.cache || "no-store",
@@ -186,7 +188,7 @@ function guestModeState() {
 const GUEST_PAGES = new Set(["/", "/embed", "/embed/", "/standalone", "/game", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/story", "/developers", "/stocks", "/view"]);
 function guestPageAllowed(p) { return GUEST_PAGES.has(p) || p.startsWith("/flagship/") || p.startsWith("/playground/") || p.startsWith("/reality/") || p.startsWith("/store/"); }
 function guestApiAllowed(p) {
-  if (["/api/me", "/api/search", "/api/reader", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon"].includes(p)) return true;
+  if (["/api/me", "/api/search", "/api/search-index/status", "/api/reader", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon"].includes(p)) return true;
   return p.startsWith("/api/flagship/");
 }
 /* Aggregate-only analytics: counts + hashed-IP-per-day uniques. No tracking
@@ -350,6 +352,8 @@ async function search(q, type = "web", page = 1) {
       results = parseDdgLite(text);
     } catch {}
   }
+  ensureIndexWarm();
+  results = mergeIndexedResults(q, results, type);
   if (results.length && SEARCH_TYPES[type].prefer) {
     const pref = SEARCH_TYPES[type].prefer;
     results = [...results.filter((r) => pref.test(r.url)), ...results.filter((r) => !pref.test(r.url))];
@@ -385,17 +389,236 @@ async function searchSuggestions(q) {
   return items;
 }
 
+
+/* ---------- 🕷️ Nexus crawler + small stored index ----------
+   Honest small scale: Nexus crawls a seed/sitemap set (robots-aware,
+   SSRF-safe, capped) into data/search-index.json and merges ranked index
+   hits with the multi-source web results. This is not a Google-scale index;
+   free-host storage can reset, and a bundled seed keeps it useful at once. */
+const INDEX_MAX_DOCS = 500;
+const INDEX_DEFAULT_SEEDS = [
+  "https://en.wikipedia.org/wiki/Search_engine",
+  "https://en.wikipedia.org/wiki/Nvidia",
+  "https://en.wikipedia.org/wiki/KLA_Corporation",
+  "https://example.com/",
+];
+let indexCrawlRunning = null;
+function indexSeedDocs() {
+  try {
+    const seed = JSON.parse(fs.readFileSync(path.join(ROOT, "search-index-seed.json"), "utf8"));
+    return Array.isArray(seed.documents) ? seed.documents : [];
+  } catch { return []; }
+}
+function normalizeIndexDoc(doc) {
+  const url = String(doc?.url || "").trim();
+  if (!/^https?:\/\//i.test(url) && !url.startsWith("/")) return null;
+  const title = clip(stripTags(doc.title || url), 180);
+  const description = clip(stripTags(doc.description || doc.snippet || ""), 500);
+  const text = clip(stripTags(doc.text || description), 5000);
+  let domain = "Nexus";
+  try { domain = url.startsWith("/") ? "Nexus" : new URL(url).hostname.replace(/^www\./, ""); } catch {}
+  return { url, title, description, snippet: clip(description || text, 320), text, domain,
+    siteName: clip(doc.siteName || (domain === "Nexus" ? "Nexus" : siteNameFor(domain)), 80),
+    date: clip(doc.date || "", 40), source: clip(doc.source || "seed", 40),
+    crawledAt: doc.crawledAt || null };
+}
+function loadSearchIndex() {
+  const stored = readStore("search-index.json", null);
+  const docs = new Map();
+  for (const doc of indexSeedDocs()) { const d = normalizeIndexDoc(doc); if (d) docs.set(d.url, d); }
+  if (stored && Array.isArray(stored.documents)) {
+    for (const doc of stored.documents) { const d = normalizeIndexDoc(doc); if (d) docs.set(d.url, d); }
+  }
+  return { documents: [...docs.values()].slice(-INDEX_MAX_DOCS),
+    lastCrawledAt: stored?.lastCrawledAt || null, lastCrawl: stored?.lastCrawl || null };
+}
+function saveSearchIndex(index) {
+  writeStore("search-index.json", { documents: index.documents.slice(-INDEX_MAX_DOCS),
+    lastCrawledAt: index.lastCrawledAt || null, lastCrawl: index.lastCrawl || null });
+}
+function indexTokens(text) {
+  return String(text || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .split(/[^a-z0-9]+/).filter((t) => t.length > 1 && !["the","and","for","with","that","this","from","are","was","were","you","your"].includes(t));
+}
+function searchNexusIndex(q, limit = 8) {
+  const terms = [...new Set(indexTokens(q))];
+  if (!terms.length) return [];
+  const index = loadSearchIndex();
+  const phrase = String(q || "").trim().toLowerCase();
+  const docFreq = new Map(terms.map((t) => [t, 0]));
+  const prepared = index.documents.map((doc) => {
+    const fields = { title: indexTokens(doc.title), description: indexTokens(doc.description),
+      text: indexTokens(doc.text), url: indexTokens(doc.url) };
+    for (const term of terms) {
+      if (fields.title.includes(term) || fields.description.includes(term) || fields.text.includes(term)) docFreq.set(term, docFreq.get(term) + 1);
+    }
+    return { doc, fields };
+  });
+  const scored = [];
+  for (const { doc, fields } of prepared) {
+    let score = 0, matched = 0;
+    for (const term of terms) {
+      const idf = Math.log(1 + (prepared.length + 1) / (1 + (docFreq.get(term) || 0)));
+      const count = (arr) => arr.filter((x) => x === term).length;
+      const part = count(fields.title) * 8 + count(fields.description) * 4 + Math.min(count(fields.text), 8) + count(fields.url) * 3;
+      if (part) matched++;
+      score += part * idf;
+    }
+    if (!matched) continue;
+    if (phrase.length > 2 && (doc.title + " " + doc.description).toLowerCase().includes(phrase)) score += 18;
+    score *= 0.55 + 0.45 * (matched / terms.length);
+    if (doc.url.startsWith("/")) score += 2; // Nexus pages are first-party answers
+    scored.push({ ...doc, text: undefined, source: "Nexus index", indexed: true, indexScore: +score.toFixed(2) });
+  }
+  return scored.sort((a, b) => b.indexScore - a.indexScore).slice(0, limit);
+}
+function mergeIndexedResults(q, results, type) {
+  if (type === "images") return results;
+  const indexed = searchNexusIndex(q, 8);
+  if (!indexed.length) return results;
+  const byUrl = new Map();
+  results.forEach((r, i) => byUrl.set(r.url.replace(/\/$/, ""), { ...r, _rank: 100 - i * 5 }));
+  for (const doc of indexed) {
+    const key = doc.url.replace(/\/$/, "");
+    const scaled = Math.min(96, 34 + doc.indexScore * 2.2);
+    if (byUrl.has(key)) {
+      const hit = byUrl.get(key);
+      byUrl.set(key, { ...hit, indexed: true, source: hit.source || "Web + Nexus index", _rank: Math.max(hit._rank, scaled) + 4 });
+    } else byUrl.set(key, { ...doc, _rank: scaled });
+  }
+  return [...byUrl.values()].sort((a, b) => b._rank - a._rank).slice(0, 14)
+    .map(({ _rank, text, ...r }) => r);
+}
+const robotsCache = new Map();
+async function crawlAllowed(rawUrl) {
+  let u; try { u = new URL(rawUrl); } catch { return false; }
+  const origin = u.origin;
+  if (!robotsCache.has(origin)) {
+    let rules = [];
+    try {
+      const page = await fetchPublicPage(origin + "/robots.txt", { timeout: 6000, limit: 200000 });
+      let agents = [];
+      for (const line of page.text.split(/\r?\n/)) {
+        const clean = line.replace(/#.*$/, "").trim();
+        const m = clean.match(/^(user-agent|disallow|allow)\s*:\s*(.*)$/i);
+        if (!m) continue;
+        const key = m[1].toLowerCase(), value = m[2].trim();
+        if (key === "user-agent") agents = [value.toLowerCase()];
+        else if (agents.includes("*") || agents.includes("nexusbot")) rules.push({ type: key, path: value });
+      }
+    } catch {}
+    robotsCache.set(origin, rules);
+  }
+  const rules = robotsCache.get(origin).filter((r) => r.path && u.pathname.startsWith(r.path))
+    .sort((a, b) => b.path.length - a.path.length);
+  return !rules.length || rules[0].type === "allow";
+}
+function extractCrawlLinks(html, baseUrl) {
+  const links = [];
+  for (const m of String(html || "").matchAll(/<a[^>]+href=["']([^"'#]+)["']/gi)) {
+    try {
+      const href = new URL(decodeHtml(m[1]), baseUrl);
+      href.hash = "";
+      if (!/^https?:$/.test(href.protocol)) continue;
+      if (/\.(png|jpe?g|gif|webp|svg|ico|pdf|zip|mp4|mp3|css|js|json|xml)$/i.test(href.pathname)) continue;
+      if (!links.includes(href.toString())) links.push(href.toString());
+      if (links.length >= 80) break;
+    } catch {}
+  }
+  return links;
+}
+async function crawlNexusIndex({ seeds, maxPages = 24 } = {}) {
+  if (indexCrawlRunning) return indexCrawlRunning;
+  const run = (async () => {
+    const startedAt = new Date().toISOString();
+    const envSeeds = env("NEXUS_INDEX_SEEDS").split(",").map((x) => NexusEmbed.normalize(x)).filter(Boolean);
+    const queue = [...new Set([...(Array.isArray(seeds) && seeds.length ? seeds : []), ...envSeeds, ...INDEX_DEFAULT_SEEDS]
+      .map((x) => NexusEmbed.normalize(x)).filter(Boolean))];
+    const seedHosts = new Set(queue.map((x) => { try { return new URL(x).hostname; } catch { return ""; } }));
+    const queued = new Set(queue), visited = new Set();
+    const index = loadSearchIndex();
+    const docs = new Map(index.documents.map((d) => [d.url, d]));
+    let fetched = 0, skippedRobots = 0, failed = 0;
+    // Sitemap discovery for each seed origin (bounded, robots-aware).
+    for (const seed of [...queue]) {
+      if (queue.length >= maxPages * 2) break;
+      try {
+        const origin = new URL(seed).origin;
+        const sitemapUrl = origin + "/sitemap.xml";
+        if (!(await crawlAllowed(sitemapUrl))) continue;
+        const page = await fetchPublicPage(sitemapUrl, { timeout: 8000, limit: 1000000 });
+        for (const m of page.text.matchAll(/<loc>\s*([^<]+)\s*<\/loc>/gi)) {
+          const loc = NexusEmbed.normalize(decodeHtml(m[1].trim()));
+          if (loc && seedHosts.has(new URL(loc).hostname) && !queued.has(loc)) { queued.add(loc); queue.push(loc); }
+          if (queue.length >= maxPages * 2) break;
+        }
+      } catch {}
+    }
+    while (queue.length && fetched < Math.min(40, Math.max(1, maxPages))) {
+      const url = queue.shift();
+      if (!url || visited.has(url)) continue;
+      visited.add(url);
+      try {
+        if (!(await crawlAllowed(url))) { skippedRobots++; continue; }
+        const page = await fetchPublicPage(url, { timeout: 9000, limit: 1200 * 1024 });
+        if (!/text\/html|application\/xhtml/i.test(page.contentType)) continue;
+        const reader = extractReader(page.text, page.finalUrl);
+        const text = clip([reader.description, ...reader.blocks.map((b) => b.text)].join(" "), 5000);
+        const doc = normalizeIndexDoc({ url: page.finalUrl, title: reader.title || page.finalUrl,
+          description: reader.description || text, text, siteName: reader.siteName,
+          source: "crawler", crawledAt: new Date().toISOString() });
+        if (doc && doc.title) { docs.set(doc.url, doc); fetched++; }
+        for (const link of extractCrawlLinks(page.text, page.finalUrl)) {
+          try {
+            if (!seedHosts.has(new URL(link).hostname) || queued.has(link) || queue.length >= maxPages * 3) continue;
+            queued.add(link); queue.push(link);
+          } catch {}
+        }
+      } catch { failed++; }
+    }
+    const next = { documents: [...docs.values()].slice(-INDEX_MAX_DOCS), lastCrawledAt: new Date().toISOString(),
+      lastCrawl: { startedAt, fetched, skippedRobots, failed, seeds: seedHosts.size } };
+    saveSearchIndex(next);
+    return { ok: true, documents: next.documents.length, lastCrawledAt: next.lastCrawledAt, ...next.lastCrawl,
+      note: "Small Nexus index: seed/sitemap crawl, robots-aware and capped. Web results still come from multiple sources." };
+  })();
+  indexCrawlRunning = run;
+  try { return await run; } finally { if (indexCrawlRunning === run) indexCrawlRunning = null; }
+}
+function ensureIndexWarm() {
+  try {
+    const index = loadSearchIndex();
+    const stale = !index.lastCrawledAt || Date.now() - Date.parse(index.lastCrawledAt) > 6 * 60 * 60 * 1000;
+    if (stale && env("NEXUS_INDEX_CRAWL") !== "off") crawlNexusIndex({ maxPages: 18 }).catch(() => {});
+  } catch {}
+}
+function searchIndexStatus() {
+  const index = loadSearchIndex();
+  return { documents: index.documents.length, lastCrawledAt: index.lastCrawledAt,
+    lastCrawl: index.lastCrawl, crawling: !!indexCrawlRunning,
+    note: "Small stored Nexus index from seed/sitemap crawling; merged and ranked with multi-source web results." };
+}
+
 /* SSRF guard for research fetching */
 function isPrivateIp(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split(".").map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || a >= 224;
+  let v = String(ip || "").toLowerCase().replace(/^\[|\]$/g, "").split("%")[0];
+  if (v.startsWith("::ffff:")) { // IPv4-mapped IPv6 (dotted or URL-normalized hex)
+    const rest = v.slice(7), m = rest.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    v = m ? [parseInt(m[1], 16) >> 8, parseInt(m[1], 16) & 255, parseInt(m[2], 16) >> 8, parseInt(m[2], 16) & 255].join(".") : rest;
   }
-  const v = ip.toLowerCase();
-  return v === "::1" || v.startsWith("fe80") || v.startsWith("fc") || v.startsWith("fd") || v === "::";
+  if (net.isIPv4(v)) {
+    const [a, b, c] = v.split(".").map(Number);
+    return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+      || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127) || (a === 192 && b === 0)
+      || a >= 224;
+  }
+  return v === "::1" || v === "::" || /^fe[89ab]/.test(v) || v.startsWith("fc") || v.startsWith("fd")
+    || v.startsWith("ff") || v.startsWith("2001:db8");
 }
 async function assertPublicUrl(raw) {
-  const u = new URL(raw);
+  const normalized = NexusEmbed.normalize(raw);
+  if (!normalized) throw new Error("That does not look like a complete website address. Try something like youtube.com.");
+  const u = new URL(normalized);
   if (!/^https?:$/.test(u.protocol)) throw new Error("Only http/https URLs.");
   const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) throw new Error("Blocked local address.");
@@ -405,8 +628,9 @@ async function assertPublicUrl(raw) {
   return u;
 }
 
-/* ---------- in-Nexus viewer reader (SSRF-safe) ----------
-   Clicking a search result opens inside Nexus (/view). The viewer iframes
+/* ---------- optional in-Nexus preview reader (SSRF-safe) ----------
+   Search results navigate same-tab like Google/Bing. /view is only the
+   optional Preview in Nexus button. The viewer iframes
    the real site when framing is allowed; many sites block framing with
    X-Frame-Options / CSP frame-ancestors, so this endpoint reports whether
    framing is allowed AND returns a sanitized text/images reader extract as
@@ -414,7 +638,8 @@ async function assertPublicUrl(raw) {
    local addresses; http/https only; size + time capped. */
 const readerCache = new Map();
 async function fetchPublicPage(rawUrl, { timeout = 10000, limit = 1500 * 1024 } = {}) {
-  let current = String(rawUrl || "").trim();
+  let current = NexusEmbed.normalize(rawUrl);
+  if (!current) throw new Error("That does not look like a complete website address. Try something like youtube.com.");
   for (let hop = 0; hop <= 5; hop++) {
     const u = await assertPublicUrl(current); // throws on private/local/non-http
     const ctrl = new AbortController();
@@ -432,14 +657,25 @@ async function fetchPublicPage(rawUrl, { timeout = 10000, limit = 1500 * 1024 } 
       current = new URL(loc, u).toString();
       continue;
     }
-    const buf = Buffer.from(await r.arrayBuffer());
+    const chunks = []; let total = 0, truncated = false;
+    if (r.body) {
+      const reader = r.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.length;
+        if (total > limit) { chunks.push(value.slice(0, value.length - (total - limit))); truncated = true; try { await reader.cancel(); } catch {} break; }
+        chunks.push(value);
+      }
+    }
+    const buf = Buffer.concat(chunks.map((c) => Buffer.from(c)));
     return {
       status: r.status, finalUrl: u.toString(),
       contentType: String(r.headers.get("content-type") || ""),
       xFrameOptions: String(r.headers.get("x-frame-options") || ""),
       csp: String(r.headers.get("content-security-policy") || ""),
-      text: buf.slice(0, limit).toString("utf8"),
-      truncated: buf.length > limit,
+      text: buf.toString("utf8"),
+      truncated,
     };
   }
   throw new Error("Too many redirects.");
@@ -451,33 +687,60 @@ function framingAllowed(page) {
   if (fa && !fa[1].includes("*")) return false; // 'self'/'none'/specific hosts block Nexus
   return true;
 }
+const READER_SPAM = /^(terms( of service| & conditions)?|privacy( policy)?|about( us)?|press|copyright|contact( us)?|creators?|advertise|developers?|policy & safety|how \w+ works|test new features|sign in|sign up|log in|subscribe|search settings|advanced search|history|preferences|cookie(s| policy| settings)?|settings|help( center)?|faq|sitemap|accessibility|do not sell.*|your privacy choices|©.*|all rights reserved.*)$/i;
+function metaContent(clean, names) {
+  for (const name of names) {
+    const re1 = new RegExp("<meta[^>]+(?:name|property)=[\"']" + name + "[\"'][^>]+content=[\"']([^\"']*)[\"']", "i");
+    const re2 = new RegExp("<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+(?:name|property)=[\"']" + name + "[\"']", "i");
+    const m = clean.match(re1) || clean.match(re2);
+    if (m && decodeHtml(m[1]).trim()) return decodeHtml(m[1]).trim();
+  }
+  return "";
+}
 function extractReader(html, baseUrl) {
   const clean = String(html || "")
     .replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ").replace(/<svg[\s\S]*?<\/svg>/gi, " ")
-    .replace(/<!--[^>]*-->/g, " ");
-  const title = stripTags((clean.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "");
-  const descM = clean.match(/<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']*)["']/i)
-    || clean.match(/<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["'](?:description|og:description)["']/i);
-  const description = descM ? decodeHtml(descM[1]).trim() : "";
-  const main = (clean.match(/<(?:article|main)[^>]*>([\s\S]*?)<\/(?:article|main)>/i) || [])[1] || clean;
+    .replace(/<!--[\s\S]*?-->/g, " ");
+  const title = stripTags((clean.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "")
+    .replace(/\s*[-|–—]\s*(YouTube|Google|Facebook|Instagram|X|Twitter)\s*$/i, "").trim();
+  const description = metaContent(clean, ["description", "og:description", "twitter:description"]);
+  const siteName = metaContent(clean, ["og:site_name", "application-name"]);
+  const heroRaw = metaContent(clean, ["og:image", "twitter:image", "twitter:image:src"]);
+  let heroImage = "";
+  try { const h = heroRaw ? new URL(heroRaw, baseUrl) : null; if (!h) throw 0; if (/^https?:$/.test(h.protocol)) heroImage = h.toString(); } catch {}
+  const videoRaw = metaContent(clean, ["og:video:url", "og:video:secure_url", "twitter:player"]);
+  let videoEmbed = null;
+  try { if (videoRaw) videoEmbed = NexusEmbed.resolve(new URL(videoRaw, baseUrl).toString()); } catch {}
+  // Drop page chrome (nav/header/footer/aside/forms) so footer link spam
+  // like Terms/Privacy/About never reaches the reader.
+  const body = clean
+    .replace(/<(header|footer|nav|aside|form|button|select|textarea)[\s\S]*?<\/\1>/gi, " ");
+  const main = (body.match(/<(?:article|main)[^>]*>([\s\S]*?)<\/(?:article|main)>/i) || [])[1] || body;
   const blocks = [];
+  const seenText = new Set([title.toLowerCase(), description.toLowerCase()].filter(Boolean));
   for (const m of main.matchAll(/<(h1|h2|h3|p|li|blockquote)[^>]*>([\s\S]*?)<\/\1>/gi)) {
+    const kind = m[1].toLowerCase();
     const text = stripTags(m[2]);
-    if (text.length < (m[1].toLowerCase().startsWith("h") ? 3 : 40)) continue;
-    if (blocks.some((b) => b.text === text)) continue;
-    blocks.push({ kind: m[1].toLowerCase(), text: clip(text, 1200) });
-    if (blocks.length >= 80) break;
+    if (text.length < (kind.startsWith("h") ? 3 : kind === "li" ? 60 : 40)) continue;
+    if (READER_SPAM.test(text)) continue;
+    if (/^(cookie|we use cookies|accept all|subscribe to|sign in to|log in to|enable javascript|please enable|advertisement)\b/i.test(text)) continue;
+    const key = text.toLowerCase();
+    if (seenText.has(key)) continue;
+    seenText.add(key);
+    blocks.push({ kind, text: clip(text, 1200) });
+    if (blocks.length >= 60) break;
   }
   const images = [];
   for (const m of main.matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi)) {
     try {
       const src = new URL(decodeHtml(m[1]), baseUrl);
       if (!/^https?:$/.test(src.protocol)) continue;
-      if (/(sprite|icon|logo|pixel|tracking|avatar)/i.test(src.pathname)) continue;
+      if (src.toString() === heroImage) continue;
+      if (/(sprite|icon|logo|pixel|tracking|avatar|badge|button)/i.test(src.pathname)) continue;
       const alt = decodeHtml((m[0].match(/alt=["']([^"']*)["']/i) || [])[1] || "");
       if (!images.some((i) => i.src === src.toString())) images.push({ src: src.toString(), alt: clip(alt, 160) });
-      if (images.length >= 12) break;
+      if (images.length >= 8) break;
     } catch {}
   }
   const links = [];
@@ -486,25 +749,48 @@ function extractReader(html, baseUrl) {
       const href = new URL(decodeHtml(m[1]), baseUrl);
       if (!/^https?:$/.test(href.protocol)) continue;
       const text = stripTags(m[2]);
-      if (text.length < 4 || links.some((l) => l.url === href.toString())) continue;
+      if (text.length < 12 || READER_SPAM.test(text)) continue;
+      if (/\/(terms|privacy|cookies?|about|press|copyright|contact|advertis\w*|developers?|login|signin|signup|subscribe|preferences|advanced_search|history|settings|intl)(\/|$|\?)/i.test(href.pathname)) continue;
+      if (href.pathname === "/" && href.hostname === new URL(baseUrl).hostname) continue;
+      if (/footer|housepromo/i.test(href.search)) continue;
+      if (links.some((l) => l.url === href.toString())) continue;
       links.push({ url: href.toString(), text: clip(text, 120) });
-      if (links.length >= 25) break;
+      if (links.length >= 12) break;
     } catch {}
   }
-  return { title, description, blocks, images, links };
+  return { title, description, siteName, heroImage, videoEmbed, blocks, images, links };
 }
 async function readerFor(rawUrl) {
-  const key = String(rawUrl || "").trim();
+  const key = NexusEmbed.normalize(rawUrl);
+  if (!key) throw new Error("That does not look like a complete website address. Try something like youtube.com.");
   const hit = readerCache.get(key);
   if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.data;
-  const page = await fetchPublicPage(key);
-  const framable = framingAllowed(page);
+  const embed = NexusEmbed.resolve(key);
+  let page = null, fetchErr = null;
+  try { page = await fetchPublicPage(key); } catch (err) { fetchErr = err; }
+  if (!page) {
+    if (!embed) throw fetchErr || new Error("Could not read that page.");
+    // Official embed still plays even if the page itself cannot be fetched.
+    const data = { url: key, finalUrl: key, framable: true, embed,
+      reader: { title: "", description: "", siteName: embed.label, heroImage: embed.thumbnail || "", videoEmbed: embed, blocks: [], images: [], links: [] },
+      note: "" };
+    readerCache.set(key, { at: Date.now(), data });
+    return data;
+  }
+  const framable = embed ? true : framingAllowed(page);
   let data;
   if (!/text\/html|application\/xhtml|text\/plain/i.test(page.contentType)) {
-    data = { url: key, finalUrl: page.finalUrl, framable, reader: null, note: "This link is not a readable web page (" + (page.contentType || "unknown type") + "), so Nexus shows it live if framing is allowed." };
+    data = { url: key, finalUrl: page.finalUrl, framable, embed: embed || null, reader: null,
+      note: "This link is not a readable web page, so Nexus shows it live if it can." };
   } else {
     const reader = extractReader(page.text, page.finalUrl);
-    data = { url: key, finalUrl: page.finalUrl, framable, reader, note: framable ? "" : "This site blocks embedding (X-Frame-Options / frame-ancestors), so Nexus shows its reader view instead of the live page." };
+    if (embed) {
+      reader.videoEmbed = embed;
+      if (!reader.heroImage && embed.thumbnail) reader.heroImage = embed.thumbnail;
+      if (!reader.siteName) reader.siteName = embed.label;
+    }
+    data = { url: key, finalUrl: page.finalUrl, framable, embed: embed || reader.videoEmbed || null, reader,
+      note: "" };
   }
   readerCache.set(key, { at: Date.now(), data });
   if (readerCache.size > 100) readerCache.delete(readerCache.keys().next().value);
@@ -1442,12 +1728,50 @@ function roomCode() {
   do { code = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join(""); } while (rooms.has(code));
   return code;
 }
-function serveFile(res, file) {
+/* Google/Bing-style link guard: external links navigate the SAME TAB
+   directly to the website (no iframe, no embedding block, Back returns).
+   Injected into every HTML page so older packs that still emit
+   target=_blank / window.open are covered too. Optional /view preview
+   links are internal and pass through. Blob/data/about previews pass. */
+const LINK_GUARD = `<script>(function(){if(window.__nexusLinkGuard)return;window.__nexusLinkGuard=1;
+function clean(a){try{if(a&&a.target&&a.target.toLowerCase()==="_blank")a.removeAttribute("target")}catch(e){}}
+function fixAll(root){try{(root||document).querySelectorAll&&root.querySelectorAll('a[target]').forEach(clean)}catch(e){}}
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",function(){fixAll(document)});else fixAll(document);
+try{new MutationObserver(function(ms){ms.forEach(function(m){m.addedNodes&&m.addedNodes.forEach(function(n){if(n.nodeType===1){clean(n);fixAll(n)}})})}).observe(document.documentElement,{childList:true,subtree:true})}catch(e){}
+document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("a[href]"):null;
+if(!a||e.defaultPrevented||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button>0)return;
+clean(a);
+try{var x=new URL(a.href,location.href);if(/^https?:$/.test(x.protocol)&&x.origin!==location.origin){e.preventDefault();location.href=x.href}}catch(err){}},true);
+window.open=function(u){try{var x=new URL(u||"",location.href);if(/^https?:$/.test(x.protocol)){location.href=x.href;return window}}catch(e){}
+return window};})();</script>`;
+function serveFile(res, file, req) {
   fs.readFile(file, (e, data) => {
     if (e) return json(res, 404, { error: "Not found." });
-    headers(res, MIME[path.extname(file)] || "application/octet-stream", { cache: "no-cache" });
-    res.end(data);
+    const type = MIME[path.extname(file)] || "application/octet-stream";
+    let body = data;
+    if (path.extname(file) === ".html" && !file.endsWith("google76e884337cf53be9.html")) {
+      const html = data.toString("utf8");
+      body = Buffer.from(html.includes("__nexusLinkGuard") ? html : html.replace(/<\/body>/i, LINK_GUARD + "</body>"));
+    }
+    const etag = '"' + crypto.createHash("sha256").update(body).digest("base64url").slice(0, 24) + '"';
+    const frameAncestors = path.basename(file) === "index.html" ? "*" : "'self'";
+    if (req && String(req.headers["if-none-match"] || "").includes(etag)) {
+      headers(res, type, { status: 304, cache: "no-cache", frameAncestors, headers: { ETag: etag, Vary: "Accept-Encoding" } });
+      return res.end();
+    }
+    const compressible = /text\/|javascript|json|xml|svg|manifest/.test(type);
+    if (req && compressible && body.length > 1024 && /\bgzip\b/.test(String(req.headers["accept-encoding"] || ""))) {
+      const gz = zlib.gzipSync(body, { level: 6 });
+      headers(res, type, { cache: "no-cache", frameAncestors, headers: { ETag: etag, Vary: "Accept-Encoding", "Content-Encoding": "gzip", "Content-Length": gz.length } });
+      return res.end(req.method === "HEAD" ? undefined : gz);
+    }
+    headers(res, type, { cache: "no-cache", frameAncestors, headers: { ETag: etag, Vary: "Accept-Encoding", "Content-Length": body.length } });
+    res.end(req && req.method === "HEAD" ? undefined : body);
   });
+}
+function serve404(res) {
+  headers(res, "text/html; charset=utf-8", { status: 404, cache: "no-store" });
+  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found — Nexus</title><link rel="icon" type="image/png" sizes="96x96" href="/favicon.png"><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#202124;color:#e8eaed;font-family:system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}a{color:#8ab4f8}h1{font-size:64px;margin:0}p{color:#bdc1c6}</style></head><body><main><h1>404</h1><p>That page is not in Nexus.</p><p><a href="/">← Back to Nexus search</a> · <a href="/why">Why Nexus</a> · <a href="/story">Our story</a></p></main></body></html>`);
 }
 /* Optional custom promo video: drop public/promo.mp4 in and it serves with
    range support; absent = clean 404 and the page shows animated reels. */
@@ -1503,21 +1827,21 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/health" || p === "/healthz") return json(res, 200, { status: "ok", app: "Nexus 2.0", uptimeSeconds: Math.floor((Date.now() - STARTED) / 1000), antiAbuse: { protected: true, blockedNow: [...abuseStrikes.values()].filter((a) => Date.now() < a.blockedUntil).length, abuseEvents: Object.values(abuseLog.counts).reduce((a, b) => a + b, 0), crashAttemptsCaught: crashGuard.errors, requests: crashGuard.requests, errorRate: crashGuard.requests ? +(crashGuard.errorResponses / crashGuard.requests).toFixed(4) : 0 }, ...features() });
 
-    if (p === "/signin" && req.method === "GET") return serveFile(res, path.join(PUBLIC, "signin.html"));
+    if (p === "/signin" && req.method === "GET") return serveFile(res, path.join(PUBLIC, "signin.html"), req);
     if (p === "/promo.mp4" && (req.method === "GET" || req.method === "HEAD")) return servePromo(req, res);
     /* Google Search site-name/favicon SEO: crawlable without login */
-    if (["/manifest.webmanifest", "/sw.js", "/icon.svg", "/favicon.png", "/favicon-144.png", "/favicon-192.png", "/favicon-512.png", "/favicon.ico", "/apple-touch-icon.png", "/robots.txt", "/sitemap.xml", "/google76e884337cf53be9.html", "/promo-poster.jpg"].includes(p) && (req.method === "GET" || req.method === "HEAD")) return serveFile(res, path.join(PUBLIC, p.slice(1)));
+    if (["/manifest.webmanifest", "/sw.js", "/icon.svg", "/favicon.png", "/favicon-144.png", "/favicon-192.png", "/favicon-512.png", "/favicon.ico", "/apple-touch-icon.png", "/robots.txt", "/sitemap.xml", "/google76e884337cf53be9.html", "/promo-poster.jpg"].includes(p) && (req.method === "GET" || req.method === "HEAD")) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
     if (p === "/opensearch.xml" && req.method === "GET") {
       const origin = `${req.headers["x-forwarded-proto"] || "http"}://${req.headers.host || "localhost"}`;
       const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">\n<ShortName>Nexus</ShortName>\n<Description>Search with Nexus 2.0</Description>\n<InputEncoding>UTF-8</InputEncoding>\n<Image width="16" height="16" type="image/svg+xml">${origin}/icon.svg</Image>\n<Url type="text/html" template="${origin}/?q={searchTerms}"/>\n<Url type="application/x-suggestions+json" template="${origin}/api/suggest-opensearch?q={searchTerms}"/>\n</OpenSearchDescription>`;
       headers(res, "application/opensearchdescription+xml; charset=utf-8", { cache: "no-cache" });
       return res.end(xml);
     }
-    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)));
+    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
     if (/^\/flagship(-[a-z]+)?\.(js|css)$/.test(p) || /^\/playground(-[a-z]+)?\.(js|css)$/.test(p)
         || /^\/(reality\/)?reality(-[a-z]+)?\.(js|css)$/.test(p) || /^\/store\.(js|css)$/.test(p)
         || p === "/quantum-flagship.js" || p === "/quantum-reality.js" || p === "/quantum-facility.js" || p === "/quantum-stocks.js" || p === "/quantum-search.js" || p === "/quantum-story.js" || p === "/tilt.js" || p === "/tilt.css")
-      return serveFile(res, path.join(PUBLIC, path.basename(p)));
+      return serveFile(res, path.join(PUBLIC, path.basename(p)), req);
 
     if (p === "/api/login" && req.method === "POST") {
       const loginBlocked = abuseBlocked(req);
@@ -1571,6 +1895,13 @@ const server = http.createServer(async (req, res) => {
       return json(res, 404, { error: "Not found." });
     }
 
+    /* Unknown page paths get a real HTML 404 (not a sign-in redirect / JSON).
+       Known pages + secret vaults + flagship/playground/reality/store subpaths pass. */
+    if (req.method === "GET" && !p.startsWith("/api/")) {
+      const knownPages = new Set(["/", "/embed", "/embed/", "/standalone", "/why", "/story", "/stocks", "/view", "/tools", "/game", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
+      const knownSub = p.startsWith("/flagship/") || p.startsWith("/playground/") || p.startsWith("/reality/") || p.startsWith("/store/");
+      if (!knownPages.has(p) && !knownSub) return serve404(res);
+    }
     const session = sessionOf(req);
     const guestMode = guestModeState();
     const isGuest = !session && guestMode.enabled;
@@ -1585,22 +1916,22 @@ const server = http.createServer(async (req, res) => {
     };
 
     if (req.method === "GET" && guestPageAllowed(p)) noteVisit(req, u.searchParams.get("ref"));
-    if (p === "/" || p === "/embed" || p === "/embed/" || p === "/standalone") return serveFile(res, path.join(PUBLIC, "index.html"));
-    if (p === "/why") return serveFile(res, path.join(PUBLIC, "why.html"));
-    if (p === "/story") return serveFile(res, path.join(PUBLIC, "story.html"));
-    if (p === "/stocks") return serveFile(res, path.join(PUBLIC, "stocks.html"));
-    if (p === "/view") return serveFile(res, path.join(PUBLIC, "viewer.html"));
-    if (p === "/tools") return serveFile(res, path.join(PUBLIC, "tools.html"));
-    if (p === "/game") return serveFile(res, path.join(PUBLIC, "game.html"));
-    if (p === "/agent") return serveFile(res, path.join(PUBLIC, "agent.html"));
-    if (p === "/memory") return serveFile(res, path.join(PUBLIC, "memory.html"));
-    if (p === "/developers") return serveFile(res, path.join(PUBLIC, "api.html"));
-    if (p === "/thoughtmap") return serveFile(res, path.join(PUBLIC, "thoughtmap.html"));
-    if (p === "/flagship" || p.startsWith("/flagship/")) return serveFile(res, path.join(PUBLIC, "flagship.html"));
-    if (p === "/playground" || p === "/interactive" || p.startsWith("/playground/")) return serveFile(res, path.join(PUBLIC, "playground.html"));
-    if (p === "/reality" || p.startsWith("/reality/")) return serveFile(res, path.join(PUBLIC, "reality.html"));
-    if (p === "/store" || p.startsWith("/store/")) return serveFile(res, path.join(PUBLIC, "store.html"));
-    if (["/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"].includes(p)) return serveFile(res, path.join(PUBLIC, "vault.html"));
+    if (p === "/" || p === "/embed" || p === "/embed/" || p === "/standalone") return serveFile(res, path.join(PUBLIC, "index.html"), req);
+    if (p === "/why") return serveFile(res, path.join(PUBLIC, "why.html"), req);
+    if (p === "/story") return serveFile(res, path.join(PUBLIC, "story.html"), req);
+    if (p === "/stocks") return serveFile(res, path.join(PUBLIC, "stocks.html"), req);
+    if (p === "/view") return serveFile(res, path.join(PUBLIC, "viewer.html"), req);
+    if (p === "/tools") return serveFile(res, path.join(PUBLIC, "tools.html"), req);
+    if (p === "/game") return serveFile(res, path.join(PUBLIC, "game.html"), req);
+    if (p === "/agent") return serveFile(res, path.join(PUBLIC, "agent.html"), req);
+    if (p === "/memory") return serveFile(res, path.join(PUBLIC, "memory.html"), req);
+    if (p === "/developers") return serveFile(res, path.join(PUBLIC, "api.html"), req);
+    if (p === "/thoughtmap") return serveFile(res, path.join(PUBLIC, "thoughtmap.html"), req);
+    if (p === "/flagship" || p.startsWith("/flagship/")) return serveFile(res, path.join(PUBLIC, "flagship.html"), req);
+    if (p === "/playground" || p === "/interactive" || p.startsWith("/playground/")) return serveFile(res, path.join(PUBLIC, "playground.html"), req);
+    if (p === "/reality" || p.startsWith("/reality/")) return serveFile(res, path.join(PUBLIC, "reality.html"), req);
+    if (p === "/store" || p.startsWith("/store/")) return serveFile(res, path.join(PUBLIC, "store.html"), req);
+    if (["/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"].includes(p)) return serveFile(res, path.join(PUBLIC, "vault.html"), req);
     if (p === "/api/me") {
       if (isGuest) return json(res, 200, { guest: true, name: "Guest", admin: false, guestMode: true, features: { guestMode: true, groqConfigured: !!env("GROQ_API_KEY"), intelligenceModes: ["normal"] } });
       return json(res, 200, { guest: false, name: session.name, admin: !!adminOf(req), guestMode: guestMode.enabled, features: features() });
@@ -1671,14 +2002,23 @@ const server = http.createServer(async (req, res) => {
       const q = clip(body.q || "", 300).trim();
       if (!q) return json(res, 400, { error: "Type a search." });
       if (isGuest) noteAnalytics((a, day) => { a.guestSearches++; day.guestSearches++; });
-      return json(res, 200, { results: await search(q, SEARCH_TYPES[body.type] ? body.type : "web", body.page || 1) });
+      const results = await search(q, SEARCH_TYPES[body.type] ? body.type : "web", body.page || 1);
+      return json(res, 200, { results, index: { ...searchIndexStatus(), matched: results.filter((r) => r.indexed).length } });
+    }
+    if (p === "/api/search-index/status" && req.method === "GET") return json(res, 200, searchIndexStatus());
+    if (p === "/api/search-index/crawl" && req.method === "POST") {
+      if (!requireAdmin()) return;
+      const body = await readJson(req, 20000).catch(() => ({}));
+      const seeds = Array.isArray(body.seeds) ? body.seeds.slice(0, 12) : undefined;
+      try { return json(res, 200, await crawlNexusIndex({ seeds, maxPages: Math.min(40, Math.max(1, Number(body.maxPages) || 24)) })); }
+      catch (err) { return json(res, 502, { error: NexusEmbed.friendlyError(err) }); }
     }
     if (p === "/api/reader" && req.method === "GET") {
       if (rateLimited(req, isGuest ? "guest-reader" : "reader", isGuest ? 30 : 90, 60000)) return json(res, 429, { error: "Slow down a little." });
       const target = clip(u.searchParams.get("url") || "", 2000).trim();
       if (!target) return json(res, 400, { error: "Missing url." });
       try { return json(res, 200, await readerFor(target)); }
-      catch (err) { return json(res, err.status || 502, { error: "Nexus could not read that page: " + err.message, framable: false, reader: null }); }
+      catch (err) { return json(res, err.status || 502, { error: NexusEmbed.friendlyError(err), framable: false, reader: null }); }
     }
     if (p === "/api/suggest" && req.method === "GET") {
       if (rateLimited(req, isGuest ? "guest-suggest" : "suggest", isGuest ? 120 : 240, 60000)) return json(res, 200, { suggestions: [] });
@@ -1769,9 +2109,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/weather" && req.method === "GET") {
       if (rateLimited(req, isGuest ? "guest-weather" : "weather", isGuest ? 30 : 60, 60000)) return json(res, 429, { error: "Weather rate limit." });
-      let lat = Number(u.searchParams.get("lat")), lon = Number(u.searchParams.get("lon")), place = clip(u.searchParams.get("q") || "", 80);
+      const latRaw = u.searchParams.get("lat"), lonRaw = u.searchParams.get("lon");
+      let lat = latRaw === null ? NaN : Number(latRaw), lon = lonRaw === null ? NaN : Number(lonRaw), place = clip(u.searchParams.get("q") || "", 80);
       try {
-        if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+        if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
           if (!place) return json(res, 400, { error: "Type a city." });
           const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1`, { signal: AbortSignal.timeout(12000) })).json();
           const hit = g.results?.[0];
@@ -1803,7 +2144,7 @@ const server = http.createServer(async (req, res) => {
       const method = ["GET", "POST", "PUT", "DELETE"].includes(String(body.method || "GET").toUpperCase()) ? String(body.method).toUpperCase() : "GET";
       let target;
       try { target = await assertPublicUrl(clip(body.url || "", 2000)); }
-      catch (e) { return json(res, 400, { error: e.message || "Bad or blocked URL." }); }
+      catch (e) { return json(res, 400, { error: NexusEmbed.friendlyError(e) }); }
       const fwdHeaders = {};
       if (body.headers && typeof body.headers === "object") {
         for (const [k, v] of Object.entries(body.headers).slice(0, 20)) {
@@ -1812,12 +2153,25 @@ const server = http.createServer(async (req, res) => {
       }
       const started = Date.now();
       try {
-        const r = await fetch(target, { method, headers: fwdHeaders, body: method === "GET" ? undefined : clip(body.body || "", 100000) || undefined, redirect: "follow", signal: AbortSignal.timeout(20000) });
-        const text = clip(await r.text(), 300000);
+        let r = null, curMethod = method, curBody = method === "GET" ? undefined : clip(body.body || "", 100000) || undefined, curUrl = target;
+        for (let hop = 0; hop <= 5; hop++) {
+          curUrl = await assertPublicUrl(curUrl.toString()); // re-check every redirect hop (SSRF)
+          r = await fetch(curUrl, { method: curMethod, headers: fwdHeaders, body: curBody, redirect: "manual", signal: AbortSignal.timeout(20000) });
+          if (![301, 302, 303, 307, 308].includes(r.status)) break;
+          const loc = r.headers.get("location");
+          if (!loc || hop === 5) break;
+          curUrl = new URL(loc, curUrl);
+          if ([301, 302, 303].includes(r.status) && curMethod !== "GET") { curMethod = "GET"; curBody = undefined; }
+        }
+        let text = "";
+        if (r.body) { const rd = r.body.getReader(), dec = new TextDecoder(); let n = 0;
+          for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; text += dec.decode(value, { stream: true }); if (n > 300000) { try { await rd.cancel(); } catch {} break; } }
+          text = clip(text, 300000);
+        }
         const respHeaders = {}; r.headers.forEach((v, k) => { if (!/set-cookie/i.test(k)) respHeaders[k] = v; });
         audit("proxy", method + " " + target.hostname);
-        return json(res, 200, { status: r.status, headers: respHeaders, body: text, elapsedMs: Date.now() - started, finalUrl: r.url });
-      } catch (e) { return json(res, 502, { error: "Request failed: " + e.message, elapsedMs: Date.now() - started }); }
+        return json(res, 200, { status: r.status, headers: respHeaders, body: text, elapsedMs: Date.now() - started, finalUrl: curUrl.toString() });
+      } catch (e) { return json(res, 502, { error: NexusEmbed.friendlyError(e), elapsedMs: Date.now() - started }); }
     }
 
     /* ---- Edge OS: agent, twin memory, suggestions, API keys (session) ---- */
