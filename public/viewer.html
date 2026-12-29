@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#202124">
-<meta name="description" content="Nexus viewer — pages open inside Nexus, with a reader view when a site blocks embedding.">
+<meta name="description" content="Optional Nexus preview — search results open websites in the same tab like Google or Bing.">
 <meta property="og:site_name" content="Nexus">
 <title>Nexus Viewer</title>
 <link rel="icon" type="image/png" sizes="96x96" href="/favicon.png">
@@ -34,10 +34,29 @@
   .reader-inner blockquote{border-left:3px solid #8ab4f8;margin-left:0;padding-left:16px;color:#bdc1c6}
   .reader-inner img{max-width:100%;height:auto;border-radius:12px;margin:10px 0}
   .reader-desc{color:#bdc1c6;font-size:18px}
-  .reader-note{background:#303134;border:1px solid #5f6368;border-radius:12px;padding:12px 16px;font-size:14px;color:#fdd663}
   .reader-links a{color:#8ab4f8;text-decoration:none}
   .reader-links a:hover{text-decoration:underline}
   .reader-links li{margin:6px 0;word-break:break-word}
+  .reader-hero{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:16px;margin:14px 0}
+  .reader-site{color:#8ab4f8;font-size:13px;font-weight:bold;letter-spacing:.08em;text-transform:uppercase}
+  .play-card{position:relative;display:block;width:100%;padding:0;border:0;border-radius:16px;overflow:hidden;background:#303134;cursor:pointer;margin:16px 0;text-align:center}
+  .play-card img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;margin:0;border-radius:0}
+  .play-card .play-badge{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.28);color:#fff;font-size:20px;font-weight:bold}
+  .play-card .play-badge span{background:#f00;border-radius:999px;padding:14px 26px;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+  .embed-wrap{flex:1;overflow-y:auto;display:flex;flex-direction:column;align-items:center;padding:18px 14px 40px}
+  .embed-box{width:min(1100px,100%)}
+  .embed-box.video iframe{width:100%;aspect-ratio:16/9;height:auto;border-radius:16px;background:#000}
+  .embed-box.audio iframe{width:100%;height:152px;border-radius:16px}
+  .embed-box.audio-tall iframe{width:100%;height:min(560px,78dvh);border-radius:16px}
+  .embed-box.app{flex:1;display:flex}.embed-box.app iframe{flex:1;width:100%;min-height:70dvh;border-radius:16px;background:#fff}
+  .embed-cap{color:#bdc1c6;font-size:14px;text-align:center;margin-top:12px}
+  .open-wrap{flex:1;overflow-y:auto;display:grid;place-items:center;padding:28px 18px}
+  .open-card{width:min(560px,100%);background:#303134;border:1px solid #3c4043;border-radius:20px;padding:34px 28px;text-align:center}
+  .open-card h1{font-size:26px;line-height:1.3;margin:10px 0}
+  .open-card p{color:#bdc1c6;line-height:1.6;word-break:break-word}
+  .open-btn{display:inline-block;background:#8ab4f8;color:#202124;font-weight:bold;border-radius:999px;padding:14px 28px;text-decoration:none;margin-top:14px;font-size:16px}
+  .open-btn:hover{background:#aecbfa}
+  .reader-open{text-align:center;margin-top:36px}
   @media(max-width:640px){.v-btn{padding:7px 10px;font-size:13px}.reader-inner{font-size:16px}}
 </style>
 </head>
@@ -46,23 +65,26 @@
   <button type="button" class="v-btn" id="backBtn" title="Back to Nexus results">← Back</button>
   <a class="v-logo" href="/" title="Nexus home"><b>N</b><b>E</b><b>X</b><b>U</b><b>S</b></a>
   <form id="addrForm" role="search"><input id="addr" type="text" autocomplete="off" spellcheck="false" aria-label="Address or search"></form>
-  <button type="button" class="v-btn" id="liveBtn" aria-pressed="true" title="Live page inside Nexus">🌐 Live</button>
+  <button type="button" class="v-btn" id="previewBtn" aria-pressed="true" title="Preview inside Nexus">👁️ Preview</button>
   <button type="button" class="v-btn" id="readerBtn" aria-pressed="false" title="Nexus reader view">📖 Reader</button>
-  <a class="v-btn" id="externalBtn" href="#" target="_blank" rel="noopener" title="Open outside Nexus (secondary)">↗</a>
+  <a class="v-btn" id="externalBtn" href="#" rel="noopener" title="Open website in this tab">Open same tab ↗</a>
   <div id="pageTitle"></div>
 </header>
-<div id="status" role="status">Loading inside Nexus…</div>
+<div id="status" role="status">Loading preview…</div>
 <main id="stage"></main>
+<script src="/embed.js"></script>
 <script>
 "use strict";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>\"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const params = new URLSearchParams(location.search);
-let target = params.get("url") || "";
+let target = NexusEmbed.normalize(params.get("url") || "");
 const titleParam = params.get("title") || "";
 const qParam = params.get("q") || "";
-if (!/^https?:\/\//i.test(target)) {
-  $("#status").textContent = "No page given. Go back and click a Nexus search result.";
+if (!target) {
+  $("#status").textContent = "";
+  $("#addr").value = params.get("url") || "";
+  $("#stage").innerHTML = '<div class="open-wrap"><div class="open-card"><div style="font-size:44px">🔎</div><h1>Check the address</h1><p>That does not look like a complete website address. Try something like youtube.com.</p><a class="open-btn" href="/">Back to Nexus search</a></div></div>';
 } else {
   init();
 }
@@ -70,34 +92,63 @@ function viewerHref(url, title) {
   return "/view?url=" + encodeURIComponent(url) + (title ? "&title=" + encodeURIComponent(title) : "") + (qParam ? "&q=" + encodeURIComponent(qParam) : "");
 }
 function setMode(mode) {
-  $("#liveBtn").setAttribute("aria-pressed", mode === "live" ? "true" : "false");
+  $("#previewBtn").setAttribute("aria-pressed", mode === "preview" ? "true" : "false");
   $("#readerBtn").setAttribute("aria-pressed", mode === "reader" ? "true" : "false");
 }
 let readerData = null;
-function showLive(note) {
-  setMode("live");
+let embedInfo = (window.NexusEmbed && NexusEmbed.resolve(target)) || null;
+function currentEmbed() {
+  return embedInfo || (readerData && (readerData.embed || (readerData.reader && readerData.reader.videoEmbed))) || null;
+}
+function openUrl() { return (readerData && readerData.finalUrl) || target; }
+function showOpenCard(message) {
+  setMode("preview");
+  const host = (() => { try { return new URL(openUrl()).hostname; } catch { return openUrl(); } })();
+  $("#stage").innerHTML = '<div class="open-wrap"><div class="open-card"><div style="font-size:44px">🌐</div>' +
+    "<h1>" + esc(titleParam || host) + "</h1><p>" + esc(message || "Open this website in the same tab — it always works, and Back returns to Nexus.") + "</p>" +
+    '<p>' + esc(openUrl()) + '</p><a class="open-btn" href="' + esc(openUrl()) + '">Open same tab ↗</a></div></div>';
+  $("#status").textContent = "";
+}
+function showLoading() {
+  setMode("preview");
+  $("#stage").innerHTML = '<div class="open-wrap"><div class="open-card"><div style="font-size:44px">✦</div><h1>Loading preview…</h1><p>' + esc(titleParam || target) + '</p></div></div>';
+  $("#status").textContent = "";
+}
+function showEmbed() {
+  const e = currentEmbed(); if (!e) return showReader();
+  setMode("preview");
   $("#stage").innerHTML = "";
+  const wrap = document.createElement("div"); wrap.className = "embed-wrap";
+  const box = document.createElement("div"); box.className = "embed-box " + e.kind;
   const frame = document.createElement("iframe");
-  frame.src = (readerData && readerData.finalUrl) || target;
-  frame.title = titleParam || target;
-  /* No allow-top-navigation / allow-popups: links stay inside Nexus. */
-  frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals");
+  frame.src = e.embedUrl;
+  frame.title = (titleParam || e.label) + " — playing inside Nexus";
+  frame.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen");
+  frame.setAttribute("allowfullscreen", "");
   frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
-  frame.addEventListener("load", () => { $("#status").textContent = note || ""; });
-  $("#stage").appendChild(frame);
-  $("#status").textContent = note || "Loading the live page inside Nexus… If it stays blank, the site blocks embedding — tap 📖 Reader.";
+  frame.setAttribute("loading", "eager");
+  box.appendChild(frame); wrap.appendChild(box);
+  const cap = document.createElement("p"); cap.className = "embed-cap";
+  cap.textContent = "▶ " + e.label + " playing inside Nexus — press play when ready.";
+  wrap.appendChild(cap);
+  const open = document.createElement("a"); open.className = "open-btn"; open.href = openUrl(); open.textContent = "Open same tab ↗";
+  wrap.appendChild(open);
+  $("#stage").appendChild(wrap);
+  $("#status").textContent = "";
 }
 function showReader() {
   setMode("reader");
   const r = readerData && readerData.reader;
-  if (!r || (!r.blocks.length && !r.description)) {
-    $("#stage").innerHTML = '<div id="reader"><div class="reader-inner"><p class="reader-note">📖 Nexus reader could not extract readable text from this page. ' +
-      esc((readerData && readerData.note) || "") + ' Try 🌐 Live, or the ↗ button to open it outside Nexus.</p></div></div>';
-    $("#status").textContent = "";
-    return;
-  }
-  const imgs = r.images.map((i) => '<img src="' + esc(i.src) + '" alt="' + esc(i.alt) + '" loading="lazy" referrerpolicy="no-referrer">').join("");
-  const blocks = r.blocks.map((b) => {
+  const e = currentEmbed();
+  if (!r || (!r.blocks.length && !r.description && !e)) return showOpenCard();
+  const hero = r.heroImage || (e && e.thumbnail) || "";
+  const playCard = e
+    ? '<button type="button" class="play-card" id="playInNexus" aria-label="Play in Nexus">' +
+      (hero ? '<img src="' + esc(hero) + '" alt="" referrerpolicy="no-referrer">' : '<img alt="">') +
+      '<span class="play-badge"><span>▶ Play in Nexus</span></span></button>'
+    : (hero ? '<img class="reader-hero" src="' + esc(hero) + '" alt="" referrerpolicy="no-referrer">' : "");
+  const imgs = (r.images || []).map((i) => '<img src="' + esc(i.src) + '" alt="' + esc(i.alt) + '" loading="lazy" referrerpolicy="no-referrer">').join("");
+  const blocks = (r.blocks || []).map((b) => {
     if (b.kind === "h1") return "<h1>" + esc(b.text) + "</h1>";
     if (b.kind === "h2") return "<h2>" + esc(b.text) + "</h2>";
     if (b.kind === "h3") return "<h3>" + esc(b.text) + "</h3>";
@@ -105,17 +156,17 @@ function showReader() {
     if (b.kind === "li") return "<li>" + esc(b.text) + "</li>";
     return "<p>" + esc(b.text) + "</p>";
   }).join("");
-  const links = r.links.length
-    ? '<h2>Links on this page</h2><ul class="reader-links">' + r.links.map((l) =>
-        '<li><a href="' + esc(viewerHref(l.url, l.text)) + '">' + esc(l.text) + "</a></li>").join("") + "</ul>"
+  const links = r.links && r.links.length
+    ? '<h2>More links</h2><ul class="reader-links">' + r.links.map((l) =>
+        '<li><a href="' + esc(NexusEmbed.normalize(l.url) || l.url) + '">' + esc(l.text) + '</a> <a href="' + esc(viewerHref(l.url, l.text)) + '">Preview in Nexus</a></li>').join("") + "</ul>"
     : "";
   $("#stage").innerHTML = '<div id="reader"><article class="reader-inner">' +
-    '<p class="reader-note">📖 Nexus Reader view — text &amp; images extracted by Nexus because this site ' +
-    (readerData.framable ? "is shown in reader mode by your choice." : "blocks embedding (X-Frame-Options / frame-ancestors).") +
-    ' Formatting, logins and interactive parts need the live page.</p>' +
-    (r.title ? "<h1>" + esc(r.title) + "</h1>" : "") +
+    (r.siteName ? '<p class="reader-site">' + esc(r.siteName) + "</p>" : "") +
+    (r.title ? "<h1>" + esc(r.title) + "</h1>" : (titleParam ? "<h1>" + esc(titleParam) + "</h1>" : "")) +
     (r.description ? '<p class="reader-desc">' + esc(r.description) + "</p>" : "") +
-    imgs + blocks + links + "</article></div>";
+    playCard + blocks + imgs + links + '<div class="reader-open"><a class="open-btn" href="' + esc(openUrl()) + '">Open same tab ↗</a></div></article></div>';
+  const playBtn = $("#playInNexus");
+  if (playBtn) playBtn.onclick = showEmbed;
   $("#status").textContent = "";
 }
 async function init() {
@@ -130,15 +181,18 @@ async function init() {
   $("#addrForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const v = $("#addr").value.trim(); if (!v) return;
-    if (/^https?:\/\//i.test(v) || /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(v)) {
-      location.href = viewerHref(/^https?:\/\//i.test(v) ? v : "https://" + v, "");
-    } else {
+    const normalized = NexusEmbed.normalize(v);
+    if (normalized && !/\s/.test(v)) {
+      location.href = viewerHref(normalized, "");
+    } else if (/\s/.test(v)) {
       location.href = "/?q=" + encodeURIComponent(v);
+    } else {
+      $("#status").textContent = "That does not look like a complete website address. Try something like youtube.com.";
     }
   });
-  $("#liveBtn").onclick = () => showLive(readerData && !readerData.framable
-    ? "⚠️ This site blocks embedding, so the live frame may stay blank. 📖 Reader works."
-    : "");
+  $("#previewBtn").onclick = () => { if (currentEmbed()) showEmbed(); else if (readerData) showReader(); else showLoading(); };
+  if (embedInfo) showEmbed(); // official embed plays instantly, no reader fetch wait
+  else showLoading(); // clean reader next — never a blank frame
   $("#readerBtn").onclick = showReader;
   try {
     const res = await fetch("/api/reader?url=" + encodeURIComponent(target), { credentials: "same-origin" });
@@ -150,11 +204,12 @@ async function init() {
       $("#pageTitle").textContent = data.reader.title;
     }
     if (data.finalUrl) { $("#addr").value = data.finalUrl; $("#externalBtn").href = data.finalUrl; }
-    if (data.framable) showLive("");
-    else showReader();
+    if (data.embed) embedInfo = data.embed;
+    if (currentEmbed()) { if ($("#previewBtn").getAttribute("aria-pressed") === "true") showEmbed(); }
+    else showReader(); // clean reader, or Open same tab card if nothing readable
   } catch (err) {
-    /* Reader check failed (offline/blocked fetch): still try the live frame. */
-    showLive("Nexus could not pre-check this page (" + err.message + "). Trying the live page inside Nexus — if blank, use ↗.");
+    if (currentEmbed()) showEmbed();
+    else showOpenCard(NexusEmbed.friendlyError(err));
   }
 }
 </script>

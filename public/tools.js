@@ -53,7 +53,7 @@ $("#researchForm").addEventListener("submit", async (e) => {
   try {
     const d = await api("/api/research", { q: $("#researchQ").value });
     $("#researchOut").textContent = d.answer;
-    $("#researchSources").innerHTML = d.sources.map((s, i) => `<div class="result"><h3>[${i + 1}] <a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></h3><div class="muted small">${esc(s.domain)}</div><p>${esc(s.snippet)}</p></div>`).join("");
+    $("#researchSources").innerHTML = d.sources.map((s, i) => `<div class="result"><h3>[${i + 1}] <a href="${esc(s.url)}" rel="noopener">${esc(s.title)}</a></h3><div class="muted small">${esc(s.domain)}</div><p>${esc(s.snippet)}</p></div>`).join("");
   } catch (err) { $("#researchOut").textContent = err.message; }
 });
 
@@ -307,7 +307,7 @@ $("#pomoBtn").onclick = () => {
 $("#pomoStop").onclick = () => { clearInterval(pomoTimer); $("#pomoOut").textContent = "Pomodoro stopped."; };
 function renderBookmarks() {
   const list = JSON.parse(localStorage.getItem("nexus2-bookmarks") || "[]");
-  $("#bmList").innerHTML = list.map((b, i) => `<div class="plan-item"><div class="grow"><a href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.title)}</a></div><button class="btn ghost" data-bm="${i}">Delete</button></div>`).join("") || "<p class='muted small'>No bookmarks yet (saved in this browser).</p>";
+  $("#bmList").innerHTML = list.map((b, i) => `<div class="plan-item"><div class="grow"><a href="${esc(b.url)}" rel="noopener">${esc(b.title)}</a></div><button class="btn ghost" data-bm="${i}">Delete</button></div>`).join("") || "<p class='muted small'>No bookmarks yet (saved in this browser).</p>";
 }
 $("#bmAdd").onclick = () => {
   const title = $("#bmTitle").value.trim(), url = $("#bmUrl").value.trim();
@@ -360,13 +360,13 @@ function renderLife() {
   const total = life.expenses.reduce((a, e) => a + (Number(e.amount) || 0), 0);
   $("#expTotal").textContent = `Total: ${total.toFixed(2)} (${life.expenses.length} items)`;
   $("#expList").innerHTML = life.expenses.map((e) => itemRow("expenses", e, `<strong>${esc(e.title)}</strong> — ${esc(e.amount)} <span class="muted small">${esc(e.date || "")}</span>`)).join("");
-  $("#sbmList").innerHTML = life.bookmarks.map((b) => itemRow("bookmarks", b, `<a href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.title)}</a>`)).join("");
+  $("#sbmList").innerHTML = life.bookmarks.map((b) => itemRow("bookmarks", b, `<a href="${esc(b.url)}" rel="noopener">${esc(b.title)}</a>`)).join("");
   $("#alertList").innerHTML = life.alerts.map((a) => itemRow("alerts", a, `<strong>${esc(a.title)}</strong> ${esc(a.direction)} ${esc(a.price)} ${a.hit ? "<span class='ok'>HIT</span>" : ""}`)).join("");
   $("#schedList").innerHTML = life.scheduled.map((s) => {
     const due = s.when && new Date(s.when) <= new Date();
     return itemRow("scheduled", s, `<strong class="${due ? "err" : ""}">${esc(s.title)}</strong> <span class="muted small">${esc((s.when || "").replace("T", " "))}${due ? " — DUE" : ""}</span>`);
   }).join("");
-  $("#watchList").innerHTML = life.watchers.map((w) => `<div class="plan-item"><div class="grow"><a href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.title || w.url)}</a>
+  $("#watchList").innerHTML = life.watchers.map((w) => `<div class="plan-item"><div class="grow"><a href="${esc(w.url)}" rel="noopener">${esc(w.title || w.url)}</a>
     <div class="muted small">Last checked ${esc(w.lastChecked || "never")} · ${w.changed ? "<span class='err'>CHANGED</span>" : "no change"}</div></div>
     <button class="btn ghost" data-watch="${w.id}">Check</button><button class="btn ghost" data-life-del="watchers:${w.id}">Delete</button></div>`).join("");
   renderFlash();

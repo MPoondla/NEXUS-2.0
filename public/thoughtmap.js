@@ -267,7 +267,7 @@
       '<p class="tm-panel-when">' + esc(whenText(n)) + " · scrub the time slider to see it glow in its era</p>" +
       '<div class="tm-panel-actions">' +
       (n === nodes[0] ? "" : '<button type="button" class="tm-primary" id="tmExpand">🌿 Expand this branch</button>') +
-      '<a href="https://www.bing.com/search?q=' + q + '" target="_blank" rel="noopener">🌐 Search the web ↗</a>' +
+      '<a href="https://www.bing.com/search?q=' + q + '" rel="noopener">🌐 Search the web ↗</a>' +
       '<a href="/agent?goal=' + encodeURIComponent("Explain " + n.label + " in the context of " + centerTopic + ", with key facts and why it matters") + '">✦ Ask Nexus AI</a>' +
       "</div>";
     var ex = $("#tmExpand");
