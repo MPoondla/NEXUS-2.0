@@ -1,4 +1,4 @@
-/* ⚛️ Quantum shell — 24,975 tools: 11,829 + 13,000 (incl. 132 secrets) + 40 flagship/playground + 20 reality/store/api/anti-abuse + 70 facility interactive world + grand circuit + 8 stocks + 8 stocks-widgets/promo-playable (hand-written; promo credit entry repurposed) */
+/* ⚛️ Quantum shell — 24,985 tools: 11,829 + 13,000 (incl. 132 secrets) + 40 flagship/playground + 20 reality/store/api/anti-abuse + 70 facility interactive world + grand circuit + 8 stocks + 8 stocks-widgets/promo-playable + 8 search-viewer + 2 our-story/cursor-boards (hand-written) */
 (function () {
   "use strict";
   var host = document.getElementById("nexusQuantum");

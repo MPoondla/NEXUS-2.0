@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#202124">
+<meta name="description" content="Nexus viewer — pages open inside Nexus, with a reader view when a site blocks embedding.">
+<meta property="og:site_name" content="Nexus">
+<title>Nexus Viewer</title>
+<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#202124;color:#e8eaed;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;height:100dvh}
+  header{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#303134;border-bottom:1px solid #3c4043;flex-wrap:wrap}
+  .v-btn{background:#3c4043;color:#e8eaed;border:0;border-radius:999px;padding:8px 14px;font-size:14px;cursor:pointer;text-decoration:none;white-space:nowrap}
+  .v-btn:hover{background:#4a4d51}
+  .v-btn[aria-pressed="true"]{background:#8ab4f8;color:#202124;font-weight:bold}
+  .v-logo{font-weight:bold;font-size:18px;letter-spacing:.5px;text-decoration:none;color:#e8eaed}
+  .v-logo b:nth-child(1){color:#8ab4f8}.v-logo b:nth-child(2){color:#f28b82}.v-logo b:nth-child(3){color:#fdd663}.v-logo b:nth-child(4){color:#8ab4f8}.v-logo b:nth-child(5){color:#81c995}
+  form{flex:1 1 260px;display:flex;min-width:0}
+  #addr{flex:1;min-width:0;background:#202124;color:#e8eaed;border:1px solid #5f6368;border-radius:999px;padding:9px 16px;font-size:14px;outline:none}
+  #addr:focus{border-color:#8ab4f8}
+  #pageTitle{flex-basis:100%;font-size:13px;color:#bdc1c6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #status{padding:8px 16px;font-size:13px;color:#bdc1c6;background:#28292c;border-bottom:1px solid #3c4043}
+  #status:empty{display:none}
+  main{flex:1;min-height:0;display:flex}
+  iframe{flex:1;width:100%;border:0;background:#fff}
+  #reader{flex:1;overflow-y:auto;padding:28px 20px 60px}
+  .reader-inner{max-width:720px;margin:0 auto;line-height:1.65;font-size:17px}
+  .reader-inner h1{font-size:30px;line-height:1.25}
+  .reader-inner h2{font-size:23px;margin-top:1.4em}
+  .reader-inner h3{font-size:19px;margin-top:1.2em}
+  .reader-inner p,.reader-inner li{color:#dadce0}
+  .reader-inner blockquote{border-left:3px solid #8ab4f8;margin-left:0;padding-left:16px;color:#bdc1c6}
+  .reader-inner img{max-width:100%;height:auto;border-radius:12px;margin:10px 0}
+  .reader-desc{color:#bdc1c6;font-size:18px}
+  .reader-note{background:#303134;border:1px solid #5f6368;border-radius:12px;padding:12px 16px;font-size:14px;color:#fdd663}
+  .reader-links a{color:#8ab4f8;text-decoration:none}
+  .reader-links a:hover{text-decoration:underline}
+  .reader-links li{margin:6px 0;word-break:break-word}
+  @media(max-width:640px){.v-btn{padding:7px 10px;font-size:13px}.reader-inner{font-size:16px}}
+</style>
+</head>
+<body>
+<header>
+  <button type="button" class="v-btn" id="backBtn" title="Back to Nexus results">← Back</button>
+  <a class="v-logo" href="/" title="Nexus home"><b>N</b><b>E</b><b>X</b><b>U</b><b>S</b></a>
+  <form id="addrForm" role="search"><input id="addr" type="text" autocomplete="off" spellcheck="false" aria-label="Address or search"></form>
+  <button type="button" class="v-btn" id="liveBtn" aria-pressed="true" title="Live page inside Nexus">🌐 Live</button>
+  <button type="button" class="v-btn" id="readerBtn" aria-pressed="false" title="Nexus reader view">📖 Reader</button>
+  <a class="v-btn" id="externalBtn" href="#" target="_blank" rel="noopener" title="Open outside Nexus (secondary)">↗</a>
+  <div id="pageTitle"></div>
+</header>
+<div id="status" role="status">Loading inside Nexus…</div>
+<main id="stage"></main>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>\"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const params = new URLSearchParams(location.search);
+let target = params.get("url") || "";
+const titleParam = params.get("title") || "";
+const qParam = params.get("q") || "";
+if (!/^https?:\/\//i.test(target)) {
+  $("#status").textContent = "No page given. Go back and click a Nexus search result.";
+} else {
+  init();
+}
+function viewerHref(url, title) {
+  return "/view?url=" + encodeURIComponent(url) + (title ? "&title=" + encodeURIComponent(title) : "") + (qParam ? "&q=" + encodeURIComponent(qParam) : "");
+}
+function setMode(mode) {
+  $("#liveBtn").setAttribute("aria-pressed", mode === "live" ? "true" : "false");
+  $("#readerBtn").setAttribute("aria-pressed", mode === "reader" ? "true" : "false");
+}
+let readerData = null;
+function showLive(note) {
+  setMode("live");
+  $("#stage").innerHTML = "";
+  const frame = document.createElement("iframe");
+  frame.src = (readerData && readerData.finalUrl) || target;
+  frame.title = titleParam || target;
+  /* No allow-top-navigation / allow-popups: links stay inside Nexus. */
+  frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-modals");
+  frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+  frame.addEventListener("load", () => { $("#status").textContent = note || ""; });
+  $("#stage").appendChild(frame);
+  $("#status").textContent = note || "Loading the live page inside Nexus… If it stays blank, the site blocks embedding — tap 📖 Reader.";
+}
+function showReader() {
+  setMode("reader");
+  const r = readerData && readerData.reader;
+  if (!r || (!r.blocks.length && !r.description)) {
+    $("#stage").innerHTML = '<div id="reader"><div class="reader-inner"><p class="reader-note">📖 Nexus reader could not extract readable text from this page. ' +
+      esc((readerData && readerData.note) || "") + ' Try 🌐 Live, or the ↗ button to open it outside Nexus.</p></div></div>';
+    $("#status").textContent = "";
+    return;
+  }
+  const imgs = r.images.map((i) => '<img src="' + esc(i.src) + '" alt="' + esc(i.alt) + '" loading="lazy" referrerpolicy="no-referrer">').join("");
+  const blocks = r.blocks.map((b) => {
+    if (b.kind === "h1") return "<h1>" + esc(b.text) + "</h1>";
+    if (b.kind === "h2") return "<h2>" + esc(b.text) + "</h2>";
+    if (b.kind === "h3") return "<h3>" + esc(b.text) + "</h3>";
+    if (b.kind === "blockquote") return "<blockquote>" + esc(b.text) + "</blockquote>";
+    if (b.kind === "li") return "<li>" + esc(b.text) + "</li>";
+    return "<p>" + esc(b.text) + "</p>";
+  }).join("");
+  const links = r.links.length
+    ? '<h2>Links on this page</h2><ul class="reader-links">' + r.links.map((l) =>
+        '<li><a href="' + esc(viewerHref(l.url, l.text)) + '">' + esc(l.text) + "</a></li>").join("") + "</ul>"
+    : "";
+  $("#stage").innerHTML = '<div id="reader"><article class="reader-inner">' +
+    '<p class="reader-note">📖 Nexus Reader view — text &amp; images extracted by Nexus because this site ' +
+    (readerData.framable ? "is shown in reader mode by your choice." : "blocks embedding (X-Frame-Options / frame-ancestors).") +
+    ' Formatting, logins and interactive parts need the live page.</p>' +
+    (r.title ? "<h1>" + esc(r.title) + "</h1>" : "") +
+    (r.description ? '<p class="reader-desc">' + esc(r.description) + "</p>" : "") +
+    imgs + blocks + links + "</article></div>";
+  $("#status").textContent = "";
+}
+async function init() {
+  document.title = (titleParam ? titleParam + " — " : "") + "Nexus Viewer";
+  $("#pageTitle").textContent = titleParam || target;
+  $("#addr").value = target;
+  $("#externalBtn").href = target;
+  $("#backBtn").onclick = () => {
+    if (history.length > 1) history.back();
+    else location.href = qParam ? "/?q=" + encodeURIComponent(qParam) : "/";
+  };
+  $("#addrForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const v = $("#addr").value.trim(); if (!v) return;
+    if (/^https?:\/\//i.test(v) || /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(v)) {
+      location.href = viewerHref(/^https?:\/\//i.test(v) ? v : "https://" + v, "");
+    } else {
+      location.href = "/?q=" + encodeURIComponent(v);
+    }
+  });
+  $("#liveBtn").onclick = () => showLive(readerData && !readerData.framable
+    ? "⚠️ This site blocks embedding, so the live frame may stay blank. 📖 Reader works."
+    : "");
+  $("#readerBtn").onclick = showReader;
+  try {
+    const res = await fetch("/api/reader?url=" + encodeURIComponent(target), { credentials: "same-origin" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+    readerData = data;
+    if (data.reader && data.reader.title) {
+      document.title = data.reader.title + " — Nexus Viewer";
+      $("#pageTitle").textContent = data.reader.title;
+    }
+    if (data.finalUrl) { $("#addr").value = data.finalUrl; $("#externalBtn").href = data.finalUrl; }
+    if (data.framable) showLive("");
+    else showReader();
+  } catch (err) {
+    /* Reader check failed (offline/blocked fetch): still try the live frame. */
+    showLive("Nexus could not pre-check this page (" + err.message + "). Trying the live page inside Nexus — if blank, use ↗.");
+  }
+}
+</script>
+</body>
+</html>

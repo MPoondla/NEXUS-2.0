@@ -359,10 +359,10 @@
       '<button type="button" class="nfpc-close">✕ Esc</button></div>' +
       '<div class="nfpc-tabs">' +
       ["search:🔍 Search","ai:✦ Nexus AI®","apps:🧩 Mini Apps","monitor:📊 System Monitor","files:🗂️ Files"].map(function(x){var a=x.split(":");return '<button type="button" data-tab="'+a[0]+'">'+a[1]+"</button>";}).join("") + "</div>" +
-      '<div class="nfpc-pane" data-pane="search"><p>Search the real web with Nexus (opens in a new window).</p><form class="nfpc-search-form"><input class="nfpc-search-q" placeholder="Search Nexus…" aria-label="Search query"><button>Search</button></form></div>' +
+      '<div class="nfpc-pane" data-pane="search"><p>Search the real web with Nexus (opens inside Nexus).</p><form class="nfpc-search-form"><input class="nfpc-search-q" placeholder="Search Nexus…" aria-label="Search query"><button>Search</button></form></div>' +
       '<div class="nfpc-pane" data-pane="ai" hidden><div class="nfpc-ai-log"></div><form class="nfpc-ai-form"><input class="nfpc-ai-q" placeholder="Ask Nexus AI®…" aria-label="Ask Nexus AI"><button>Ask</button></form></div>' +
       '<div class="nfpc-pane" data-pane="apps" hidden><div class="nfpc-apps">' +
-      [["🚀 Flagship","/flagship"],["🪐 Playground","/playground"],["🌌 Reality","/reality"],["🏎️ Drift Racer","/game"],["🛍️ Store","/store"],["🎬 Why Nexus","/why"]].map(function(a){return '<a href="'+a[1]+'" target="_blank" rel="noopener">'+a[0]+"</a>";}).join("") + "</div></div>" +
+      [["🚀 Flagship","/flagship"],["🪐 Playground","/playground"],["🌌 Reality","/reality"],["🏎️ Drift Racer","/game"],["🛍️ Store","/store"],["🎬 Why Nexus","/why"]].map(function(a){return '<a href="'+a[1]+'">'+a[0]+"</a>";}).join("") + "</div></div>" +
       '<div class="nfpc-pane" data-pane="monitor" hidden><div class="nfpc-stats"></div><p class="nfpc-note">Live-looking simulated facility telemetry for role-play. It does not read your computer, RAM or files.</p></div>' +
       '<div class="nfpc-pane" data-pane="files" hidden><ul class="nfpc-files"><li>📁 facility-map.txt <span>(simulated)</span></li><li>📁 ram-rack-inventory.csv <span>(simulated)</span></li><li>📁 launch-checklist.md <span>(simulated)</span></li></ul>' +
       '<label>Your note (saved only in this browser)<textarea class="nfpc-note-text" rows="4" placeholder="Type a note…"></textarea></label><button type="button" class="nfpc-note-save">Save note</button> <span class="nfpc-note-status"></span></div>' +
@@ -2821,7 +2821,7 @@
         ev.preventDefault();
         var q = computerEl.querySelector(".nfpc-search-q").value.trim(); if (!q) return;
         applySearchToWorld(q);
-        window.open("/?q=" + encodeURIComponent(q), "_blank", "noopener");
+        location.href = "/?q=" + encodeURIComponent(q);
       });
       computerEl.querySelector(".nfpc-ai-form").addEventListener("submit", function (ev) {
         ev.preventDefault();

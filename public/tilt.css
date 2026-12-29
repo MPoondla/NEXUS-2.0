@@ -1,0 +1,24 @@
+/* Cursor-moving boards: tasteful 3D tilt + shine. No clipping: boards keep
+   padding, wrap text, transform-origin center, small angles, scale < 1. */
+.nx-tilt{position:relative;transform-style:preserve-3d;will-change:transform;
+  transition:transform .35s cubic-bezier(.2,.8,.25,1),box-shadow .35s ease;
+  overflow:hidden;overflow-wrap:anywhere;box-sizing:border-box;max-width:100%}
+.nx-tilt::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:radial-gradient(420px circle at var(--nx-mx,50%) var(--nx-my,50%),
+    rgba(138,180,248,.16),rgba(138,180,248,.05) 42%,transparent 65%);
+  opacity:0;transition:opacity .3s ease}
+.nx-tilt.nx-tilting{transition:transform .08s linear,box-shadow .3s ease;
+  box-shadow:0 18px 44px rgba(0,0,0,.38),0 4px 14px rgba(66,133,244,.16)}
+.nx-tilt.nx-tilting::after{opacity:1}
+/* Search result boards: gentle board surface only while tilting */
+.result.g-result.nx-tilt{border-radius:16px;padding:14px 16px 12px}
+.result.g-result.nx-tilting{background:linear-gradient(145deg,rgba(24,38,62,.72),rgba(13,22,40,.78))}
+.g-overview.nx-tilt{border-radius:16px}
+@media (prefers-reduced-motion:reduce){
+  .nx-tilt,.nx-tilt::after{transition:none!important}
+  .nx-tilt{transform:none!important}
+}
+@media (hover:none),(pointer:coarse){
+  .nx-tilt{transform:none!important}
+  .nx-tilt::after{display:none}
+}

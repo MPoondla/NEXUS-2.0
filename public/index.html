@@ -47,6 +47,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
   }
 }
 </script>
+<link rel="stylesheet" href="/tilt.css">
 </head>
 <body>
 <canvas id="seasonalCanvas" class="seasonal-canvas" aria-hidden="true"></canvas>
@@ -94,7 +95,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
         <a class="g-app" href="/memory"><span class="g-app-icon" style="--c:#00acc1">🧠</span>Twin Memory</a>
         <a class="g-app" href="/developers"><span class="g-app-icon" style="--c:#fbbc05">🔑</span>API</a>
         <a class="g-app" href="/thoughtmap"><span class="g-app-icon" style="--c:#c084fc">🧠</span>4D Thought-Map</a>
-        <a class="g-app" href="#quantum"><span class="g-app-icon" style="--c:#00bfa5">⚛️</span>Quantum 24975</a>
+        <a class="g-app" href="#quantum"><span class="g-app-icon" style="--c:#00bfa5">⚛️</span>Quantum 24985</a>
         <a class="g-app" href="/flagship"><span class="g-app-icon" style="--c:#c084fc">🚀</span>Flagship</a>
         <a class="g-app" href="/playground"><span class="g-app-icon" style="--c:#f472b6">🪐</span>Playground</a>
         <a class="g-app" href="/reality"><span class="g-app-icon" style="--c:#34d399">🌌</span>Reality</a>
@@ -162,7 +163,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
       <button type="button" id="presidentBrainstorm" class="president-pill"><span aria-hidden="true">💡</span> Brainstorm</button>
       <button type="button" id="luckyBtn" class="president-pill">I&rsquo;m Feeling Lucky</button>
       <a class="president-pill" href="/thoughtmap"><span aria-hidden="true">🧠</span> 4D Thought-Map</a>
-      <a class="president-pill" href="#quantum"><span aria-hidden="true">⚛️</span> Quantum — 24975</a>
+      <a class="president-pill" href="#quantum"><span aria-hidden="true">⚛️</span> Quantum — 24985</a>
       <a class="president-pill" href="/flagship"><span aria-hidden="true">🚀</span> Flagship 12</a>
       <a class="president-pill" href="/playground"><span aria-hidden="true">🪐</span> Playground 10</a>
       <a class="president-pill" href="/reality"><span aria-hidden="true">🌌</span> Reality Simulator</a>
@@ -180,6 +181,22 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
     <div id="instantCard" class="instant-card" hidden></div>
     <div id="aiSummaryCard" class="instant-card" hidden></div>
     <p id="searchMsg" class="results-meta"></p>
+    <nav id="gTabs" class="g-tabs" aria-label="Search categories" hidden>
+      <button type="button" class="g-tab active" data-gtab="all" aria-current="page">All</button>
+      <button type="button" class="g-tab" data-gtab="videos">Videos</button>
+      <button type="button" class="g-tab" data-gtab="news">News</button>
+      <button type="button" class="g-tab" data-gtab="images">Images</button>
+      <button type="button" class="g-tab" data-gtab="shopping">Shopping</button>
+      <button type="button" class="g-tab" data-gtab="shortvideos">Short videos</button>
+      <span class="g-more-wrap"><button type="button" class="g-tab" id="gMoreBtn" aria-haspopup="true">More ▾</button>
+        <span id="gMoreMenu" class="g-more-menu" hidden>
+          <button type="button" data-gmore="maps">Maps</button>
+          <button type="button" data-gmore="books">Books</button>
+          <button type="button" data-gmore="flights">Flights</button>
+          <button type="button" data-gmore="finance">Finance</button>
+        </span></span>
+      <button type="button" class="g-tab g-tools" id="gToolsBtn">Tools</button>
+    </nav>
     <div id="results" class="results"></div>
     <details class="president-more">
       <summary>More Nexus tools</summary>
@@ -231,8 +248,8 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
 
   <section class="quantum-section" id="quantum" aria-labelledby="quantumTitle">
     <div class="quantum-head">
-      <h2 id="quantumTitle">⚛️ Quantum — 24975</h2>
-      <p>24975 tools, games, themes and explorers — your 120 + 24855 more, including hidden secrets, flagship, playground, Reality Simulator, Nexus Store, unlimited API keys, Nexus Anti-Abuse, the Facility Interactive World (cars, drone, interiors, rocket to Moon/Mars, house, weather, sim-life) and Nexus Stocks. Tap one — everything runs right here.</p>
+      <h2 id="quantumTitle">⚛️ Quantum — 24985</h2>
+      <p>24985 tools, games, themes and explorers — your 120 + 24865 more, including hidden secrets, flagship, playground, Reality Simulator, Nexus Store, unlimited API keys, Nexus Anti-Abuse, the Facility Interactive World (cars, drone, interiors, rocket to Moon/Mars, house, weather, sim-life) and Nexus Stocks. Tap one — everything runs right here.</p>
     </div>
     <div id="nexusQuantum" aria-label="Quantum tools"></div>
   </section>
@@ -596,6 +613,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
   <nav class="g-footer-links" aria-label="About Nexus">
     <button type="button" class="president-footer-link" data-president-dialog="aboutModal">About</button>
     <a href="/tools">Tools</a>
+    <a href="/story">Our story</a>
     <button type="button" class="president-footer-link" data-president-dialog="howModal">How Nexus works</button>
   </nav>
   <span class="president-footer-center">Build, create, and do more with Nexus AI® · 🛡️ Protected by Nexus Anti-Abuse</span>
@@ -610,13 +628,14 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
   <div class="nx-modal-card"><button type="button" class="nx-modal-close" data-president-close aria-label="Close">×</button>
   <h2 id="aboutTitle">About Nexus</h2>
   <p>Nexus 2.0 is a personal search, media, AI and tools website. Search the open web, play media, chat with Nexus AI®, create images, use the Tools suite, race, and visit the animated NEXUS® Facility — one place that works with your PC off.</p>
-  <p><a href="#search">Search</a> · <a href="#ai">Nexus AI®</a> · <a href="/stocks">Stocks</a> · <a href="/tools">Tools</a> · <a href="/game">Racing</a> · <a href="#nexusFacility">Facility</a></p></div>
+  <p><a href="#search">Search</a> · <a href="#ai">Nexus AI®</a> · <a href="/stocks">Stocks</a> · <a href="/tools">Tools</a>
+    <a href="/story">Our story</a> · <a href="/game">Racing</a> · <a href="#nexusFacility">Facility</a></p></div>
 </div>
 <div id="howModal" class="nx-modal president-modal" hidden role="dialog" aria-modal="true" aria-labelledby="howTitle">
   <div class="nx-modal-card"><button type="button" class="nx-modal-close" data-president-close aria-label="Close">×</button>
   <h2 id="howTitle">How Nexus works</h2>
   <ul class="nx-help-list">
-    <li>Type in the search bar and press Enter — results open in a new window.</li>
+    <li>Type in the search bar and press Enter — results open inside Nexus — click a blue link and the page loads in the Nexus viewer (reader view if the site blocks embedding).</li>
     <li>🎤 voice search, 📷 search by image, ✦ AI Mode asks Nexus AI®.</li>
     <li>Bangs work too: <code>!yt</code>, <code>!wiki</code>, <code>!ai</code> — press <kbd>?</kbd> for all shortcuts.</li>
     <li>The app grid (top right) opens every Nexus feature.</li>
@@ -654,7 +673,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
 /* Quantum packs lazy-load (keeps homepage fast): load when section nears screen or on demand */
 window.loadQuantum = function () {
   if (window.__quantumPromise) return window.__quantumPromise;
-  var files = ["/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/quantum-flagship.js", "/quantum-reality.js", "/quantum-facility.js", "/quantum-stocks.js", "/quantum.js"];
+  var files = ["/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/quantum-flagship.js", "/quantum-reality.js", "/quantum-facility.js", "/quantum-stocks.js", "/quantum-search.js", "/quantum-story.js", "/quantum.js"];
   window.__quantumPromise = files.reduce(function (chain, src) {
     return chain.then(function () {
       return new Promise(function (resolve) {
@@ -689,5 +708,6 @@ window.loadQuantum = function () {
 })();
 </script>
 <script src="/launch.js" defer></script>
+<script src="/tilt.js" defer></script>
 </body>
 </html>

@@ -14,13 +14,13 @@
 
 <title>Why Nexus? — Nexus 2.0</title>
 
-<link rel="stylesheet" href="/promo.css">
+<link rel="stylesheet" href="/promo.css"><link rel="stylesheet" href="/tilt.css">
 <link rel="stylesheet" href="/launch.css">
 <link rel="icon" type="image/png" sizes="96x96" href="/favicon.png"><link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png"><link rel="shortcut icon" href="/favicon.ico"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"><link rel="canonical" href="https://nexus-2-0-0xe6.onrender.com/why"><meta property="og:url" content="https://nexus-2-0-0xe6.onrender.com/why"><meta property="og:image" content="https://nexus-2-0-0xe6.onrender.com/favicon-512.png"><meta name="twitter:image" content="https://nexus-2-0-0xe6.onrender.com/favicon-512.png"></head>
 <body>
 <div class="promo-wrap">
   <div class="promo-top">
-    <a href="/">← Nexus home</a><a href="/flagship">🚀 Flagship</a><a href="/store">🎁 Store</a>
+    <a href="/">← Nexus home</a><a href="/story">📖 Our story</a><a href="/flagship">🚀 Flagship</a><a href="/store">🎁 Store</a>
     <span class="promo-logo"><span class="b">N</span><span class="r">E</span><span class="y">X</span><span class="b">U</span><span class="g">S</span>®</span>
   </div>
 
@@ -32,29 +32,28 @@
     <a class="promo-cta" href="/?ref=invite">Try Nexus free →</a>
     <a class="promo-cta ghost" href="#reels">▶ Watch the reels</a>
     <div class="promo-counters">
-      <div class="promo-counter"><b data-count="24975">0</b><span>updates &amp; tools</span></div>
+      <div class="promo-counter"><b data-count="24985">0</b><span>updates &amp; tools</span></div>
       <div class="promo-counter"><b data-count="132">0</b><span>secret features</span></div>
       <div class="promo-counter"><b data-count="12">0</b><span>flagship features</span></div>
       <div class="promo-counter"><b>∞</b><span>free API keys, unlimited</span></div>
     </div>
   </header>
 
-  <!-- Custom promo video slot: drop public/promo.mp4 in and it appears here.
-       Until then the animated fallback shows — never a broken player. -->
+  <!-- Nexus, the movie: real promo.mp4 (40s), autoplays muted, controls to unmute. -->
   <section class="promo-video" aria-label="Nexus promo video">
     <div class="promo-video-frame" id="promoVideoFrame">
-      <div class="promo-video-fallback" id="promoVideoFallback">
+      <div class="promo-video-fallback" id="promoVideoFallback" style="display:none">
         <div>
           <div class="big">🎬 Nexus, the movie</div>
-          <p>Our custom promo video is being made. Until it lands, the animated reels below
-             show the real thing — every one is a live feature you can open right now.</p>
+          <p>The animated reels below show the real thing — every one is a live
+             feature you can open right now.</p>
         </div>
       </div>
       <div class="promo-credit" aria-label="Promo credit">Made by Jeeva</div>
-      <video id="promoVideo" controls preload="metadata" playsinline hidden
-             poster="/icon.svg" aria-label="Nexus 2.0 promo video"></video>
+      <video id="promoVideo" controls autoplay muted loop preload="auto" playsinline
+             src="/promo.mp4" poster="/promo-poster.jpg" aria-label="Nexus, the movie — Nexus 2.0 promo video"></video>
     </div>
-    <p class="promo-note" id="promoVideoNote">Animated preview reels below — each one deep-links to the real feature.</p>
+    <p class="promo-note" id="promoVideoNote">▶ Nexus, the movie — press play / unmute. Reels below deep-link to the real features.</p>
   </section>
 
   <h2 class="promo-h2" id="reels">🎞️ See it. Then do it.</h2>
@@ -143,7 +142,7 @@
     </article>
   </div>
 
-  <h2 class="promo-h2">⚖️ Honest comparison</h2>
+  <h2 class="promo-h2">⚖️ Comparison</h2>
   <p class="promo-sub">Nexus is one person's build, not a trillion-dollar index. Here is exactly
      where it wins, and where the giants still do.</p>
   <div class="promo-table-wrap">
@@ -168,7 +167,7 @@
   <section class="promo-story">
     <p>Nexus 2.0 started with one person who wanted a search engine that feels alive:
        dark, fast, full of secrets, and free for anyone who finds it.</p>
-    <p>It grew update by update into 24,975+ updates &amp; tools: flagship features, a reality simulator,
+    <p>It grew update by update into 24,985+ updates &amp; tools: flagship features, a reality simulator,
        a store where everything costs nothing, and an AI that answers with live sources.
        No company, no ads, no investors — just building the internet playground he wanted to use.</p>
     <p>No fake reviews here. The proof is one click away: try it as a guest, and if something
@@ -186,5 +185,6 @@
 </div>
 <script src="/promo.js" defer></script>
 <script src="/launch.js" defer></script>
+<script src="/tilt.js" defer></script>
 </body>
 </html>

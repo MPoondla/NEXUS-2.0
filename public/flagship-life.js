@@ -387,7 +387,7 @@
         var searchUrl = "https://en.wikipedia.org/w/index.php?search=" + encodeURIComponent(q);
         if (!extract) {
           wikiP.body.innerHTML = '<p class="fs-note">No Wikipedia article found for \u201c' + esc(q) + '\u201d.</p>' +
-            '<a href="' + esc(searchUrl) + '" target="_blank" rel="noopener">Search Wikipedia \u2197</a>';
+            '<a href="/view?url=' + encodeURIComponent(searchUrl) + '">Search Wikipedia</a>';
           return;
         }
         var url = safeUrl(d.url) || searchUrl;
@@ -402,9 +402,9 @@
           (factsHtml ? '<p class="fl-fact-row">' + factsHtml + "</p>" : "") +
           "<p>" + esc(FS.clip(extract, 700)) + "</p>" +
           (related.length ? '<p class="fs-note">Related: ' + related.map(function (r) {
-            return '<a href="https://en.wikipedia.org/wiki/' + encodeURIComponent(String(r).replace(/\s+/g, "_")) + '" target="_blank" rel="noopener">' + esc(r) + "</a>";
+            return '<a href="/view?url=' + encodeURIComponent("https://en.wikipedia.org/wiki/" + String(r).replace(/\s+/g, "_")) + '">' + esc(r) + "</a>";
           }).join(" \u00b7 ") + "</p>" : "") +
-          '<a href="' + esc(url) + '" target="_blank" rel="noopener">Read more on Wikipedia \u2197</a>';
+          '<a href="/view?url=' + encodeURIComponent(url) + '">Read more on Wikipedia</a>';
         var img = wikiP.body.querySelector("img");
         if (img) img.addEventListener("error", function () { img.remove(); });
         facts.push("Wikipedia (" + (title || q) + "): " + FS.clip(extract, 500));
@@ -412,7 +412,7 @@
         if (!alive()) return;
         var searchUrl = (err && err.searchUrl) || ("https://en.wikipedia.org/w/index.php?search=" + encodeURIComponent(q));
         wikiP.body.innerHTML = '<p class="fs-note">No Wikipedia article found for \u201c' + esc(q) + '\u201d.</p>' +
-          '<a href="' + esc(searchUrl) + '" target="_blank" rel="noopener">Search Wikipedia \u2197</a>';
+          '<a href="/view?url=' + encodeURIComponent(searchUrl) + '">Search Wikipedia</a>';
       }));
 
       /* --- Geo + map + weather --- */
@@ -439,7 +439,7 @@
         geoP.body.innerHTML =
           "<p><strong>" + esc(name) + (g.country ? ", " + esc(g.country) : "") + "</strong></p>" +
           '<iframe class="fl-map" src="' + esc(embed) + '" loading="lazy" title="Map of ' + esc(name) + '"></iframe>' +
-          '<p style="margin-top:8px"><a href="' + esc(bigMap) + '" target="_blank" rel="noopener">Open bigger map ↗</a></p>' +
+          '<p style="margin-top:8px"><a href="/view?url=' + encodeURIComponent(bigMap) + '">Open bigger map</a></p>' +
           '<div class="fl-weather-slot"><span class="fl-loading">Loading weather</span></div>';
         facts.push("Place: " + name + (g.country ? ", " + g.country : "") + " (" + lat.toFixed(3) + ", " + lon.toFixed(3) + ").");
         return weatherInto(geoP.body.querySelector(".fl-weather-slot"), name);
@@ -513,7 +513,7 @@
         results = (results || []).filter(function (r) { return safeUrl(r.url); }).slice(0, 6);
         if (!results.length) { fail(webP.body, "No web results came back — try rewording."); return; }
         webP.body.innerHTML = '<ul class="fl-web-list">' + results.map(function (r) {
-          return "<li><a href=\"" + esc(safeUrl(r.url)) + '" target="_blank" rel="noopener">' + esc(r.title || r.url) + "</a>" +
+          return "<li><a href=\"/view?url=" + encodeURIComponent(safeUrl(r.url)) + '">' + esc(r.title || r.url) + "</a>" +
             '<div class="fl-domain">' + esc(r.domain || "") + "</div>" +
             (r.snippet ? '<div class="fl-snippet">' + esc(FS.clip(r.snippet, 220)) + "</div>" : "") + "</li>";
         }).join("") + "</ul>";

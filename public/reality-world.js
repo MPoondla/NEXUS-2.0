@@ -416,9 +416,9 @@
         "</div>";
       panel.querySelector(".rx-close").addEventListener("click", function () { panel.hidden = true; canvas.focus(); });
       var site = panel.querySelector('[data-act="site"]');
-      if (site) site.addEventListener("click", function () { window.open(b.url, "_blank", "noopener"); });
+      if (site) site.addEventListener("click", function () { location.href = "/view?url=" + encodeURIComponent(b.url); });
       var search = panel.querySelector('[data-act="search"]');
-      if (search) search.addEventListener("click", function () { window.open("/?q=" + encodeURIComponent(b.title), "_blank", "noopener"); });
+      if (search) search.addEventListener("click", function () { location.href = "/?q=" + encodeURIComponent(b.title); });
       panel.querySelector('[data-act="whatif"]').addEventListener("click", function () {
         panel.hidden = true;
         RX.openButterfly("What if: " + RX.clip(b.title, 120) + " (" + topic + ")");

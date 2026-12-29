@@ -1,6 +1,7 @@
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /view
 Disallow: /tools
 Disallow: /agent
 Disallow: /memory

@@ -18,13 +18,18 @@
     fetch("/promo.mp4", { method: "HEAD" }).then(function (r) {
       var ct = (r.headers && r.headers.get && r.headers.get("content-type")) || "";
       if (r.ok && /video|octet-stream/i.test(ct)) {
-        video.src = "/promo.mp4";
+        if (!video.getAttribute("src")) video.src = "/promo.mp4";
         video.hidden = false;
         if (fallback) fallback.style.display = "none";
-        if (note) note.textContent = "▶ The official Nexus promo — press play. Reels below deep-link to the real features.";
+        if (note) note.textContent = "▶ Nexus, the movie — press play / unmute. Reels below deep-link to the real features.";
+        video.muted = true;
+        var p = video.play && video.play();
+        if (p && p.catch) p.catch(function () { /* autoplay blocked: poster + controls still play on tap */ });
+      } else {
+        video.hidden = true;
+        if (fallback) fallback.style.display = "";
       }
-      /* absent (404): keep animated fallback + reels, no broken player */
-    }).catch(function () { /* offline etc: fallback stays */ });
+    }).catch(function () { /* offline etc: poster/controls stay, tap to play */ });
   }
 
   /* ---------- counters ---------- */
@@ -188,7 +193,7 @@
     var g = canvas.getContext("2d");
     var w = canvas.width, h = canvas.height;
     var ps = particles(26, w, h);
-    var playing = !reduced, visible = false, raf = null;
+    var playing = true, visible = false, raf = null; /* autoplay (muted canvas) when in view */
     var reelEl = canvas.closest ? canvas.closest(".promo-reel") : null;
     var btn = reelEl ? reelEl.querySelector(".promo-play") : null;
     function frame(t) {
@@ -200,10 +205,7 @@
         g.fillStyle = "#e8f0fe"; g.font = "800 24px system-ui"; g.textAlign = "center";
         g.fillText("▶ Nexus promo reel", w / 2, h / 2);
       }
-      g.globalAlpha = 0.92; g.fillStyle = "rgba(4,10,22,.68)";
-      rr(g, w - 158, h - 38, 144, 26, 13); g.fill();
-      g.globalAlpha = 1; g.fillStyle = "#e8f0fe"; g.font = "800 14px system-ui"; g.textAlign = "center";
-      g.fillText("Made by Jeeva", w - 86, h - 20);
+      /* reels are clean: no watermark (credit lives in the main movie only) */
       if (playing && visible) raf = requestAnimationFrame(frame);
       else raf = null;
     }
@@ -240,7 +242,7 @@
       new IntersectionObserver(function (es) {
         visible = es[0].isIntersecting;
         if (visible) { if (playing) kick(); else still(); }
-      }, { rootMargin: "80px" }).observe(canvas);
+      }, { rootMargin: "120px", threshold: 0.05 }).observe(canvas);
     } else { visible = true; if (playing) kick(); else still(); }
     document.addEventListener("visibilitychange", function () {
       if (document.hidden && raf) { cancelAnimationFrame(raf); raf = null; }
