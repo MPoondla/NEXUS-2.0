@@ -1612,7 +1612,7 @@ async function wikiFetchJson(url) {
   const t = setTimeout(() => ctrl.abort(), 8000);
   try {
     const r = await fetch(url, { signal: ctrl.signal, headers: {
-      "User-Agent": "NexusSearch/2.0 (educational search demo; https://nexus-2-0-0xe6.onrender.com)",
+      "User-Agent": "NexusSearch/2.0 (educational search demo; https://nexus-2-0-xwhb.onrender.com)",
       "Api-User-Agent": "NexusSearch/2.0 (educational search demo)",
       "Accept": "application/json" } });
     if (!r.ok) return null;
@@ -1749,7 +1749,7 @@ function serveFile(res, file, req) {
     if (e) return json(res, 404, { error: "Not found." });
     const type = MIME[path.extname(file)] || "application/octet-stream";
     let body = data;
-    if (path.extname(file) === ".html" && !file.endsWith("google76e884337cf53be9.html")) {
+    if (path.extname(file) === ".html" && !file.endsWith("google76e884337cf53be9.html") && !file.endsWith("google6feb555b5189910d.html")) {
       const html = data.toString("utf8");
       body = Buffer.from(html.includes("__nexusLinkGuard") ? html : html.replace(/<\/body>/i, LINK_GUARD + "</body>"));
     }
@@ -1830,7 +1830,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/signin" && req.method === "GET") return serveFile(res, path.join(PUBLIC, "signin.html"), req);
     if (p === "/promo.mp4" && (req.method === "GET" || req.method === "HEAD")) return servePromo(req, res);
     /* Google Search site-name/favicon SEO: crawlable without login */
-    if (["/manifest.webmanifest", "/sw.js", "/icon.svg", "/favicon.png", "/favicon-144.png", "/favicon-192.png", "/favicon-512.png", "/favicon.ico", "/apple-touch-icon.png", "/robots.txt", "/sitemap.xml", "/google76e884337cf53be9.html", "/promo-poster.jpg"].includes(p) && (req.method === "GET" || req.method === "HEAD")) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
+    if (["/manifest.webmanifest", "/sw.js", "/icon.svg", "/favicon.png", "/favicon-144.png", "/favicon-192.png", "/favicon-512.png", "/favicon.ico", "/apple-touch-icon.png", "/robots.txt", "/sitemap.xml", "/google76e884337cf53be9.html", "/google6feb555b5189910d.html", "/promo-poster.jpg"].includes(p) && (req.method === "GET" || req.method === "HEAD")) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
     if (p === "/opensearch.xml" && req.method === "GET") {
       const origin = `${req.headers["x-forwarded-proto"] || "http"}://${req.headers.host || "localhost"}`;
       const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">\n<ShortName>Nexus</ShortName>\n<Description>Search with Nexus 2.0</Description>\n<InputEncoding>UTF-8</InputEncoding>\n<Image width="16" height="16" type="image/svg+xml">${origin}/icon.svg</Image>\n<Url type="text/html" template="${origin}/?q={searchTerms}"/>\n<Url type="application/x-suggestions+json" template="${origin}/api/suggest-opensearch?q={searchTerms}"/>\n</OpenSearchDescription>`;

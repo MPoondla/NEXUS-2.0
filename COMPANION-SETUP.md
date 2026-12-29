@@ -12,7 +12,8 @@ press Ctrl+C in it, or create a file named `nexus-companion.stop` next to it.
    - `nexus-companion-setup.bat`
    Put both in the **same folder** (e.g. `Documents\NexusCompanion`).
 3. **Double-click `nexus-companion-setup.bat`.**
-   - It asks for your Nexus server URL (press Enter for the default).
+   - It asks for your Nexus server URL (press Enter for the default,
+     `https://nexus-2-0-xwhb.onrender.com`).
    - It asks for the companion token: copy `NEXUS_COMPANION_TOKEN` from
      Render → your Nexus service → Environment, and paste it **only into
      that window on your PC**. Never paste it in chat.

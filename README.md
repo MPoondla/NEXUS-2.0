@@ -1,5 +1,7 @@
 # Nexus 2.0
 
+Live: https://nexus-2-0-xwhb.onrender.com
+
 Fresh build. Search + AI + admin Tools + racing, in one Node app with **no npm dependencies**.
 
 ## Run locally

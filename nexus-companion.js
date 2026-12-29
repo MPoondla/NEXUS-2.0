@@ -47,7 +47,7 @@ function loadConfig() {
   if (process.env.NEXUS_COMPANION_TOKEN) cfg.token = process.env.NEXUS_COMPANION_TOKEN;
   if (process.argv[2] && /^https?:\/\//.test(process.argv[2])) cfg.server = process.argv[2];
   if (process.argv[3] && !process.argv[3].startsWith("--")) cfg.token = process.argv[3];
-  cfg.server = String(cfg.server || "").replace(/\/+$/, "");
+  cfg.server = String(cfg.server || "").replace(/\/+$/, "").replace("-0xe6.onrender.com", "-xwhb.onrender.com");
   cfg.token = String(cfg.token || "").trim();
   if (!Array.isArray(cfg.allowedFolders) || !cfg.allowedFolders.length) cfg.allowedFolders = defaultAllowedFolders();
   return cfg;
@@ -241,7 +241,7 @@ async function api(cfg, method, p, body) {
 async function setup() {
   console.log("Nexus Companion setup — your token stays on this PC only. Never paste it in chat.");
   const existing = loadConfig();
-  const server = (await ask(`Nexus server URL [${existing.server || "https://nexus-2-0-0xe6.onrender.com"}]: `)) || existing.server || "https://nexus-2-0-0xe6.onrender.com";
+  const server = (await ask(`Nexus server URL [${existing.server || "https://nexus-2-0-xwhb.onrender.com"}]: `)) || existing.server || "https://nexus-2-0-xwhb.onrender.com";
   const token = await ask("Companion token (from Render Environment NEXUS_COMPANION_TOKEN, typed only here): ");
   const cfg = { server: server.replace(/\/+$/, ""), token: token.trim(), allowedFolders: existing.allowedFolders };
   if (cfg.token.length < 16) { console.log("Token looks too short (16+ characters). Setup cancelled."); process.exit(1); }
