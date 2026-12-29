@@ -316,7 +316,7 @@
     const body = modal("📡 Feeds, ticker & status", `
       <h4>Ticker strip content</h4><div class="mega-row"><select id="feedTicker"><option value="stocks">Stocks</option><option value="crypto">Crypto</option><option value="headlines">Tech headlines</option></select><button class="btn ghost" id="feedTickerApply">Apply ticker</button></div>
       <h4>GitHub repo tracker</h4><div class="mega-row"><input id="feedRepo" placeholder="owner/repo e.g. MPoondla/NEXUS-2.0"><button class="btn ghost" id="feedRepoBtn">Track</button></div><div id="feedRepoOut" class="mega-pre" hidden></div>
-      <h4>Server status pinger</h4><div class="mega-row"><input id="feedPingUrl" placeholder="https://nexus-2-0-0xe6.onrender.com/health"><button class="btn ghost" id="feedPingBtn">Ping</button></div><div id="feedPingOut"></div>
+      <h4>Server status pinger</h4><div class="mega-row"><input id="feedPingUrl" placeholder="https://nexus-2-0-xwhb.onrender.com/health"><button class="btn ghost" id="feedPingBtn">Ping</button></div><div id="feedPingOut"></div>
       <h4>Countdown timers</h4><div class="mega-row"><input id="feedCdName" placeholder="Name"><input id="feedCdDate" type="datetime-local"><button class="btn ghost" id="feedCdAdd">Pin countdown</button></div><div id="feedCdList"></div>
       <h4>System resources</h4><div id="feedRes" class="mega-pre">Measuring FPS…</div>
       <h4>Audio visualizer</h4><canvas id="feedViz" width="640" height="110" style="width:100%;background:#050a14;border-radius:12px"></canvas>
@@ -342,7 +342,9 @@
       } catch (e) { out.textContent = e.message; }
     };
     const drawPings = async () => {
-      const urls = store("nexus2-pingers", ["https://nexus-2-0-0xe6.onrender.com/health"]);
+      const saved = store("nexus2-pingers", ["https://nexus-2-0-xwhb.onrender.com/health"]);
+      const urls = [...new Set(saved.map((u) => String(u).replace("-0xe6.onrender.com", "-xwhb.onrender.com")))];
+      if (JSON.stringify(urls) !== JSON.stringify(saved)) setStore("nexus2-pingers", urls);
       $m("#feedPingOut", body).innerHTML = urls.map((u) => `<div class="mega-row"><span data-ping="${escM(u)}">⚪</span> ${escM(u)} <button class="btn ghost" data-pingdel="${escM(u)}">✕</button></div>`).join("");
       for (const u of urls) { const dot = body.querySelector(`[data-ping="${CSS.escape(u)}"]`); const t0 = performance.now();
         try { await fetch(u, { mode: "no-cors", cache: "no-store" }); if (dot) dot.textContent = `🟢 ${Math.round(performance.now() - t0)}ms`; }
