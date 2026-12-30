@@ -7,7 +7,7 @@ Flagship pack. It supersedes `secret-13000-update.zip` completely; upload only t
 **New Quantum total: 24,869** = 24,829 + 40 honest new registry entries
 (12 flagship + 10 interactive actions + 18 named sub-tools/modes, `public/quantum-flagship.js`).
 Homepage header/app-grid/pill/Ctrl+K say **⚛️ Quantum — 24869**, plus 🚀 Flagship 12 and
-🪐 Playground 10 pills. Dark default, one Nexus AI®, no Stripe/money, free APIs only
+🪐 Playground 10 pills. Dark default, one Nexus AI, no Stripe/money, free APIs only
 (Wayback Machine, Wikipedia, OpenStreetMap, Open-Meteo, existing Bing/DDG search + Groq router).
 
 ## 🚀 Flagship hub — /flagship
@@ -16,7 +16,7 @@ Homepage header/app-grid/pill/Ctrl+K say **⚛️ Quantum — 24869**, plus 🚀
 0b. **🧠 Neural Resonance** — zero-input cards from saved memory/watchlist/recent searches/
     time of day, live-refreshing; compact panel on the homepage too. Inference from saved
     context, not mind-reading.
-0c. **⚡ Instant Micro-Apps** — describe an app, Nexus AI® generates it into a sandboxed
+0c. **⚡ Instant Micro-Apps** — describe an app, Nexus AI generates it into a sandboxed
     iframe (`sandbox="allow-scripts"`, no same-origin, CSP no-network), sanitized, 60KB cap;
     3 built-in fallback apps; save/copy/download via localStorage.
 1. **⏳ Chrono-Search** — 1998→2050 dial. Past = real Wayback Machine snapshots

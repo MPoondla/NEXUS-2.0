@@ -9,7 +9,7 @@ routines, flagship wiki/results, Reality world links. Stocks cards were
 already internal.
 
 ## Results UI (Google-style, dark)
-- ✦ AI Overview card on top: Nexus AI® summary generated from the top
+- ✦ AI Overview card on top: Nexus AI summary generated from the top
   sources (extractive instantly, AI-enhanced async), source chips, honest
   "generated from the sources below" label.
 - Each result: favicon circle, site name, URL breadcrumb, BLUE title link

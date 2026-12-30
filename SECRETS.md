@@ -83,27 +83,27 @@
 
 ## 🖱️ Click secrets
 
-- 🍀 **Lucky Logo (7 clicks)** — Click the NEXUS® logo 7 times
-- 🔮 **Logo Oracle (13 clicks)** — Click the NEXUS® logo 13 times
-- 🃏 **Blackjack Logo (21 clicks)** — Click the NEXUS® logo 21 times
+- 🍀 **Lucky Logo (7 clicks)** — Click the NEXUS logo 7 times
+- 🔮 **Logo Oracle (13 clicks)** — Click the NEXUS logo 13 times
+- 🃏 **Blackjack Logo (21 clicks)** — Click the NEXUS logo 21 times
 - 👤 **Avatar Knock (5 clicks)** — Click your avatar (top right) 5 times
 - 🎨 **Doodle Party (9 clicks)** — Click today's doodle 9 times
 - 🌙 **Moon Tap (5 clicks)** — Click the moon button 5 times
 - ⚛️ **Quantum Tap (7 clicks)** — Click the ⚛️ Quantum heading 7 times
 - 📈 **Ticker Tap (3 clicks)** — Click the market ticker 3 times
-- 🏭 **Facility Door (5 clicks)** — Click 'The NEXUS® Facility' heading 5 times
+- 🏭 **Facility Door (5 clicks)** — Click 'The NEXUS Facility' heading 5 times
 - 🍀 **Triple Lucky (3 clicks)** — Click I'm Feeling Lucky 3 times (with an empty search box)
 - 🧇 **App Grid Secret (7 clicks)** — Click the app grid button 7 times
 - 🔎 **Search Button Secret (5 clicks)** — Click Nexus Search 5 times (empty box)
 
 ## 🏭 Facility & logo secrets
 
-- 🎆 **Facility Fireworks** — Double-click the NEXUS® Facility
-- ❄️ **Facility Snow Day** — Shift+click the NEXUS® Facility
-- 🌌 **Facility Galaxy Night** — Alt+click (Option+click on Mac) the NEXUS® Facility
-- 🎉 **Facility Party** — Triple-click the NEXUS® Facility
-- 🖱️ **Logo Right-Click Menu** — Right-click the NEXUS® logo
-- ⏳ **Hold The Logo** — Press and hold the NEXUS® logo for 2 seconds
+- 🎆 **Facility Fireworks** — Double-click the NEXUS Facility
+- ❄️ **Facility Snow Day** — Shift+click the NEXUS Facility
+- 🌌 **Facility Galaxy Night** — Alt+click (Option+click on Mac) the NEXUS Facility
+- 🎉 **Facility Party** — Triple-click the NEXUS Facility
+- 🖱️ **Logo Right-Click Menu** — Right-click the NEXUS logo
+- ⏳ **Hold The Logo** — Press and hold the NEXUS logo for 2 seconds
 
 ## 🚪 Hidden pages (secret URLs)
 
@@ -114,18 +114,18 @@
 - 🖖 **Captain's Bridge** — Visit /captains-bridge
 - 💎 **Treasure Room 13** — Visit /treasure-room-13
 
-## 🎭 Secret Nexus AI® personalities (type in AI chat, send)
+## 🎭 Secret Nexus AI personalities (type in AI chat, send)
 
-- 🏴‍☠️ **Pirate Nexus** — Type 'pirate mode' in Nexus AI® chat and send
-- 🤖 **Robot Nexus** — Type 'robot mode' in Nexus AI® chat and send
-- 🧙 **Wizard Nexus** — Type 'wizard mode' in Nexus AI® chat and send
-- 👨‍🍳 **Chef Nexus** — Type 'chef mode' in Nexus AI® chat and send
-- 🕵️ **Detective Nexus** — Type 'detective mode' in Nexus AI® chat and send
-- 👨‍🚀 **Astronaut Nexus** — Type 'astronaut mode' in Nexus AI® chat and send
-- 📜 **Poet Nexus** — Type 'poet mode' in Nexus AI® chat and send
-- 🏋️ **Coach Nexus** — Type 'coach mode' in Nexus AI® chat and send
-- 👵 **Grandma Nexus** — Type 'grandma mode' in Nexus AI® chat and send
-- 🇺🇸 **President Nexus** — Type 'president mode' in Nexus AI® chat and send
+- 🏴‍☠️ **Pirate Nexus** — Type 'pirate mode' in Nexus AI chat and send
+- 🤖 **Robot Nexus** — Type 'robot mode' in Nexus AI chat and send
+- 🧙 **Wizard Nexus** — Type 'wizard mode' in Nexus AI chat and send
+- 👨‍🍳 **Chef Nexus** — Type 'chef mode' in Nexus AI chat and send
+- 🕵️ **Detective Nexus** — Type 'detective mode' in Nexus AI chat and send
+- 👨‍🚀 **Astronaut Nexus** — Type 'astronaut mode' in Nexus AI chat and send
+- 📜 **Poet Nexus** — Type 'poet mode' in Nexus AI chat and send
+- 🏋️ **Coach Nexus** — Type 'coach mode' in Nexus AI chat and send
+- 👵 **Grandma Nexus** — Type 'grandma mode' in Nexus AI chat and send
+- 🇺🇸 **President Nexus** — Type 'president mode' in Nexus AI chat and send
 
 ## 🎨 Unlockable secret themes (type the code word; again to turn off)
 

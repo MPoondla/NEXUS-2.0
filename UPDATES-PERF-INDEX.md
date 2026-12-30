@@ -54,7 +54,7 @@ from structured data on shared widget engines.
 ## Placeholder + per-account logo
 - Search box placeholder is exactly "Search Nexus" (no rotating prompts).
 - Logo changer in dashboard next to API/status cards: custom text, emoji,
-  color, image URL or upload (200 KB max), preview, reset to NEXUS®.
+  color, image URL or upload (200 KB max), preview, reset to NEXUS.
   Per-account only: stored in localStorage keyed to the signed-in account,
   applied pre-paint within that session, reserved logo box (no CLS).
   Guests and everyone else always see default Nexus branding.

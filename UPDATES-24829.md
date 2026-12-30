@@ -158,40 +158,40 @@ Total: **24,829** = previous 11,829 + **13,000 new**. Homepage header: ⚛️ Qu
 11897. 🌟 Secret: Star Keys — Hidden feature. Trigger: Press S T A R
 11898. 💥 Secret: Boom Keys — Hidden feature. Trigger: Press B O O M
 11899. 🏆 Secret: Win Keys — Hidden feature. Trigger: Press W I N
-11900. 🍀 Secret: Lucky Logo (7 clicks) — Hidden feature. Trigger: Click the NEXUS® logo 7 times
-11901. 🔮 Secret: Logo Oracle (13 clicks) — Hidden feature. Trigger: Click the NEXUS® logo 13 times
-11902. 🃏 Secret: Blackjack Logo (21 clicks) — Hidden feature. Trigger: Click the NEXUS® logo 21 times
+11900. 🍀 Secret: Lucky Logo (7 clicks) — Hidden feature. Trigger: Click the NEXUS logo 7 times
+11901. 🔮 Secret: Logo Oracle (13 clicks) — Hidden feature. Trigger: Click the NEXUS logo 13 times
+11902. 🃏 Secret: Blackjack Logo (21 clicks) — Hidden feature. Trigger: Click the NEXUS logo 21 times
 11903. 👤 Secret: Avatar Knock (5 clicks) — Hidden feature. Trigger: Click your avatar (top right) 5 times
 11904. 🎨 Secret: Doodle Party (9 clicks) — Hidden feature. Trigger: Click today's doodle 9 times
 11905. 🌙 Secret: Moon Tap (5 clicks) — Hidden feature. Trigger: Click the moon button 5 times
 11906. ⚛️ Secret: Quantum Tap (7 clicks) — Hidden feature. Trigger: Click the ⚛️ Quantum heading 7 times
 11907. 📈 Secret: Ticker Tap (3 clicks) — Hidden feature. Trigger: Click the market ticker 3 times
-11908. 🏭 Secret: Facility Door (5 clicks) — Hidden feature. Trigger: Click 'The NEXUS® Facility' heading 5 times
+11908. 🏭 Secret: Facility Door (5 clicks) — Hidden feature. Trigger: Click 'The NEXUS Facility' heading 5 times
 11909. 🍀 Secret: Triple Lucky (3 clicks) — Hidden feature. Trigger: Click I'm Feeling Lucky 3 times (with an empty search box)
 11910. 🧇 Secret: App Grid Secret (7 clicks) — Hidden feature. Trigger: Click the app grid button 7 times
 11911. 🔎 Secret: Search Button Secret (5 clicks) — Hidden feature. Trigger: Click Nexus Search 5 times (empty box)
-11912. 🎆 Secret: Facility Fireworks — Hidden feature. Trigger: Double-click the NEXUS® Facility
-11913. ❄️ Secret: Facility Snow Day — Hidden feature. Trigger: Shift+click the NEXUS® Facility
-11914. 🌌 Secret: Facility Galaxy Night — Hidden feature. Trigger: Alt+click (Option+click on Mac) the NEXUS® Facility
-11915. 🎉 Secret: Facility Party — Hidden feature. Trigger: Triple-click the NEXUS® Facility
-11916. 🖱️ Secret: Logo Right-Click Menu — Hidden feature. Trigger: Right-click the NEXUS® logo
-11917. ⏳ Secret: Hold The Logo — Hidden feature. Trigger: Press and hold the NEXUS® logo for 2 seconds
+11912. 🎆 Secret: Facility Fireworks — Hidden feature. Trigger: Double-click the NEXUS Facility
+11913. ❄️ Secret: Facility Snow Day — Hidden feature. Trigger: Shift+click the NEXUS Facility
+11914. 🌌 Secret: Facility Galaxy Night — Hidden feature. Trigger: Alt+click (Option+click on Mac) the NEXUS Facility
+11915. 🎉 Secret: Facility Party — Hidden feature. Trigger: Triple-click the NEXUS Facility
+11916. 🖱️ Secret: Logo Right-Click Menu — Hidden feature. Trigger: Right-click the NEXUS logo
+11917. ⏳ Secret: Hold The Logo — Hidden feature. Trigger: Press and hold the NEXUS logo for 2 seconds
 11918. 🔐 Secret Page: The Vault — Hidden feature. Trigger: Visit /vault-7f3k
 11919. 🌕 Secret Page: Moonbase 42 — Hidden feature. Trigger: Visit /moonbase-42
 11920. 🚪 Secret Page: The Golden Door — Hidden feature. Trigger: Visit /golden-door-9
 11921. 🕹️ Secret Page: Underground Arcade — Hidden feature. Trigger: Visit /underground-arcade
 11922. 🖖 Secret Page: Captain's Bridge — Hidden feature. Trigger: Visit /captains-bridge
 11923. 💎 Secret Page: Treasure Room 13 — Hidden feature. Trigger: Visit /treasure-room-13
-11924. 🏴‍☠️ Secret AI: Pirate Nexus — Hidden feature. Trigger: Type 'pirate mode' in Nexus AI® chat and send
-11925. 🤖 Secret AI: Robot Nexus — Hidden feature. Trigger: Type 'robot mode' in Nexus AI® chat and send
-11926. 🧙 Secret AI: Wizard Nexus — Hidden feature. Trigger: Type 'wizard mode' in Nexus AI® chat and send
-11927. 👨‍🍳 Secret AI: Chef Nexus — Hidden feature. Trigger: Type 'chef mode' in Nexus AI® chat and send
-11928. 🕵️ Secret AI: Detective Nexus — Hidden feature. Trigger: Type 'detective mode' in Nexus AI® chat and send
-11929. 👨‍🚀 Secret AI: Astronaut Nexus — Hidden feature. Trigger: Type 'astronaut mode' in Nexus AI® chat and send
-11930. 📜 Secret AI: Poet Nexus — Hidden feature. Trigger: Type 'poet mode' in Nexus AI® chat and send
-11931. 🏋️ Secret AI: Coach Nexus — Hidden feature. Trigger: Type 'coach mode' in Nexus AI® chat and send
-11932. 👵 Secret AI: Grandma Nexus — Hidden feature. Trigger: Type 'grandma mode' in Nexus AI® chat and send
-11933. 🇺🇸 Secret AI: President Nexus — Hidden feature. Trigger: Type 'president mode' in Nexus AI® chat and send
+11924. 🏴‍☠️ Secret AI: Pirate Nexus — Hidden feature. Trigger: Type 'pirate mode' in Nexus AI chat and send
+11925. 🤖 Secret AI: Robot Nexus — Hidden feature. Trigger: Type 'robot mode' in Nexus AI chat and send
+11926. 🧙 Secret AI: Wizard Nexus — Hidden feature. Trigger: Type 'wizard mode' in Nexus AI chat and send
+11927. 👨‍🍳 Secret AI: Chef Nexus — Hidden feature. Trigger: Type 'chef mode' in Nexus AI chat and send
+11928. 🕵️ Secret AI: Detective Nexus — Hidden feature. Trigger: Type 'detective mode' in Nexus AI chat and send
+11929. 👨‍🚀 Secret AI: Astronaut Nexus — Hidden feature. Trigger: Type 'astronaut mode' in Nexus AI chat and send
+11930. 📜 Secret AI: Poet Nexus — Hidden feature. Trigger: Type 'poet mode' in Nexus AI chat and send
+11931. 🏋️ Secret AI: Coach Nexus — Hidden feature. Trigger: Type 'coach mode' in Nexus AI chat and send
+11932. 👵 Secret AI: Grandma Nexus — Hidden feature. Trigger: Type 'grandma mode' in Nexus AI chat and send
+11933. 🇺🇸 Secret AI: President Nexus — Hidden feature. Trigger: Type 'president mode' in Nexus AI chat and send
 11934. 🌌 Secret Theme: Midnight Gold — Hidden feature. Trigger: Type MIDNIGHTGOLD anywhere on the homepage
 11935. 🌊 Secret Theme: Ocean Abyss — Hidden feature. Trigger: Type OCEANABYSS anywhere on the homepage
 11936. 🌋 Secret Theme: Volcano Ember — Hidden feature. Trigger: Type VOLCANO anywhere on the homepage

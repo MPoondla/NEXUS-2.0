@@ -12,7 +12,7 @@ Goal: get the first 100 users. Guest mode is **ON by default**.
   permanent switch).
 
 ## Guests CAN use (no password)
-Pages: `/` (search + Nexus AI® + Quantum + facility), `/flagship`,
+Pages: `/` (search + Nexus AI + Quantum + facility), `/flagship`,
 `/playground`, `/reality`, `/store`, `/why`, `/game`, `/thoughtmap`.
 APIs (allowlist, everything else 401): `/api/me` (guest), `/api/search`,
 `/api/suggest`, `/api/suggest-opensearch`, `/api/suggestions` (generic),

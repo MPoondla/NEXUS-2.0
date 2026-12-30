@@ -185,7 +185,7 @@ function guestModeState() {
   const s = settingsStore();
   return { enabled: s.guestMode !== false, source: typeof s.guestMode === "boolean" ? "settings" : "default" };
 }
-const GUEST_PAGES = new Set(["/", "/embed", "/embed/", "/standalone", "/game", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/story", "/developers", "/stocks", "/view"]);
+const GUEST_PAGES = new Set(["/", "/embed", "/embed/", "/standalone", "/game", "/games", "/search", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/story", "/developers", "/stocks", "/view"]);
 function guestPageAllowed(p) { return GUEST_PAGES.has(p) || p.startsWith("/flagship/") || p.startsWith("/playground/") || p.startsWith("/reality/") || p.startsWith("/store/"); }
 function guestApiAllowed(p) {
   if (["/api/me", "/api/search", "/api/search-index/status", "/api/reader", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon", "/api/geocode"].includes(p)) return true;
@@ -738,6 +738,7 @@ function isPrivateIp(ip) {
   return v === "::1" || v === "::" || /^fe[89ab]/.test(v) || v.startsWith("fc") || v.startsWith("fd")
     || v.startsWith("ff") || v.startsWith("2001:db8");
 }
+const dnsCache = new Map();
 async function assertPublicUrl(raw) {
   const normalized = NexusEmbed.normalize(raw);
   if (!normalized) throw new Error("That does not look like a complete website address. Try something like youtube.com.");
@@ -746,7 +747,12 @@ async function assertPublicUrl(raw) {
   const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) throw new Error("Blocked local address.");
   if (net.isIP(host)) { if (isPrivateIp(host)) throw new Error("Blocked private address."); return u; }
-  const records = await dns.lookup(host, { all: true });
+  const cached = dnsCache.get(host);
+  if (cached && Date.now() - cached.at < 5 * 60 * 1000) return u;
+  const records = await Promise.race([dns.lookup(host, { all: true }),
+    new Promise((_, rej) => setTimeout(() => rej(new Error("That site took too long to answer.")), 2500))]);
+  dnsCache.set(host, { at: Date.now() });
+  if (dnsCache.size > 500) dnsCache.delete(dnsCache.keys().next().value);
   if (!records.length || records.some((r) => isPrivateIp(r.address))) throw new Error("Blocked private address.");
   return u;
 }
@@ -760,27 +766,39 @@ async function assertPublicUrl(raw) {
    the honest fallback. Every redirect hop is re-checked against private /
    local addresses; http/https only; size + time capped. */
 const readerCache = new Map();
-async function fetchPublicPage(rawUrl, { timeout = 10000, limit = 1500 * 1024 } = {}) {
+async function fetchPublicPage(rawUrl, { timeout = 6000, limit = 800 * 1024 } = {}) {
+  const deadline = Date.now() + timeout;
   let current = NexusEmbed.normalize(rawUrl);
   if (!current) throw new Error("That does not look like a complete website address. Try something like youtube.com.");
   for (let hop = 0; hop <= 5; hop++) {
     const u = await assertPublicUrl(current); // throws on private/local/non-http
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error("That site took too long to answer.");
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), timeout);
+    const t = setTimeout(() => ctrl.abort(), remaining);
     let r;
     try {
       r = await fetch(u.toString(), {
         signal: ctrl.signal, redirect: "manual",
-        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36 NexusViewer/2.0", "Accept": "text/html,application/xhtml+xml,text/plain;q=0.8", "Accept-Language": "en-US,en;q=0.9" },
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36 NexusViewer/2.0", "Accept": "text/html,application/xhtml+xml,text/plain;q=0.8", "Accept-Language": "en-US,en;q=0.9", "Accept-Encoding": "gzip, deflate, br" },
       });
-    } finally { clearTimeout(t); }
+    } catch (e) { clearTimeout(t); throw e; }
     if ([301, 302, 303, 307, 308].includes(r.status)) {
+      clearTimeout(t); try { await r.body?.cancel(); } catch {}
       const loc = r.headers.get("location");
       if (!loc) throw new Error("Redirect without a destination.");
       current = new URL(loc, u).toString();
       continue;
     }
+    const ctype = String(r.headers.get("content-type") || "");
+    if (ctype && !/text\/html|application\/xhtml|text\/plain|xml/i.test(ctype)) {
+      clearTimeout(t); try { await r.body?.cancel(); } catch {}
+      return { status: r.status, finalUrl: u.toString(), contentType: ctype,
+        xFrameOptions: String(r.headers.get("x-frame-options") || ""),
+        csp: String(r.headers.get("content-security-policy") || ""), text: "", truncated: false };
+    }
     const chunks = []; let total = 0, truncated = false;
+    try {
     if (r.body) {
       const reader = r.body.getReader();
       for (;;) {
@@ -791,6 +809,7 @@ async function fetchPublicPage(rawUrl, { timeout = 10000, limit = 1500 * 1024 } 
         chunks.push(value);
       }
     }
+    } finally { clearTimeout(t); }
     const buf = Buffer.concat(chunks.map((c) => Buffer.from(c)));
     return {
       status: r.status, finalUrl: u.toString(),
@@ -883,41 +902,48 @@ function extractReader(html, baseUrl) {
   }
   return { title, description, siteName, heroImage, videoEmbed, blocks, images, links };
 }
+const readerInflight = new Map();
 async function readerFor(rawUrl) {
   const key = NexusEmbed.normalize(rawUrl);
   if (!key) throw new Error("That does not look like a complete website address. Try something like youtube.com.");
   const hit = readerCache.get(key);
-  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.data;
-  const embed = NexusEmbed.resolve(key);
-  let page = null, fetchErr = null;
-  try { page = await fetchPublicPage(key); } catch (err) { fetchErr = err; }
-  if (!page) {
-    if (!embed) throw fetchErr || new Error("Could not read that page.");
-    // Official embed still plays even if the page itself cannot be fetched.
-    const data = { url: key, finalUrl: key, framable: true, embed,
-      reader: { title: "", description: "", siteName: embed.label, heroImage: embed.thumbnail || "", videoEmbed: embed, blocks: [], images: [], links: [] },
-      note: "" };
-    readerCache.set(key, { at: Date.now(), data });
-    return data;
+  if (hit && Date.now() - hit.at < (hit.error ? 60 * 1000 : 30 * 60 * 1000)) {
+    if (hit.error) throw hit.error;
+    return hit.data;
   }
-  const framable = embed ? true : framingAllowed(page);
-  let data;
-  if (!/text\/html|application\/xhtml|text\/plain/i.test(page.contentType)) {
-    data = { url: key, finalUrl: page.finalUrl, framable, embed: embed || null, reader: null,
-      note: "This link is not a readable web page, so Nexus shows it live if it can." };
-  } else {
-    const reader = extractReader(page.text, page.finalUrl);
+  if (readerInflight.has(key)) return readerInflight.get(key);
+  const job = (async () => {
+    const embed = NexusEmbed.resolve(key);
     if (embed) {
-      reader.videoEmbed = embed;
-      if (!reader.heroImage && embed.thumbnail) reader.heroImage = embed.thumbnail;
-      if (!reader.siteName) reader.siteName = embed.label;
+      // Official embed is instant: never wait on fetching the watch page.
+      const data = { url: key, finalUrl: key, framable: true, embed,
+        reader: { title: "", description: "", siteName: embed.label, heroImage: embed.thumbnail || "", videoEmbed: embed, blocks: [], images: [], links: [] },
+        note: "" };
+      readerCache.set(key, { at: Date.now(), data });
+      return data;
     }
-    data = { url: key, finalUrl: page.finalUrl, framable, embed: embed || reader.videoEmbed || null, reader,
-      note: "" };
-  }
-  readerCache.set(key, { at: Date.now(), data });
-  if (readerCache.size > 100) readerCache.delete(readerCache.keys().next().value);
-  return data;
+    let page;
+    try { page = await fetchPublicPage(key, { timeout: 6000, limit: 800 * 1024 }); }
+    catch (err) {
+      const friendly = new Error(NexusEmbed.friendlyError(err));
+      readerCache.set(key, { at: Date.now(), error: friendly });
+      throw friendly;
+    }
+    const framable = framingAllowed(page);
+    let data;
+    if (!/text\/html|application\/xhtml|text\/plain/i.test(page.contentType)) {
+      data = { url: key, finalUrl: page.finalUrl, framable, embed: null, reader: null,
+        note: "This link is not a readable web page, so Nexus shows it live if it can." };
+    } else {
+      const reader = extractReader(page.text, page.finalUrl);
+      data = { url: key, finalUrl: page.finalUrl, framable, embed: reader.videoEmbed || null, reader, note: "" };
+    }
+    readerCache.set(key, { at: Date.now(), data });
+    if (readerCache.size > 200) readerCache.delete(readerCache.keys().next().value);
+    return data;
+  })();
+  readerInflight.set(key, job);
+  try { return await job; } finally { readerInflight.delete(key); }
 }
 
 /* ---------- AI providers ---------- */
@@ -1096,7 +1122,7 @@ function memoryContext(messages, memory, includeStored = true) {
 }
 
 
-/* ---------- 🧠 Mega / Super Intelligence (one Nexus AI®, strongest free models combined) ----------
+/* ---------- 🧠 Mega / Super Intelligence (one Nexus AI, strongest free models combined) ----------
    Honest copy: ensemble of free models + search grounding, not literal superintelligence. */
 function pickIntelligence(messages, requested) {
   const r = String(requested || "auto").toLowerCase();
@@ -1108,7 +1134,7 @@ function pickIntelligence(messages, requested) {
   return "normal";
 }
 async function draftWithRole(full, role, task) {
-  const msgs = [{ role: "system", content: `You are one drafter inside Nexus AI®. Role: ${role}. Draft the best answer you can; a judge will merge drafts. Be accurate, say if unsure, cite [n] for live sources if provided.` },
+  const msgs = [{ role: "system", content: `You are one drafter inside Nexus AI. Role: ${role}. Draft the best answer you can; a judge will merge drafts. Be accurate, say if unsure, cite [n] for live sources if provided.` },
     ...full.filter((m) => m.role !== "system")];
   const sys = full.find((m) => m.role === "system");
   if (sys) msgs[0].content += "\n" + sys.content.slice(0, 2000);
@@ -1122,7 +1148,7 @@ async function megaEnsemble(full, send, live) {
   if (!drafts.length) throw Object.assign(new Error("Nexus AI models are unavailable right now (free quota or provider limit). Try again in a minute — no fake answer generated."), { status: 503 });
   send({ stage: `⚖️ Judge merging ${drafts.length} drafts${live.sources.length ? " + fact-checking against live sources" : ""}…` });
   const judge = await aiRouted([
-    { role: "system", content: "You are the judge/synthesizer inside Nexus AI® (Mega Intelligence). Merge the drafts into ONE best answer: keep correct facts, drop errors and repetition, resolve disagreements in favor of live sources, cite [n] when sources are given. End with a short 'Confidence: high/medium/low — reason' line. Never mention drafts unless useful." },
+    { role: "system", content: "You are the judge/synthesizer inside Nexus AI (Mega Intelligence). Merge the drafts into ONE best answer: keep correct facts, drop errors and repetition, resolve disagreements in favor of live sources, cite [n] when sources are given. End with a short 'Confidence: high/medium/low — reason' line. Never mention drafts unless useful." },
     { role: "user", content: "Question context:\n" + full.filter((m) => m.role !== "system").map((m) => `${m.role}: ${String(m.content).slice(0, 1500)}`).join("\n") +
       "\n\nDrafts:\n" + drafts.map((d, i) => `--- Draft ${i + 1} (${d.role}) ---\n${d.text.slice(0, 3500)}`).join("\n") },
   ], { task: "smart", maxTokens: 1400 });
@@ -1884,7 +1910,7 @@ function serveFile(res, file, req) {
           const invited = /[?&]ref=invite\b/.test(String(req.url || ""));
           const banner = '<div class="nx-launch-banner" id="nxLaunchBanner"><span>' +
             (invited ? "🎉 <b>You were invited!</b> " : "👋 <b>Guest mode:</b> ") +
-            'search, Nexus AI®, Flagship, Store &amp; games are free — no password needed. Owner tools stay locked.</span>' +
+            'search, Nexus AI, Flagship, Store &amp; games are free — no password needed. Owner tools stay locked.</span>' +
             '<a href="/why">Why Nexus?</a><a href="/signin">Sign in</a>' +
             '<button type="button" class="nx-launch-x" aria-label="Dismiss">×</button></div>' +
             '<script>try{if(sessionStorage.getItem("nx-launch-banner-dismissed")){var b=document.getElementById("nxLaunchBanner");if(b)b.remove();}}catch(e){}</' + 'script>';
@@ -2000,7 +2026,7 @@ const server = http.createServer(async (req, res) => {
       headers(res, "application/opensearchdescription+xml; charset=utf-8", { cache: "no-cache" });
       return res.end(xml);
     }
-    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
+    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/games-hub.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js", "/fox-assistant.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
     if (/^\/flagship(-[a-z]+)?\.(js|css)$/.test(p) || /^\/playground(-[a-z]+)?\.(js|css)$/.test(p)
         || /^\/(reality\/)?reality(-[a-z]+)?\.(js|css)$/.test(p) || /^\/store\.(js|css)$/.test(p)
         || p === "/quantum-flagship.js" || p === "/quantum-reality.js" || p === "/quantum-facility.js" || p === "/quantum-stocks.js" || p === "/quantum-search.js" || p === "/quantum-story.js" || p === "/tilt.js" || p === "/tilt.css")
@@ -2061,7 +2087,7 @@ const server = http.createServer(async (req, res) => {
     /* Unknown page paths get a real HTML 404 (not a sign-in redirect / JSON).
        Known pages + secret vaults + flagship/playground/reality/store subpaths pass. */
     if (req.method === "GET" && !p.startsWith("/api/")) {
-      const knownPages = new Set(["/", "/embed", "/embed/", "/standalone", "/why", "/story", "/stocks", "/view", "/tools", "/game", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
+      const knownPages = new Set(["/", "/embed", "/embed/", "/standalone", "/why", "/story", "/stocks", "/view", "/tools", "/game", "/games", "/search", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
       const knownSub = p.startsWith("/flagship/") || p.startsWith("/playground/") || p.startsWith("/reality/") || p.startsWith("/store/");
       if (!knownPages.has(p) && !knownSub) return serve404(res);
     }
@@ -2086,6 +2112,8 @@ const server = http.createServer(async (req, res) => {
     if (p === "/view") return serveFile(res, path.join(PUBLIC, "viewer.html"), req);
     if (p === "/tools") return serveFile(res, path.join(PUBLIC, "tools.html"), req);
     if (p === "/game") return serveFile(res, path.join(PUBLIC, "game.html"), req);
+    if (p === "/games") return serveFile(res, path.join(PUBLIC, "games.html"), req);
+    if (p === "/search") return serveFile(res, path.join(PUBLIC, "search.html"), req);
     if (p === "/agent") return serveFile(res, path.join(PUBLIC, "agent.html"), req);
     if (p === "/memory") return serveFile(res, path.join(PUBLIC, "memory.html"), req);
     if (p === "/developers") return serveFile(res, path.join(PUBLIC, "api.html"), req);
@@ -2810,7 +2838,7 @@ const server = http.createServer(async (req, res) => {
           : [{ action: "system_info", params: {}, why: "Check the PC" }, { action: "screenshot", params: {}, why: "See the screen" }];
       } else {
         const out = await aiRouted([
-          { role: "system", content: "You plan Windows PC actions for Nexus AI®. Reply ONLY with a JSON array of 1-6 steps: [{\"action\":\"...\",\"params\":{...},\"why\":\"short reason\"}]. Allowed actions: " + COMPANION_ACTIONS.join(", ") + ". Params: open_url{url}, open_app{app}, mouse_move/mouse_click{x,y}, type_text{text}, key_press{key}, list_files/read_file/write_file/delete_file{path,content}, run_safe{command: whoami|hostname|ipconfig|ping_gateway|disk_free|uptime}, volume{delta}, brightness{level}. Prefer safe read-only steps first (screenshot/system_info). Never propose delete_file/sleep/shutdown unless explicitly asked." },
+          { role: "system", content: "You plan Windows PC actions for Nexus AI. Reply ONLY with a JSON array of 1-6 steps: [{\"action\":\"...\",\"params\":{...},\"why\":\"short reason\"}]. Allowed actions: " + COMPANION_ACTIONS.join(", ") + ". Params: open_url{url}, open_app{app}, mouse_move/mouse_click{x,y}, type_text{text}, key_press{key}, list_files/read_file/write_file/delete_file{path,content}, run_safe{command: whoami|hostname|ipconfig|ping_gateway|disk_free|uptime}, volume{delta}, brightness{level}. Prefer safe read-only steps first (screenshot/system_info). Never propose delete_file/sleep/shutdown unless explicitly asked." },
           { role: "user", content: goal },
         ], { task: "smart", maxTokens: 800 });
         const m = out.text.match(/\[[\s\S]*\]/);

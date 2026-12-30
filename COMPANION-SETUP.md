@@ -1,6 +1,6 @@
 # Nexus Companion — setup (5 minutes, one time)
 
-Lets Nexus AI® control your PC **when you approve it** in Tools. Nothing runs
+Lets Nexus AI control your PC **when you approve it** in Tools. Nothing runs
 without your approval. Emergency stop any time: close the companion window,
 press Ctrl+C in it, or create a file named `nexus-companion.stop` next to it.
 

@@ -25,7 +25,7 @@
 - Manual control panel kept. Admin password + companion token both required,
   rate limits + anti-abuse apply.
 
-## 🧠 Mega / Super Intelligence (one Nexus AI®)
+## 🧠 Mega / Super Intelligence (one Nexus AI)
 - Intelligence selector in AI chat: Auto (by question difficulty) / Normal /
   Mega / Super. No model-picker clutter; normal-speed voice unchanged.
 - **Mega**: 3 parallel drafters (reasoning/writing/fact-check models via the
