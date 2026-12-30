@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+<title>Nexus updates</title>
+<link>https://nexus-2-0-xwhb.onrender.com/</link>
+<description>Nexus search, Nexus AI, tools, stocks and sim world — update notes.</description>
+<language>en-us</language>
+<atom:link href="https://nexus-2-0-xwhb.onrender.com/feed.xml" rel="self" type="application/rss+xml"/>
+<item><title>Nexus: faster homepage, bigger index, Maps/News/Images, sitemaps</title><link>https://nexus-2-0-xwhb.onrender.com/</link><guid>https://nexus-2-0-xwhb.onrender.com/#update-2026-12-29-perf-index</guid><pubDate>Tue, 29 Dec 2026 19:00:00 -0500</pubDate><description>Homepage layout-shift and accessibility fixes, 412-document bundled index seed with ranking and spam filtering, Maps/News/Images tabs, Google/Bing-style results, per-account logo changer, and full sitemap set.</description></item>
+<item><title>Nexus Stocks tab</title><link>https://nexus-2-0-xwhb.onrender.com/stocks</link><guid>https://nexus-2-0-xwhb.onrender.com/stocks#2026-12-29</guid><pubDate>Tue, 29 Dec 2026 12:00:00 -0500</pubDate><description>Live market widgets, NVDA/KLAC/AAPL/TSLA switcher, charts, news and technical analysis.</description></item>
+<item><title>Nexus Sim World</title><link>https://nexus-2-0-xwhb.onrender.com/reality</link><guid>https://nexus-2-0-xwhb.onrender.com/reality#2026-12-28</guid><pubDate>Mon, 28 Dec 2026 12:00:00 -0500</pubDate><description>Drivable cars, drone, rocket to Moon and Mars, facility interiors, Grand Circuit racetrack, weather and NPC house visits inside Nexus.</description></item>
+<item><title>Nexus launch: guest mode, Why page, free API</title><link>https://nexus-2-0-xwhb.onrender.com/why</link><guid>https://nexus-2-0-xwhb.onrender.com/why#2026-12-28</guid><pubDate>Mon, 28 Dec 2026 09:00:00 -0500</pubDate><description>Search and Nexus AI free as a guest, comparison page, unlimited free API keys, secret features.</description></item>
+<item><title>Nexus 2.0 goes live</title><link>https://nexus-2-0-xwhb.onrender.com/story</link><guid>https://nexus-2-0-xwhb.onrender.com/story#2026-12-27</guid><pubDate>Sun, 27 Dec 2026 12:00:00 -0500</pubDate><description>Nexus rebuilt from scratch: dark Google-style homepage, clickable doodles, animated facility and galaxy, Nexus AI, tools and games.</description></item>
+</channel>
+</rss>

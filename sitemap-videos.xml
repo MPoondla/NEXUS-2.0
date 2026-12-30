@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+  <url>
+    <loc>https://nexus-2-0-xwhb.onrender.com/why</loc>
+    <video:video>
+      <video:thumbnail_loc>https://nexus-2-0-xwhb.onrender.com/promo-poster.jpg</video:thumbnail_loc>
+      <video:title>Why Nexus — promo movie</video:title>
+      <video:description>Nexus search, Nexus AI, secret features, sim world, stocks and app builder — free as a guest.</video:description>
+      <video:content_loc>https://nexus-2-0-xwhb.onrender.com/promo.mp4</video:content_loc>
+      <video:duration>40</video:duration>
+      <video:family_friendly>yes</video:family_friendly>
+    </video:video>
+  </url>
+</urlset>

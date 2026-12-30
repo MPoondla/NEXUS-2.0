@@ -38,8 +38,8 @@ function dayOfYear(m,d,leap){var t=d;for(var i=0;i<m-1;i++)t+=MLEN[i]+(i===1&&le
 function row(k,v){return '<div class="q-row" style="justify-content:space-between;gap:12px;padding:4px 0"><span class="q-label">'+esc(k)+'</span><b style="text-align:right">'+esc(v)+'</b></div>';}
 function links(wikiUrl,searchQ,label){
   return '<div class="q-row" style="flex-wrap:wrap;gap:8px;margin-top:12px">'
-    +'<a class="q-btn" href="'+esc(wikiUrl)+'" target="_blank" rel="noopener">📖 Wikipedia</a>'
-    +'<a class="q-btn" href="https://www.google.com/search?q='+encodeURIComponent(searchQ)+'" target="_blank" rel="noopener">🔎 '+esc(label)+'</a></div>';
+    +'<a class="q-btn" href="'+esc(wikiUrl)+'" rel="noopener">📖 Wikipedia</a>'
+    +'<a class="q-btn" href="https://www.google.com/search?q='+encodeURIComponent(searchQ)+'" rel="noopener">🔎 '+esc(label)+'</a></div>';
 }
 function wire(el,fn){
   try{

@@ -897,7 +897,7 @@ Patreon Creators|Local & Services|patreon|https://www.patreon.com/search?q={q}
                        :'https://duckduckgo.com/?q='+encodeURIComponent('site:'+domain+' '+q);}
         function preview(){var u=url();out.textContent=u?('Destination: '+u):'Type a query, then press Enter or Open search.';}
         function go(){var u=url();if(!u){out.textContent='Please type a query first.';inp.focus();return;}
-          window.open(u,'_blank','noopener');}
+          window.open(u,"_self",'noopener');}
         inp.addEventListener('input',preview);
         inp.addEventListener('keydown',function(e){if(e.key==='Enter')go();});
         btn.addEventListener('click',go);preview();

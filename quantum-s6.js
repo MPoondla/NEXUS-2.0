@@ -26,7 +26,7 @@ function explorer(idx){
   var query=name.replace(/^[^:—]+[:—]\s*/,'')+' facts';
   el.innerHTML='<table style="border-collapse:collapse;width:100%">'+rows+'</table>'
    +'<div class="q-row" style="margin-top:10px"><button class="q-btn" type="button" data-act="flip">Flip a fact</button>'
-   +'<a class="q-btn" style="text-decoration:none;display:inline-block" target="_blank" rel="noopener" href="https://www.google.com/search?q='+encodeURIComponent(query)+'">Search the web ↗</a></div>'
+   +'<a class="q-btn" style="text-decoration:none;display:inline-block" rel="noopener" href="https://www.google.com/search?q='+encodeURIComponent(query)+'">Search the web ↗</a></div>'
    +'<div class="q-out" data-flip="1" style="display:none;margin-top:8px"></div>'
    +'<p class="q-label" style="margin:14px 0 4px"><b>Quiz:</b> '+esc(quizQ)+'</p><div class="q-row">'+qbtns+'</div>'
    +'<div class="q-out" data-quiz="1" style="display:none;margin-top:8px"></div>'
