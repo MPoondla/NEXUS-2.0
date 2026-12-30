@@ -188,7 +188,7 @@ function guestModeState() {
 const GUEST_PAGES = new Set(["/", "/embed", "/embed/", "/standalone", "/game", "/games", "/search", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/story", "/developers", "/stocks", "/view"]);
 function guestPageAllowed(p) { return GUEST_PAGES.has(p) || p.startsWith("/flagship/") || p.startsWith("/playground/") || p.startsWith("/reality/") || p.startsWith("/store/"); }
 function guestApiAllowed(p) {
-  if (["/api/me", "/api/search", "/api/search-index/status", "/api/reader", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon", "/api/geocode"].includes(p)) return true;
+  if (["/api/me", "/api/search", "/api/search-index/status", "/api/reader", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/ai/models", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon", "/api/geocode"].includes(p)) return true;
   return p.startsWith("/api/flagship/");
 }
 /* Aggregate-only analytics: counts + hashed-IP-per-day uniques. No tracking
@@ -1442,6 +1442,103 @@ async function openaiVideoStatus(operation) {
     downloadPath: data.status === "completed" ? "/api/v1/videos/download?operation=" + encodeURIComponent("openai:" + idv) : null, _openaiId: idv };
 }
 
+
+/* ---------- Nexus AI model catalog (dropdown) ----------
+   Signed-in users see every model their configured Gemini/OpenAI keys can
+   access, plus the configured Groq chat tiers. Non-chat models stay visible
+   but disabled in the chat dropdown. Guests only get Default: the server
+   also strips any model a guest tries to force in /api/ai. */
+function groqCatalogModels() {
+  if (!env("GROQ_API_KEY")) return [];
+  const tiers = AI_MODELS();
+  const byId = new Map();
+  for (const [tier, model] of Object.entries(tiers)) {
+    if (!model) continue;
+    if (!byId.has(model)) byId.set(model, []);
+    byId.get(model).push(tier);
+  }
+  return [...byId.entries()].map(([model, labels]) => ({
+    id: "groq:" + model, provider: "groq", model, displayName: model,
+    label: `${model} (${labels.join("/")})`, capabilities: ["chat"], chat: true,
+  }));
+}
+function catalogModel(provider, m) {
+  const capabilities = [...new Set(m.capabilities || [])];
+  const chat = capabilities.includes("chat") &&
+    !(provider === "gemini" && capabilities.some((c) => ["image", "audio", "video"].includes(c)));
+  const displayName = m.displayName || m.id;
+  const base = displayName && displayName !== m.id ? `${displayName} — ${m.id}` : m.id;
+  return {
+    id: `${provider}:${m.id}`, provider, model: m.id, displayName,
+    label: chat ? base : `${base} (${capabilities.join(", ") || "not chat in Nexus"})`,
+    capabilities, chat,
+  };
+}
+const sortCatalogModels = (models) => models.sort((a, b) =>
+  Number(b.chat) - Number(a.chat) || a.model.localeCompare(b.model, undefined, { numeric: true }));
+async function aiModelCatalog({ signedIn = false, admin = false, refresh = false } = {}) {
+  const configured = {
+    gemini: geminiConfigured(), openai: openaiConfigured(), groq: !!env("GROQ_API_KEY"),
+  };
+  const defaultGroup = {
+    id: "default", label: "Default", configured: true, error: null,
+    models: [{ id: "", provider: "default", model: "", displayName: "Default",
+      label: "Default — Nexus AI auto", capabilities: ["chat"], chat: true }],
+  };
+  if (!signedIn) {
+    return { guest: true, signedIn: false, admin: false, canSelect: false, configured,
+      groups: [defaultGroup], counts: { total: 1, chat: 1 },
+      note: "Guests use Default. Sign in to choose a Gemini, OpenAI or Groq model." };
+  }
+  const [geminiResult, openaiResult] = await Promise.allSettled([
+    configured.gemini ? geminiListModels(refresh) : Promise.resolve([]),
+    configured.openai ? openaiListModels(refresh) : Promise.resolve([]),
+  ]);
+  const providerGroup = (id, label, result) => {
+    const models = result.status === "fulfilled"
+      ? sortCatalogModels(result.value.map((m) => catalogModel(id, m))) : [];
+    return {
+      id, label, configured: configured[id], models,
+      error: !configured[id] ? `${label} is not configured.`
+        : result.status === "rejected" ? result.reason.message : null,
+      count: models.length, chatCount: models.filter((m) => m.chat).length,
+    };
+  };
+  const groqModels = sortCatalogModels(groqCatalogModels());
+  const groups = [
+    defaultGroup,
+    providerGroup("gemini", "Gemini", geminiResult),
+    providerGroup("openai", "OpenAI", openaiResult),
+    { id: "groq", label: "Groq", configured: configured.groq, models: groqModels,
+      error: configured.groq ? null : "Groq is not configured.",
+      count: groqModels.length, chatCount: groqModels.length },
+  ];
+  return { guest: false, signedIn: true, admin: !!admin, canSelect: true, configured, groups,
+    counts: {
+      total: groups.reduce((n, g) => n + g.models.length, 0),
+      chat: groups.reduce((n, g) => n + g.models.filter((m) => m.chat).length, 0),
+    },
+    note: "One Nexus AI. Picking a model sends that exact model; Default lets Nexus choose." };
+}
+function explicitModelError(requested) {
+  const model = String(requested || "");
+  if (!model) return null;
+  if (!/^(gemini|openai|groq):.+$/.test(model))
+    return Object.assign(new Error("Model must be Default, gemini:MODEL, openai:MODEL or groq:MODEL."), { status: 400 });
+  if (model.startsWith("gemini:") && !geminiConfigured())
+    return Object.assign(new Error("Gemini is not configured. Add GEMINI_API_KEY in Render Environment."), { status: 503 });
+  if (model.startsWith("openai:") && !openaiConfigured())
+    return Object.assign(new Error("OpenAI is not configured. Add OPENAI_API_KEY in Render Environment."), { status: 503 });
+  if (model.startsWith("groq:")) {
+    if (!env("GROQ_API_KEY"))
+      return Object.assign(new Error("Groq is not configured. Add GROQ_API_KEY in Render Environment."), { status: 503 });
+    const wanted = model.slice(5);
+    if (!groqCatalogModels().some((m) => m.model === wanted))
+      return Object.assign(new Error(`Groq model "${wanted}" is not one of the configured Nexus Groq models.`), { status: 404 });
+  }
+  return null;
+}
+
 async function ollamaChat(messages) {
   const base = env("OLLAMA_URL").replace(/\/$/, "");
   const r = await fetch(`${base}/api/chat`, {
@@ -1459,6 +1556,8 @@ async function aiRouted(messages, opts = {}) {
   if (aiMock()) return { text: `[mock ${task}] Nexus AI test reply to: ${clip([...messages].reverse().find((m) => m.role === "user")?.content || "", 120)}`, model: "mock-" + task, task, usage: null, finishReason: "stop" };
   let lastErr;
   const requested = String(opts.model || "");
+  const explicitErr = explicitModelError(requested);
+  if (explicitErr) throw explicitErr;
   if (geminiConfigured() && (!requested || requested.startsWith("gemini:"))) {
     try { const out = await geminiChatFull(messages, { model: requested.replace(/^gemini:/, "") || undefined, task, maxTokens: opts.maxTokens }); return { ...out, task }; }
     catch (e) { lastErr = e; console.error("Gemini fallback:", e.message); if (requested.startsWith("gemini:")) throw e; }
@@ -1467,10 +1566,16 @@ async function aiRouted(messages, opts = {}) {
     try { const out = await openaiChatFull(messages, { model: requested.replace(/^openai:/, "") || undefined, task, maxTokens: opts.maxTokens }); return { ...out, task }; }
     catch (e) { lastErr = e; console.error("OpenAI fallback:", e.message); if (requested.startsWith("openai:")) throw e; }
   }
-  if (env("GROQ_API_KEY") && !requested.startsWith("gemini:") && !requested.startsWith("openai:")) {
-    for (const model of modelChain(task)) {
-      try { const out = await groqChatFull(messages, { model, maxTokens: opts.maxTokens }); return { ...out, provider: "groq", task }; }
-      catch (e) { lastErr = e; console.error("AI router fallback:", model, e.message); }
+  if (env("GROQ_API_KEY") && (!requested || requested.startsWith("groq:"))) {
+    const chain = requested ? [requested.slice(5)] : modelChain(task);
+    for (const model of chain) {
+      try {
+        const out = await groqChatFull(messages, { model, maxTokens: opts.maxTokens });
+        return { ...out, model: requested ? "groq:" + model : out.model, provider: "groq", task };
+      } catch (e) {
+        lastErr = e; console.error("AI router fallback:", model, e.message);
+        if (requested) throw e;
+      }
     }
   }
   if (env("OLLAMA_URL") && !requested) {
@@ -1490,6 +1595,9 @@ async function streamRouted(messages, { task, model: requestedModel, maxTokens =
     for (const w of `[mock ${t}] Streaming test reply from Nexus Edge OS. `.repeat(3).split(" ")) { onToken(w + " "); await new Promise((r) => setTimeout(r, 5)); }
     return { model, task: t };
   }
+  const requested = String(requestedModel || "");
+  const explicitErr = explicitModelError(requested);
+  if (explicitErr) throw explicitErr;
   if (!geminiConfigured() && !openaiConfigured() && !env("GROQ_API_KEY") && !env("OLLAMA_URL")) throw aiNotConfigured();
   let geminiErr;
   if (geminiConfigured() && (!requestedModel || String(requestedModel).startsWith("gemini:"))) {
@@ -1500,7 +1608,7 @@ async function streamRouted(messages, { task, model: requestedModel, maxTokens =
     try { return await openaiStream(messages, { model: String(requestedModel || "").replace(/^openai:/, "") || undefined, task: t, maxTokens, onToken, onModel }); }
     catch (e) { geminiErr = e; console.error("OpenAI stream fallback:", e.message); if (String(requestedModel || "").startsWith("openai:")) throw e; }
   }
-  if (!env("GROQ_API_KEY") && env("OLLAMA_URL")) {
+  if (!requested && !env("GROQ_API_KEY") && env("OLLAMA_URL")) {
     const base = env("OLLAMA_URL").replace(/\/$/, "");
     const model = env("OLLAMA_MODEL") || "llama3.2:3b";
     const r = await fetch(`${base}/api/chat`, {
@@ -1520,7 +1628,7 @@ async function streamRouted(messages, { task, model: requestedModel, maxTokens =
   }
   if (!env("GROQ_API_KEY")) throw geminiErr || aiNotConfigured();
   let lastErr = geminiErr;
-  for (const model of modelChain(t)) {
+  for (const model of (requested ? [requested.slice(5)] : modelChain(t))) {
     try {
       const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
@@ -1529,7 +1637,7 @@ async function streamRouted(messages, { task, model: requestedModel, maxTokens =
         signal: AbortSignal.timeout(90000),
       });
       if (!r.ok || !r.body) { const txt = await r.text().catch(() => ""); throw new Error(`Groq HTTP ${r.status} ${clip(txt, 160)}`); }
-      if (onModel) onModel(model, t);
+      if (onModel) onModel(requested ? "groq:" + model : model, t);
       const dec = new TextDecoder(); let buf = "";
       for await (const chunk of r.body) {
         buf += dec.decode(chunk, { stream: true });
@@ -1540,8 +1648,11 @@ async function streamRouted(messages, { task, model: requestedModel, maxTokens =
           try { const c = JSON.parse(d).choices?.[0]?.delta?.content || ""; if (c) onToken(c); } catch {}
         }
       }
-      return { model, task: t };
-    } catch (e) { lastErr = e; console.error("AI stream fallback:", model, e.message); }
+      return { model: requested ? "groq:" + model : model, task: t };
+    } catch (e) {
+      lastErr = e; console.error("AI stream fallback:", model, e.message);
+      if (requested) throw e;
+    }
   }
   throw Object.assign(new Error("Nexus AI is temporarily unavailable. Please try again."), { status: 502, cause: lastErr });
 }
@@ -1649,7 +1760,7 @@ async function aiStream(req, res, messages, opts = {}) {
   headers(res, "application/x-ndjson; charset=utf-8", { headers: { "X-Accel-Buffering": "no" } });
   const send = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
   if (live.sources.length) send({ sources: live.sources });
-  const intelligence = opts.guest ? "normal" : pickIntelligence(messages, opts.intelligence); /* guests: one model, no ensemble burn */
+  const intelligence = opts.guest || opts.model ? "normal" : pickIntelligence(messages, opts.intelligence); /* guests + explicit model: exact single model, no ensemble burn */
   send({ intelligence });
   try {
     if (intelligence === "mega" || intelligence === "super") {
@@ -1665,7 +1776,7 @@ async function aiStream(req, res, messages, opts = {}) {
       onToken: (c) => send({ content: c }),
     });
     send({ done: true, model: out.model, task: out.task, elapsedMs: Date.now() - started });
-  } catch (e) { console.error("AI stream", e.message); send({ error: e.status === 503 ? e.message : "The AI response was interrupted. Please try again." }); }
+  } catch (e) { console.error("AI stream", e.message); send({ error: [400, 404, 429, 503].includes(e.status) ? e.message : "The AI response was interrupted. Please try again." }); }
   res.end();
 }
 
@@ -2084,7 +2195,7 @@ async function handlePublicApi(req, res, u, p) {
     if (!messages.length && typeof body.message === "string" && body.message.trim()) messages = [{ role: "user", content: clip(body.message, 12000) }];
     if (!messages.length) return json(res, 400, { error: "Send {\"message\": \"...\"} or {\"messages\": [{\"role\":\"user\",\"content\":\"...\"}]}." });
     const taskHint = ["auto", "fast", "standard", "smart"].includes(body.model) && body.model !== "auto" ? body.model : undefined;
-    const requestedModel = typeof body.model === "string" && /^(gemini|openai):/.test(body.model) ? clip(body.model, 160) : undefined;
+    const requestedModel = typeof body.model === "string" && /^(gemini|openai|groq):/.test(body.model) ? clip(body.model, 160) : undefined;
     const maxTokens = Math.min(1500, Math.max(50, Number(body.max_tokens) || 900));
     let full = [{ role: "system", content: SYSTEM }, ...messages];
     const live = await withLiveContext(full, !!body.live_search);
@@ -2660,6 +2771,14 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/me") {
       if (isGuest) return json(res, 200, { guest: true, name: "Guest", admin: false, guestMode: true, features: { guestMode: true, groqConfigured: !!env("GROQ_API_KEY"), geminiConfigured: geminiConfigured(), openaiConfigured: openaiConfigured(), intelligenceModes: ["normal"] } });
       return json(res, 200, { guest: false, name: session.name, admin: !!adminOf(req), guestMode: guestMode.enabled, features: features() });
+    }
+    if (p === "/api/ai/models" && req.method === "GET") {
+      if (rateLimited(req, isGuest ? "guest-ai-models" : "ai-models", isGuest ? 30 : 60, 60000))
+        return json(res, 429, { error: "Model list rate limit. Wait a minute." });
+      return json(res, 200, await aiModelCatalog({
+        signedIn: !!session, admin: !!adminOf(req),
+        refresh: !!session && u.searchParams.get("refresh") === "1",
+      }));
     }
     /* ---- 🚀 Launch: feedback, beacon, admin analytics/toggle ---- */
     if (p === "/api/feedback" && req.method === "POST") {
