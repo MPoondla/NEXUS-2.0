@@ -169,20 +169,20 @@
       wrap = document.createElement("span"); wrap.className = "chameleon-wrap";
       btn = document.createElement("button");
       btn.type = "button"; btn.className = "chameleon-btn"; btn.textContent = "";
-      btn.title = "Appearance";
-      btn.setAttribute("aria-label", "Appearance");
+      btn.title = "🦎 Chameleon";
+      btn.setAttribute("aria-label", "🦎 Chameleon");
       btn.setAttribute("aria-haspopup", "true"); btn.setAttribute("aria-expanded", "false");
       wrap.appendChild(btn);
     }
     menu = document.createElement("div"); menu.className = "chameleon-menu"; menu.hidden = true;
-    menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Appearance");
-    var html = "<h4>Appearance</h4>";
+    menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "🦎 Chameleon");
+    var html = "<h4>🦎 Chameleon — pick a mood</h4>";
     html += '<button type="button" role="menuitem" data-ch="auto"><span class="ch-dot" style="background:linear-gradient(135deg,#78b2ff,#f472b6)"></span>Auto (time of day)<span class="ch-check" hidden></span></button>';
     MANUAL.forEach(function (k) {
       var p = PALETTES[k];
       html += '<button type="button" role="menuitem" data-ch="' + k + '"><span class="ch-dot" style="background:linear-gradient(135deg,' + p.accent + "," + p.accent2 + ')"></span>' + p.label + '<span class="ch-check" hidden></span></button>';
     });
-    html += '<button type="button" role="menuitem" data-ch="off"><span class="ch-dot" style="background:#202124"></span>Standard dark<span class="ch-check" hidden></span></button>';
+    html += '<button type="button" role="menuitem" data-ch="off"><span class="ch-dot" style="background:#202124"></span>🌑 Classic dark<span class="ch-check" hidden></span></button>';
     menu.innerHTML = html;
     wrap.appendChild(menu);
 
@@ -215,7 +215,7 @@
       var check = b.querySelector(".ch-check");
       if (check) check.hidden = b.getAttribute("data-ch") !== m;
     });
-    if (btn) btn.title = "Appearance: " + currentName;
+    if (btn) btn.title = "🦎 Chameleon: " + currentName;
   }
 
   function init() {

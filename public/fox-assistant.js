@@ -47,8 +47,8 @@
   panel.setAttribute("role", "dialog"); panel.setAttribute("aria-label", "Nexus AI assistant");
   panel.innerHTML =
     '<div class="fox-head"><span class="fox-head-avatar" aria-hidden="true"></span>' +
-    '<div class="fox-head-text"><strong>Nexus AI</strong><span>Ask a question</span></div>' +
-    '<button type="button" class="fox-head-btn" id="foxAvatarBtn" aria-expanded="false" aria-controls="foxPicker">Avatar</button>' +
+    '<div class="fox-head-text"><strong>🦊 Nexus AI</strong><span>Tap, type, ask anything ✨</span></div>' +
+    '<button type="button" class="fox-head-btn" id="foxAvatarBtn" aria-expanded="false" aria-controls="foxPicker">🎨 Avatar</button>' +
     '<button type="button" class="fox-head-btn" id="foxCloseBtn" aria-label="Close assistant">×</button></div>' +
     '<div class="fox-picker" id="foxPicker" hidden>' +
       '<p class="fox-picker-label" id="foxStyleLabel">Avatar style</p>' +
@@ -64,13 +64,13 @@
       '<button type="button" class="fox-color fox-color-default" data-fox-color="" aria-pressed="false">Default</button></div>' +
       '<p class="fox-picker-note">Saved in this browser for your account.</p></div>' +
     '<div class="fox-messages" id="foxMessages" aria-live="polite">' +
-      '<div class="fox-msg ai">Hello. Ask me anything.</div></div>' +
+      '<div class="fox-msg ai">🦊 Hi! Your Fox here — type below and ask me anything ✨</div></div>' +
     '<p class="fox-status" id="foxStatus" role="status"></p>' +
     '<form class="fox-form" id="foxForm">' +
       '<label class="sr-only" for="foxInput">Message Nexus AI</label>' +
       '<input id="foxInput" type="text" autocomplete="off" placeholder="Message Nexus AI" required>' +
-      '<button type="button" class="fox-form-btn" id="foxVoiceBtn" aria-label="Voice input">Voice</button>' +
-      '<button type="submit" class="fox-send">Send</button></form>' +
+      '<button type="button" class="fox-form-btn" id="foxVoiceBtn" aria-label="Voice input">🎤 Voice</button>' +
+      '<button type="submit" class="fox-send">Send ➤</button></form>' +
     '<label class="fox-speak"><input type="checkbox" id="foxSpeak"> Speak replies</label>';
 
   function renderAvatar() {

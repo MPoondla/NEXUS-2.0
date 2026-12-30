@@ -1058,7 +1058,7 @@ add("e2-052","📱","Web App Manifest Generator","Developer tools","manifest.web
       icons:[192,512].map(function(s){return {src:"/icons/icon-"+s+".png",sizes:s+"x"+s,
         type:"image/png",purpose:"any maskable"};})};
     return JSON.stringify(m,null,2)+
-      '\n\nLink it: <link rel="manifest" href="/manifest.webmanifest?v=20261230-logo1">\n'+
+      '\n\nLink it: <link rel="manifest" href="/manifest.webmanifest?v=20261230-favicon2">\n'+
       '<meta name="theme-color" content="'+v.theme+'">\n\n'+
       "Installability checklist: HTTPS ✓ · 192px + 512px icons · service worker with fetch handler · name/short_name · start_url in scope.";});});
 

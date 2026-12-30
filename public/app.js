@@ -1098,7 +1098,60 @@ let doodleIndex = (() => {
   const dayOfYear = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
   return dayOfYear % DOODLES.length;
 })();
-function renderDoodle() { /* Doodles removed: standard homepage. */ }
+function renderDoodle() {
+  const btn = $("#doodleBtn"), cap = $("#doodleCaption");
+  if (!btn || !cap || !DOODLES.length) return;
+  const d = DOODLES[doodleIndex % DOODLES.length];
+  btn.innerHTML = d.svg;
+  btn.title = d.caption;
+  btn.setAttribute("aria-label", d.caption);
+  cap.textContent = d.caption + " · " + (doodleMode === "manual" ? "Manual" : "Auto");
+}
+if ($("#doodlePixel")) $("#doodlePixel").onclick = () => {
+  const on = document.body.classList.toggle("pixel-doodle");
+  $("#doodlePixel").setAttribute("aria-pressed", String(on));
+  try { localStorage.setItem("nexus2-pixel-doodle", on ? "1" : "0"); } catch {}
+};
+try {
+  if (localStorage.getItem("nexus2-pixel-doodle") === "1") {
+    document.body.classList.add("pixel-doodle");
+    $("#doodlePixel")?.setAttribute("aria-pressed", "true");
+  }
+} catch {}
+/* Daily quote + Feeling Lucky + fun buttons (restored) */
+(() => {
+  const quotes = [
+    "“The best way to predict the future is to invent it.” — Alan Kay",
+    "“Stay hungry, stay foolish.” — Steve Jobs",
+    "“Imagination is more important than knowledge.” — Albert Einstein",
+    "“Whether you think you can or you think you can’t, you’re right.” — Henry Ford",
+    "“The only way to do great work is to love what you do.” — Steve Jobs",
+    "“Curiosity is the engine of achievement.” — Ken Robinson",
+    "“Make it simple, but significant.” — Don Draper"
+  ];
+  const el = $("#dailyQuote");
+  if (el) {
+    const now = new Date();
+    const day = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
+    el.textContent = quotes[day % quotes.length];
+  }
+  const lucky = $("#feelingLuckyBtn");
+  if (lucky) lucky.onclick = () => {
+    const picks = ["funny monkey facts", "space news", "NVDA KLAC stock", "ocean animals", "how AI works", "best movies", "weather today"];
+    $("#q").value = picks[Math.floor(Math.random() * picks.length)];
+    $("#type").value = "web";
+    $("#searchForm").requestSubmit();
+  };
+  document.querySelectorAll("[data-fun]").forEach((b) => b.onclick = () => {
+    if (b.dataset.fun === "confetti" && typeof confettiBurst === "function") { confettiBurst(); $("#searchMsg").textContent = "🎉 Confetti!"; }
+    else if (b.dataset.fun === "spooky" && typeof spookyMode === "function") spookyMode();
+    else if (["snow","fireworks","hearts"].includes(b.dataset.fun) && typeof setSeasonalParticles === "function") setSeasonalParticles(b.dataset.fun);
+    else if (b.dataset.fun === "roulette" && window.NexusRoulette) NexusRoulette();
+    else if (b.dataset.fun === "retro" && window.NexusRetro) NexusRetro();
+    else if (b.dataset.fun === "weekend" && typeof toggleWeekendMode === "function") toggleWeekendMode();
+    else if (b.dataset.fun === "secret") $("#searchMsg").textContent = "🔐 Psst — try typing MURALI, BANANA, DRAGON, MATRIX or DISCO in search.";
+  });
+})();
 if ($("#doodleBtn")) $("#doodleBtn").onclick = () => {
   const d = DOODLES[doodleIndex];
   if (d.action.type === "link") {
@@ -1112,7 +1165,7 @@ if ($("#doodleBtn")) $("#doodleBtn").onclick = () => {
   }
 };
 if ($("#doodleNext")) $("#doodleNext").onclick = () => nextDoodle();
-renderDoodle();
+try { applyDoodleChoice(); } catch { renderDoodle(); }
 
 /* ---- Bangs, slash commands, vault, help, keyboard shortcuts ---- */
 function openModal(id) { $(id).hidden = false; }
@@ -1462,8 +1515,26 @@ function setSearchBg(id) {
   try { applyLook(); } catch { applySearchBg(); } /* applyLook resets theme vars, then re-applies search bg */
 }
 
-/* Background picker removed with doodles: standard homepage appearance. */
-applySearchBg();
+/* Doodle + background pickers (restored fun) */
+function refreshDoodlePicker() {
+  const sel = $("#doodlePicker"); if (!sel) return;
+  if (!sel.options.length) {
+    sel.innerHTML = '<option value="auto">🎲 Auto (holiday-aware)</option>' + DOODLES.map((d) => `<option value="${d.id}">${d.name || d.caption}</option>`).join("");
+    sel.onchange = () => { try { localStorage.setItem("nexus2-doodle-choice", sel.value); } catch {} applyDoodleChoice(); };
+  }
+  sel.value = doodleChoice();
+}
+function refreshBgPicker() {
+  const wrap = $("#bgPicker"); if (!wrap || wrap.dataset.built) return;
+  wrap.dataset.built = "1";
+  SEARCH_BG_PRESETS.forEach((p) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "bg-swatch";
+    b.title = "🌈 " + p.name; b.setAttribute("aria-label", "Background: " + p.name); b.style.background = p.swatch;
+    b.onclick = () => { setSearchBg(p.id); $("#searchMsg").textContent = "🌈 Background: " + p.name; };
+    wrap.appendChild(b);
+  });
+}
+applySearchBg(); refreshDoodlePicker(); refreshBgPicker();
 const logoEl = $("#nexusLogo");
 if (logoEl) {
   logoEl.addEventListener("click", () => { $("#q")?.focus(); });
@@ -2002,8 +2073,8 @@ async function loadTicker() {
     const d = await r.json();
     const parts = (d.stocks || []).filter((s) => !s.error).map((s) =>
       `<span class="ticker-item">${esc(s.symbol.replace(".US", ""))} <strong>$${s.price}</strong> <span class="${s.change >= 0 ? "ok" : "err"}">${s.change >= 0 ? "▲" : "▼"} ${Math.abs(s.changePct)}%</span></span>`);
-    const sports = ["Sports scores", "NBA", "NFL", "Tennis"].map((s) =>
-      `<button type="button" class="ticker-sport" data-ticker-search="${esc(s === "Sports scores" ? "sports scores today" : s + " scores today")}">${s}</button>`);
+    const sports = ["🏆 Sports scores", "🏀 NBA", "🏈 NFL", "🎾 Tennis"].map((s) =>
+      `<button type="button" class="ticker-sport" data-ticker-search="${esc(s.includes("Sports scores") ? "sports scores today" : s + " scores today")}">${s}</button>`);
     const html = [...parts, ...sports].join('<span class="ticker-sep">•</span>');
     $("#tickerTrack").innerHTML = html + '<span class="ticker-sep">•</span>' + html;
   } catch { $("#tickerTrack").textContent = "Markets unavailable right now."; }
@@ -2178,7 +2249,7 @@ function renderPalette(filter = "") {
     () => { scrollToId("#quantum"); if (window.NexusQuantum) NexusQuantum.open(f.id); },
   ]);
   const allCommands = [
-    ["Tools catalogue — 25,006 entries", () => { scrollToId("#quantum"); if (window.loadQuantum) loadQuantum(); }],
+    ["⚛️ Quantum — 25,006 entries", () => { scrollToId("#quantum"); if (window.loadQuantum) loadQuantum(); }],
     ...COMMANDS,
     ...quantumCommands,
   ];
@@ -2726,15 +2797,20 @@ function renderOsPanel(tool) {
   } else if (tool === "settings") {
     const s = nxSettings();
     const toggle = (key, label) => `<label style="display:block;margin:10px 0">
-      <input type="checkbox" data-setting="${key}" ${(["marketBadge"].includes(key) ? s[key] !== false : !!s[key]) ? "checked" : ""} style="width:auto"> ${label}</label>`;
-    osPanel(`<h3>Settings</h3>
-      ${toggle("sounds", "UI sound effects")}
-      ${toggle("marketBadge", "Market open/closed badge")}
+      <input type="checkbox" data-setting="${key}" ${(["marketBadge","weekendMode","holidayPill"].includes(key) ? s[key] !== false : !!s[key]) ? "checked" : ""} style="width:auto"> ${label}</label>`;
+    osPanel(`<h3>⚙️ Settings</h3>
+      ${toggle("sounds", "🔊 UI sound effects")}
+      ${toggle("marketBadge", "📈 Market open/closed badge")}
+      ${toggle("weekendMode", "🎉 Weekend mode")}
+      ${toggle("holidayPill", "🎄 Holiday pill")}
+      <label style="display:block;margin:10px 0">❄️ Seasonal particles
+        <select id="particleMode" style="width:auto"><option value="auto">Auto by season</option><option value="snow">Snow</option><option value="hearts">Hearts</option><option value="blossoms">Blossoms</option><option value="leaves">Leaves</option><option value="fireworks">Fireworks</option><option value="off">Off</option></select></label>
       <p class="small muted">Market holidays, early closes and market hours are detected automatically.</p>`);
     $("#osPanel").querySelectorAll("[data-setting]").forEach((c) => c.onchange = () => {
       setNxSetting(c.dataset.setting, c.checked);
-      if (c.dataset.setting === "marketBadge" && typeof refreshAutoFeatures === "function") refreshAutoFeatures();
+      if (typeof refreshAutoFeatures === "function") refreshAutoFeatures();
     });
+    const pm = $("#particleMode"); if (pm) { pm.value = nxAutoSettings().seasonalParticles; pm.onchange = () => setSeasonalParticles(pm.value); }
   }
 }
 function downloadCanvas(canvas, name) {
@@ -3193,11 +3269,11 @@ function stopDestroyer() {
 function nxAutoSettings() {
   const s = nxSettings();
   return {
-    seasonalParticles: "off",
+    seasonalParticles: s.seasonalParticles || "auto",
     autoTheme: false,
-    weekendMode: false,
+    weekendMode: s.weekendMode !== false,
     marketBadge: s.marketBadge !== false,
-    holidayPill: false
+    holidayPill: s.holidayPill !== false
   };
 }
 function dateOnly(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12); }
@@ -3233,23 +3309,23 @@ function observedFixed(year, month, day) {
 function thanksgivingDay(year) { return nthWeekday(year, 10, 4, 4); }
 function marketHolidays(year) {
   return [
-    { name: "New Year's Day", emoji: "", date: observedFixed(year, 0, 1) },
-    { name: "Martin Luther King Jr. Day", emoji: "", date: nthWeekday(year, 0, 1, 3) },
-    { name: "Presidents' Day", emoji: "", date: nthWeekday(year, 1, 1, 3) },
-    { name: "Good Friday", emoji: "", date: goodFriday(year) },
-    { name: "Memorial Day", emoji: "", date: lastWeekday(year, 4, 1) },
-    { name: "Juneteenth", emoji: "", date: observedFixed(year, 5, 19) },
-    { name: "Independence Day", emoji: "", date: observedFixed(year, 6, 4) },
-    { name: "Labor Day", emoji: "", date: nthWeekday(year, 8, 1, 1) },
-    { name: "Thanksgiving", emoji: "", date: thanksgivingDay(year) },
-    { name: "Christmas Day", emoji: "", date: observedFixed(year, 11, 25) }
+    { name: "New Year's Day", emoji: "🎉", date: observedFixed(year, 0, 1) },
+    { name: "Martin Luther King Jr. Day", emoji: "✊", date: nthWeekday(year, 0, 1, 3) },
+    { name: "Presidents' Day", emoji: "🇺🇸", date: nthWeekday(year, 1, 1, 3) },
+    { name: "Good Friday", emoji: "✝️", date: goodFriday(year) },
+    { name: "Memorial Day", emoji: "🎖️", date: lastWeekday(year, 4, 1) },
+    { name: "Juneteenth", emoji: "✊🏾", date: observedFixed(year, 5, 19) },
+    { name: "Independence Day", emoji: "🎆", date: observedFixed(year, 6, 4) },
+    { name: "Labor Day", emoji: "🛠️", date: nthWeekday(year, 8, 1, 1) },
+    { name: "Thanksgiving", emoji: "🦃", date: thanksgivingDay(year) },
+    { name: "Christmas Day", emoji: "🎄", date: observedFixed(year, 11, 25) }
   ];
 }
 function marketEarlyCloses(year) {
   const out = [];
   const add = (name, date) => {
     if (date.getDay() >= 1 && date.getDay() <= 5 && !marketHolidays(year).some((h) => sameDay(h.date, date)))
-      out.push({ name, emoji: "", date, closeHour: 13 });
+      out.push({ name, emoji: "🕐", date, closeHour: 13 });
   };
   add("Day after Thanksgiving (early close 1pm ET)", addDays(thanksgivingDay(year), 1));
   add("Christmas Eve (early close 1pm ET)", new Date(year, 11, 24, 12));
@@ -3259,38 +3335,38 @@ function marketEarlyCloses(year) {
 function publicHolidays(year) {
   const mothers = nthWeekday(year, 4, 0, 2), fathers = nthWeekday(year, 5, 0, 3);
   return [
-    { name: "New Year's Day", emoji: "", date: new Date(year, 0, 1, 12) },
-    { name: "Martin Luther King Jr. Day", emoji: "", date: nthWeekday(year, 0, 1, 3) },
-    { name: "Valentine's Day", emoji: "", date: new Date(year, 1, 14, 12) },
-    { name: "Presidents' Day", emoji: "", date: nthWeekday(year, 1, 1, 3) },
-    { name: "St. Patrick's Day", emoji: "", date: new Date(year, 2, 17, 12) },
-    { name: "Good Friday", emoji: "", date: goodFriday(year) },
-    { name: "Easter", emoji: "", date: easterSunday(year) },
-    { name: "Mother's Day", emoji: "", date: mothers },
-    { name: "Memorial Day", emoji: "", date: lastWeekday(year, 4, 1) },
-    { name: "Father's Day", emoji: "", date: fathers },
-    { name: "Juneteenth", emoji: "", date: new Date(year, 5, 19, 12) },
-    { name: "Independence Day", emoji: "", date: new Date(year, 6, 4, 12) },
-    { name: "Labor Day", emoji: "", date: nthWeekday(year, 8, 1, 1) },
-    { name: "Indigenous Peoples' / Columbus Day", emoji: "", date: nthWeekday(year, 9, 1, 2) },
-    { name: "Halloween", emoji: "", date: new Date(year, 9, 31, 12) },
-    { name: "Veterans Day", emoji: "", date: new Date(year, 10, 11, 12) },
-    { name: "Thanksgiving", emoji: "", date: thanksgivingDay(year) },
-    { name: "Christmas Eve", emoji: "", date: new Date(year, 11, 24, 12) },
-    { name: "Christmas Day", emoji: "", date: new Date(year, 11, 25, 12) },
-    { name: "New Year's Eve", emoji: "", date: new Date(year, 11, 31, 12) }
+    { name: "New Year's Day", emoji: "🎉", date: new Date(year, 0, 1, 12) },
+    { name: "Martin Luther King Jr. Day", emoji: "✊", date: nthWeekday(year, 0, 1, 3) },
+    { name: "Valentine's Day", emoji: "💖", date: new Date(year, 1, 14, 12) },
+    { name: "Presidents' Day", emoji: "🇺🇸", date: nthWeekday(year, 1, 1, 3) },
+    { name: "St. Patrick's Day", emoji: "☘️", date: new Date(year, 2, 17, 12) },
+    { name: "Good Friday", emoji: "✝️", date: goodFriday(year) },
+    { name: "Easter", emoji: "🐰", date: easterSunday(year) },
+    { name: "Mother's Day", emoji: "💐", date: mothers },
+    { name: "Memorial Day", emoji: "🎖️", date: lastWeekday(year, 4, 1) },
+    { name: "Father's Day", emoji: "👔", date: fathers },
+    { name: "Juneteenth", emoji: "✊🏾", date: new Date(year, 5, 19, 12) },
+    { name: "Independence Day", emoji: "🎆", date: new Date(year, 6, 4, 12) },
+    { name: "Labor Day", emoji: "🛠️", date: nthWeekday(year, 8, 1, 1) },
+    { name: "Indigenous Peoples' / Columbus Day", emoji: "🧭", date: nthWeekday(year, 9, 1, 2) },
+    { name: "Halloween", emoji: "🎃", date: new Date(year, 9, 31, 12) },
+    { name: "Veterans Day", emoji: "🎖️", date: new Date(year, 10, 11, 12) },
+    { name: "Thanksgiving", emoji: "🦃", date: thanksgivingDay(year) },
+    { name: "Christmas Eve", emoji: "🎅", date: new Date(year, 11, 24, 12) },
+    { name: "Christmas Day", emoji: "🎄", date: new Date(year, 11, 25, 12) },
+    { name: "New Year's Eve", emoji: "🥂", date: new Date(year, 11, 31, 12) }
   ];
 }
 const SPECIAL_DAYS = {
-  "01-01": { name: "New Year's Day", emoji: "", action: "confetti", label: "Celebrate" },
-  "02-14": { name: "Valentine's Day", emoji: "", action: "hearts", label: "Hearts" },
-  "03-14": { name: "Pi Day", emoji: "", action: "pi", label: "Play math game" },
-  "04-01": { name: "April Fools' Day", emoji: "", action: "fools", label: "Playful mode" },
-  "05-04": { name: "May the 4th", emoji: "", action: "scifi", label: "Sci-fi font" },
-  "07-04": { name: "Independence Day", emoji: "", action: "fireworks", label: "Fireworks" },
-  "10-31": { name: "Halloween", emoji: "", action: "spooky", label: "Spooky mode" },
-  "12-25": { name: "Christmas Day", emoji: "", action: "snow", label: "Snow" },
-  "12-31": { name: "New Year's Eve", emoji: "", action: "fireworks", label: "Fireworks" }
+  "01-01": { name: "New Year's Day", emoji: "🎉", action: "confetti", label: "Celebrate" },
+  "02-14": { name: "Valentine's Day", emoji: "💖", action: "hearts", label: "Hearts" },
+  "03-14": { name: "Pi Day", emoji: "π", action: "pi", label: "Play math game" },
+  "04-01": { name: "April Fools' Day", emoji: "🤪", action: "fools", label: "Playful mode" },
+  "05-04": { name: "May the 4th", emoji: "🚀", action: "scifi", label: "Sci-fi font" },
+  "07-04": { name: "Independence Day", emoji: "🎆", action: "fireworks", label: "Fireworks" },
+  "10-31": { name: "Halloween", emoji: "🎃", action: "spooky", label: "Spooky mode" },
+  "12-25": { name: "Christmas Day", emoji: "🎄", action: "snow", label: "Snow" },
+  "12-31": { name: "New Year's Eve", emoji: "🥂", action: "fireworks", label: "Fireworks" }
 };
 function specialDayFor(date) {
   const key = String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
@@ -3314,13 +3390,13 @@ function holidaysToday(date = new Date()) {
 }
 function countdownHolidays(year) {
   return [
-    { name: "New Year", emoji: "", date: new Date(year, 0, 1, 12) },
-    { name: "Memorial Day", emoji: "", date: lastWeekday(year, 4, 1) },
-    { name: "July 4", emoji: "", date: new Date(year, 6, 4, 12) },
-    { name: "Labor Day", emoji: "", date: nthWeekday(year, 8, 1, 1) },
-    { name: "Halloween", emoji: "", date: new Date(year, 9, 31, 12) },
-    { name: "Thanksgiving", emoji: "", date: thanksgivingDay(year) },
-    { name: "Christmas", emoji: "", date: new Date(year, 11, 25, 12) }
+    { name: "New Year", emoji: "🎉", date: new Date(year, 0, 1, 12) },
+    { name: "Memorial Day", emoji: "🎖️", date: lastWeekday(year, 4, 1) },
+    { name: "July 4", emoji: "🎆", date: new Date(year, 6, 4, 12) },
+    { name: "Labor Day", emoji: "🛠️", date: nthWeekday(year, 8, 1, 1) },
+    { name: "Halloween", emoji: "🎃", date: new Date(year, 9, 31, 12) },
+    { name: "Thanksgiving", emoji: "🦃", date: thanksgivingDay(year) },
+    { name: "Christmas", emoji: "🎄", date: new Date(year, 11, 25, 12) }
   ];
 }
 function nextHolidayCountdown(date = new Date()) {
@@ -3575,7 +3651,7 @@ function spookyMode() {
   if (on && !reducedMotion()) {
     for (let i = 0; i < 12; i++) {
       const bat = document.createElement("span");
-      bat.className = "bat"; bat.textContent = "";
+      bat.className = "bat"; bat.textContent = "🦇";
       bat.style.top = (4 + Math.random() * 42) + "vh";
       bat.style.animationDelay = (Math.random() * 1.6) + "s";
       bat.style.animationDuration = (4.5 + Math.random() * 3.5) + "s";
@@ -3652,10 +3728,22 @@ function runSpecialAction(action) {
 function refreshAutoFeatures() {
   const now = new Date(), auto = nxAutoSettings();
   if (typeof updateGreeting === "function") updateGreeting();
-  const todayPill = $("#todayPill"); if (todayPill) todayPill.hidden = true;
-  const holidayPill = $("#holidayPill"); if (holidayPill) holidayPill.hidden = true;
-  const banner = $("#specialDayBanner"); if (banner) banner.hidden = true;
-  document.body.classList.remove("weekend-mode", "friday-shift", "sci-fi-font", "spooky-mode");
+  const today = holidaysToday(now), special = specialDayFor(now), next = nextHolidayCountdown(now);
+  const todayPill = $("#todayPill");
+  if (todayPill) { todayPill.hidden = !today.length; if (today.length) todayPill.textContent = (today[0].emoji || "🎉") + " " + today.map((h) => h.name).join(" · "); }
+  const holidayPill = $("#holidayPill");
+  if (holidayPill) { holidayPill.hidden = !(auto.holidayPill && next && !today.length); if (next) holidayPill.textContent = (next.emoji || "🎄") + " " + next.name + " in " + next.days + "d"; }
+  const banner = $("#specialDayBanner");
+  if (banner) {
+    banner.hidden = !special;
+    if (special && !banner.dataset.built) { banner.dataset.built = "1";
+      banner.innerHTML = `<span>${special.emoji} <strong>${special.name}!</strong></span><button type="button" class="bang-chip" id="specialDayBtn">${special.label} ${special.emoji}</button>`;
+      banner.querySelector("#specialDayBtn").onclick = () => runSpecialAction(special.action);
+    }
+  }
+  document.body.classList.toggle("weekend-mode", effectiveWeekend(now));
+  document.body.classList.toggle("friday-shift", now.getDay() === 5 && now.getHours() >= 15);
+  applySeasonalParticles();
   const ms = marketState(now);
   const badge = $("#marketBadge");
   if (badge) {
