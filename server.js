@@ -1926,18 +1926,19 @@ function serveFile(res, file, req) {
     }
     const etag = '"' + crypto.createHash("sha256").update(body).digest("base64url").slice(0, 24) + '"';
     const frameAncestors = path.basename(file) === "index.html" ? "*" : "'self'";
+    const isRobots = path.basename(file) === "robots.txt";
     if (req && String(req.headers["if-none-match"] || "").includes(etag)) {
-      headers(res, type, { status: 304, cache: "no-cache", frameAncestors, headers: { ETag: etag, Vary: "Accept-Encoding" } });
+      headers(res, type, { status: 304, cache: isRobots ? "no-store, no-cache, must-revalidate" : "no-cache", frameAncestors, headers: { ETag: etag, Vary: "Accept-Encoding", ...(isRobots ? { "CDN-Cache-Control": "no-store", "Surrogate-Control": "no-store" } : {}) } });
       return res.end();
     }
     const isHtml = path.extname(file) === ".html";
     /* CDN-ready: HTML revalidates (guest banner/session differ), static
        assets are shared-cacheable with stale-while-revalidate so a free
        CDN (e.g. Cloudflare) in front can serve them worldwide. */
-    const cache = isHtml ? "no-cache" : "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400";
+    const cache = isRobots ? "no-store, no-cache, must-revalidate" : isHtml ? "no-cache" : "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400";
     const cdnHeaders = { ETag: etag, Vary: "Accept-Encoding",
-      "CDN-Cache-Control": isHtml ? "no-store" : "public, s-maxage=3600, stale-while-revalidate=86400",
-      "Surrogate-Control": isHtml ? "no-store" : "max-age=3600, stale-while-revalidate=86400" };
+      "CDN-Cache-Control": (isHtml || isRobots) ? "no-store" : "public, s-maxage=3600, stale-while-revalidate=86400",
+      "Surrogate-Control": (isHtml || isRobots) ? "no-store" : "max-age=3600, stale-while-revalidate=86400" };
     const compressible = /text\/|javascript|json|xml|svg|manifest/.test(type);
     const acceptEnc = String((req && req.headers["accept-encoding"]) || "");
     if (req && compressible && body.length > 1024 && /\b(br|gzip)\b/.test(acceptEnc)) {
