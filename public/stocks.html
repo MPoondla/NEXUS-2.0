@@ -47,6 +47,9 @@
   .widget.overview-market{height:520px;min-height:520px}
   tv-screener,tv-advanced-chart,tv-symbol-overview-chart,tv-news-feed,tv-technical-analysis,tv-market-overview{display:block;width:100%!important;height:100%!important;min-height:100%}
   tv-market-summary{display:block;width:100%!important;height:auto}
+
+  .widget.tape{height:72px;min-height:72px}.widget.mini{height:240px;min-height:240px}.widget.single{height:190px;min-height:190px}.widget.tickers{height:280px;min-height:280px}.widget.market-data{height:580px;min-height:580px}.widget.heatmap{height:580px;min-height:580px}.widget.company,.widget.fundamental{height:520px;min-height:520px}
+  tv-ticker-tape,tv-mini-chart,tv-market-data,tv-tickers,tv-single-ticker,tv-heatmap,tv-company-profile,tv-fundamental-data{display:block;width:100%!important;height:100%!important;min-height:100%}
   .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:16px;grid-auto-rows:auto;align-items:start}
   .grid2 .panel{margin:0}
   .switcher{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
@@ -58,7 +61,7 @@
   .loading{color:var(--muted);font-size:14px;margin:10px 2px 0}
   .disclaimer{color:var(--muted);font-size:13px;line-height:1.6;border-top:1px solid var(--line);padding-top:16px;margin-top:24px}
   footer{text-align:center;color:var(--muted);padding:22px 0 4px;line-height:1.7}
-  @media(max-width:640px){.widget.screener{height:560px;min-height:560px}.widget.chart{height:520px;min-height:520px}.widget.overview,.widget.news,.widget.overview-market{height:460px;min-height:460px}.widget.technical{height:440px;min-height:440px}.panel{padding:10px}}
+  @media(max-width:640px){.widget.market-data,.widget.heatmap{height:500px;min-height:500px}.widget.company,.widget.fundamental{height:480px;min-height:480px}.widget.screener{height:560px;min-height:560px}.widget.chart{height:520px;min-height:520px}.widget.overview,.widget.news,.widget.overview-market{height:460px;min-height:460px}.widget.technical{height:440px;min-height:440px}.panel{padding:10px}}
 </style>
 <link rel="manifest" href="/manifest.webmanifest?v=20261230-favicon2"><link rel="stylesheet" href="/fun-restored.css"></head>
 <body>
@@ -186,6 +189,48 @@
       <p class="loading" id="sectorsLoading">Loading indices, stocks and crypto overview…</p>
       <div class="fallback" id="sectorsFallback" hidden>The market-overview widget did not load — it may be blocked or slow. Open <a href="https://www.tradingview.com/markets/" rel="noopener">TradingView Markets ↗</a>.</div>
     </section>
+
+
+    <section class="panel" aria-labelledby="tapeTitle"><h2 id="tapeTitle">Ticker tape</h2><p>Indices, forex, crypto and gold.</p><div class="widget tape">
+<script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-ticker-tape.js"></script>
+<tv-ticker-tape symbols="FOREXCOM:SPXUSD,FOREXCOM:NSXUSD,FOREXCOM:DJI,FX:EURUSD,BITSTAMP:BTCUSD,BITSTAMP:ETHUSD,CMCMARKETS:GOLD"></tv-ticker-tape></div></section>
+
+    <div class="grid2">
+      <section class="panel"><h2>AAPL mini chart</h2><p>Compact Apple chart.</p><div class="widget mini">
+<script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-mini-chart.js"></script>
+<tv-mini-chart symbol="NASDAQ:AAPL"></tv-mini-chart></div></section>
+      <section class="panel"><h2>AAPL single ticker</h2><p>Apple price snapshot.</p><div class="widget single">
+<script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-single-ticker.js"></script>
+<tv-single-ticker symbol="NASDAQ:AAPL"></tv-single-ticker></div></section>
+    </div>
+
+    <section class="panel"><h2>Market tickers</h2><p>Major indices, euro, Bitcoin and Ethereum.</p><div class="widget tickers">
+<script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-tickers.js"></script>
+<tv-tickers symbols="FOREXCOM:SPXUSD,FOREXCOM:NSXUSD,FX:EURUSD,BITSTAMP:BTCUSD,BITSTAMP:ETHUSD" hide-chart></tv-tickers></div></section>
+
+    <section class="panel"><h2>Market data</h2><p>Indices, futures, bonds and forex.</p><div class="widget market-data">
+<script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-market-data.js"></script>
+<tv-market-data symbol-sectors='[{"sectionName":"Indices","symbols":["FOREXCOM:SPXUSD","FOREXCOM:NSXUSD","FOREXCOM:DJI","INDEX:NKY","INDEX:DEU40","FOREXCOM:UKXGBP"]},{"sectionName":"Futures","symbols":["BMFBOVESPA:ISP1!","BMFBOVESPA:EUR1!","CMCMARKETS:GOLD","TVC:USOIL","BMFBOVESPA:CCM1!"]},{"sectionName":"Bonds","symbols":["EUREX:FGBL1!","EUREX:FBTP1!","EUREX:FGBM1!"]},{"sectionName":"Forex","symbols":["FX:EURUSD","FX:GBPUSD","FX:USDJPY","FX:USDCHF","FX:AUDUSD","FX:USDCAD"]}]'></tv-market-data></div></section>
+
+    <section class="panel"><h2>S&amp;P 500 stock heatmap</h2><p>Sector heatmap sized by market cap.</p><div class="widget heatmap">
+<script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-heatmap.js"></script>
+<tv-heatmap heatmap-type="stock" data-source="SPX500" grouping="sector" block-size="market_cap_basic" block-color="change"></tv-heatmap></div></section>
+
+    <div class="grid2">
+      <section class="panel"><h2>ETF heatmap</h2><p>US ETFs by asset class and volume.</p><div class="widget heatmap">
+<tv-heatmap heatmap-type="etf" data-source="AllUSEtf" grouping="asset_class" block-size="volume" block-color="change"></tv-heatmap></div></section>
+      <section class="panel"><h2>Crypto heatmap</h2><p>Crypto coins by market cap.</p><div class="widget heatmap">
+<tv-heatmap heatmap-type="crypto-coins" data-source="Crypto" block-size="market_cap_calc" block-color="24h_close_change|5"></tv-heatmap></div></section>
+    </div>
+
+    <div class="grid2">
+      <section class="panel"><h2>AAPL company profile</h2><p>Apple company overview.</p><div class="widget company">
+<script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-company-profile.js"></script>
+<tv-company-profile symbol="NASDAQ:AAPL"></tv-company-profile></div></section>
+      <section class="panel"><h2>AAPL fundamental data</h2><p>Apple financial fundamentals.</p><div class="widget fundamental">
+<script type="module" src="https://widgets.tradingview-widget.com/w/en/tv-fundamental-data.js"></script>
+<tv-fundamental-data symbol="NASDAQ:AAPL"></tv-fundamental-data></div></section>
+    </div>
 
     <p class="disclaimer">Market data is provided by TradingView widgets and may be delayed or unavailable. Nexus Stocks is for information only and is <b>not financial advice</b>. Do your own research before making investment decisions.</p>
   </main>
