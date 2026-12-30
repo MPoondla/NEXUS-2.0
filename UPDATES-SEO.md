@@ -2,7 +2,7 @@
 
 - Homepage title, og:site_name and WebSite JSON-LD name are all exactly "Nexus".
 - JSON-LD: WebSite, alternateName "Nexus Search", url https://nexus-2-0-xwhb.onrender.com/, SearchAction ?q={search_term_string}.
-- Favicon: /favicon.png?v=20261230-logo1 96x96 PNG (multicolor N on dark rounded square), plus 144/192/512 PNG, apple-touch 180, favicon.ico.
+- Favicon: /favicon.png?v=20261230-favicon1 96x96 PNG (multicolor N on dark rounded square), plus 144/192/512 PNG, apple-touch 180, favicon.ico.
 - /robots.txt allows /, disallows /api/, /tools, /agent, /memory, /signin and secret pages; points to sitemap.
 - /sitemap.xml lists /, /why, /story, /flagship, /playground, /reality, /store, /developers, /stocks, /game, /thoughtmap on https://nexus-2-0-xwhb.onrender.com.
 - All SEO files + homepage (guest mode ON) are crawlable without login.
