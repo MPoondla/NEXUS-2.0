@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#202124">
+<title>🔑 Nexus API — free keys that work anywhere</title>
+<meta name="description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever.">
+
+<link rel="stylesheet" href="/edge.css">
+<link rel="stylesheet" href="/chameleon.css">
+<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png?v=20261230-favicon2"><link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png?v=20261230-favicon2"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-favicon2"><link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png?v=20261230-favicon2"><link rel="shortcut icon" href="/favicon.ico?v=20261230-favicon2"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2"><link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/developers"><meta property="og:type" content="website"><meta property="og:site_name" content="Nexus"><meta property="og:title" content="Nexus API — free keys that work anywhere"><meta property="og:description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever."><meta property="og:url" content="https://nexus-2-0-xwhb.onrender.com/developers"><meta property="og:image" content="https://nexus-2-0-xwhb.onrender.com/og-image.png?v=20261230-favicon2"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="Nexus API — free keys that work anywhere"><meta name="twitter:description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever."><meta name="twitter:image" content="https://nexus-2-0-xwhb.onrender.com/og-image.png?v=20261230-favicon2"><link rel="manifest" href="/manifest.webmanifest?v=20261230-favicon2"><link rel="stylesheet" href="/fun-restored.css"></head>
+<body class="edge-page">
+<header class="edge-top">
+  <a class="edge-logo" href="/" aria-label="Nexus home"><span class="b">N</span><span class="r">E</span><span class="y">X</span><span class="b">U</span><span class="g">S</span></a>
+  <nav class="edge-nav" aria-label="Nexus sections">
+    <a href="/">Search</a><a href="/#ai">Nexus AI</a><a href="/agent">Agent</a>
+    <a href="/memory">Memory</a><a href="/developers" class="on">API</a><a href="/tools">Tools</a>
+  </nav>
+</header>
+<main class="edge-wrap">
+  <div class="edge-hero">
+    <h1>Nexus API</h1>
+    <p>Generate a key and call Nexus AI from <b>any</b> website or app — CORS is open, streaming included, multi-model routing and live web search built in. <b>Free.</b> No payment step.</p>
+  </div>
+
+  <section class="edge-card">
+    <h2>Your API keys</h2>
+    <div class="edge-row">
+      <input id="keyName" class="edge-input" style="flex:1;min-width:200px" placeholder="Key name, e.g. My website">
+      <button id="createKey" class="edge-btn" type="button">Generate key</button>
+      <button id="restockKeys" class="edge-btn" type="button" title="Mint 5 fresh free keys at once — handy after the free host restarts and wipes old keys">Restock API keys (5)</button>
+    </div>
+    <div id="restockOut" style="margin-top:14px" hidden>
+      <p class="edge-muted">Save them now — shown once, stored hashed on the server:</p>
+      <div id="restockList"></div>
+      <div class="edge-row" style="margin-top:10px">
+        <button id="copyAllKeys" class="edge-btn" type="button">Copy all keys</button>
+      </div>
+    </div>
+    <div id="newKey" style="margin-top:14px" hidden>
+      <p class="edge-muted">Copy it now — shown once, stored hashed on the server:</p>
+      <div class="edge-keybox" id="newKeyText"></div>
+      <div class="edge-row" style="margin-top:10px">
+        <button id="copyKey" class="edge-btn ghost" type="button">Copy key</button>
+        <button id="tryKey" class="edge-btn" type="button">▶ Try it live</button>
+      </div>
+      <pre class="edge-code" id="tryOut" hidden></pre>
+    </div>
+    <p id="keyMsg" class="edge-muted" role="status"></p>
+    <div style="overflow:auto"><table class="edge-table" id="keysTable">
+      <thead><tr><th>Name</th><th>Key</th><th>Plan</th><th>Today</th><th>Total</th><th>~Tokens</th><th>Last used</th><th></th></tr></thead>
+      <tbody><tr><td colspan="8" class="edge-muted">Loading…</td></tr></tbody>
+    </table></div>
+    <p class="edge-muted">Honest note: keys live in server storage, which can reset when the free host restarts — if keys stop working, hit <b>Restock API keys</b> above to mint 5 fresh free ones in one click.</p>
+  </section>
+
+  <section class="edge-card">
+    <h2>API keys and usage</h2>
+    <p class="edge-muted"><b>No key limit. No daily quota. No tiers. No paywall — ever.</b> Generate as many real API keys as you want and use them as much as you want. The only guard is anti-abuse: max 600 requests/minute per key so one runaway script can't kill the site (you'll get a clear 429 and can retry seconds later).</p>
+    <table class="edge-table">
+      <thead><tr><th>Plan</th><th>Per minute</th><th>Per day</th><th>Cost</th></tr></thead>
+      <tbody>
+        <tr><td><b>Unlimited</b></td><td>600 requests (burst guard)</td><td>Unlimited</td><td>Free</td></tr>
+        <tr><td><b>Keys per account</b></td><td colspan="2">Unlimited — restock mints 5 more anytime</td><td>Free</td></tr>
+      </tbody>
+    </table>
+    <p class="edge-muted">Keys are real and working: <code>POST /api/v1/chat</code> with <code>Authorization: Bearer nxk_…</code> from anywhere (CORS open). Usage counts below are just stats — they never block you.</p>
+    <h3>Admin: keys</h3><p class="edge-muted">Every key is already Unlimited — nothing to assign, no quotas to restock.</p>
+    <p class="edge-muted" id="adminConfigured">Admin configured on server: checking…</p>
+    <form id="adminUnlockForm" class="edge-row">
+      <input id="adminPw" type="password" class="edge-input" placeholder="Admin password" autocomplete="current-password">
+      <button id="adminUnlock" class="edge-btn ghost" type="submit">Unlock admin</button>
+      <span id="adminMsg" class="edge-muted"></span>
+    </form>
+    <div id="adminKeys" style="margin-top:10px"></div>
+  </section>
+
+  <section class="edge-card">
+    <h2>Gemini + OpenAI models</h2>
+    <p class="edge-muted">Add <code>GEMINI_API_KEY</code> and/or <code>OPENAI_API_KEY</code> in <b>Render → Environment</b> (never paste keys into Nexus or GitHub). <code>GOOGLE_GENERATIVE_AI_API_KEY</code> also works as a Gemini fallback name. Nexus discovers the models available to each key automatically; public Nexus AI stays one assistant with no model picker.</p>
+    <p class="edge-muted" id="geminiStatus">Gemini configured: checking…</p><p class="edge-muted" id="openaiStatus">OpenAI configured: checking…</p>
+    <div class="edge-row"><button id="loadGeminiModels" class="edge-btn ghost" type="button">List Gemini models (admin)</button><button id="loadOpenaiModels" class="edge-btn ghost" type="button">List OpenAI models (admin)</button><span class="edge-muted">Unlock admin above first.</span></div>
+    <div id="geminiModels" style="margin-top:10px"></div>
+  </section>
+
+  <section class="edge-card">
+    <h2>Endpoints</h2>
+    <table class="edge-table">
+      <thead><tr><th>Endpoint</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td><code>POST /api/v1/chat</code></td><td>Chat with the multi-model router. Options: <code>message</code> or <code>messages</code>, <code>model</code> (auto/fast/standard/smart or <code>gemini:MODEL_ID</code> / <code>openai:MODEL_ID</code> from the models list), <code>live_search</code> (true = live web results + cited sources), <code>stream</code> (true = Server-Sent Events), <code>max_tokens</code>.</td></tr>
+        <tr><td><code>GET /api/v1/models</code></td><td>List Nexus router models plus every Gemini/OpenAI model available to the server keys, with capabilities.</td></tr>
+        <tr><td><code>POST /api/v1/embeddings</code></td><td>Gemini/OpenAI embeddings. Send <code>input</code> (text or array), optional <code>model: "gemini:MODEL_ID"</code>.</td></tr>
+        <tr><td><code>POST /api/v1/images</code></td><td>Gemini/OpenAI image generation/editing. Send <code>prompt</code>, optional <code>image</code>/<code>images</code> data URLs.</td></tr>
+        <tr><td><code>POST /api/v1/audio/speech</code></td><td>Gemini/OpenAI text-to-speech. Send <code>input</code>, optional <code>voice</code>; returns WAV data.</td></tr>
+        <tr><td><code>POST /api/v1/videos</code></td><td>Start Gemini/Veo or OpenAI video generation if available to the key; then poll <code>GET /api/v1/videos/status?operation=…</code>.</td></tr>
+        <tr><td><code>GET /api/v1/usage</code></td><td>Your key's usage and free limits.</td></tr>
+      </tbody>
+    </table>
+    <p class="edge-muted">Auth on every call: <code>Authorization: Bearer nxk_YOUR_KEY</code>. CORS: <code>Access-Control-Allow-Origin: *</code> — works from any website.</p>
+
+    <h3>curl</h3>
+    <pre class="edge-code" id="exCurl"></pre>
+    <h3>JavaScript (any website)</h3>
+    <pre class="edge-code" id="exJs"></pre>
+    <h3>Python</h3>
+    <pre class="edge-code" id="exPy"></pre>
+    <h3>Streaming (JavaScript)</h3>
+    <pre class="edge-code" id="exStream"></pre>
+  </section>
+</main>
+<script src="/edge.js"></script>
+<script>
+(function () {
+  const { esc, api } = window.NexusEdge;
+  const origin = location.origin;
+  const msg = document.querySelector("#keyMsg");
+  let lastKey = "";
+  const examples = (key) => {
+    const k = key || "nxk_YOUR_KEY";
+    document.querySelector("#exCurl").textContent =
+`curl ${origin}/api/v1/chat \\
+  -H "Authorization: Bearer ${k}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"message":"What is the latest NVDA news?","live_search":true}'`;
+    document.querySelector("#exJs").textContent =
+`const res = await fetch("${origin}/api/v1/chat", {
+  method: "POST",
+  headers: {
+    "Authorization": "Bearer ${k}",
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify({ message: "Explain black holes simply" })
+});
+const data = await res.json();
+console.log(data.answer, "via", data.model);`;
+    document.querySelector("#exPy").textContent =
+`import requests
+
+r = requests.post("${origin}/api/v1/chat",
+    headers={"Authorization": "Bearer ${k}"},
+    json={"message": "Write a haiku about chips", "model": "smart"})
+print(r.json()["answer"])`;
+    document.querySelector("#exStream").textContent =
+`const res = await fetch("${origin}/api/v1/chat", {
+  method: "POST",
+  headers: { "Authorization": "Bearer ${k}", "Content-Type": "application/json" },
+  body: JSON.stringify({ message: "Tell me a short story", stream: true })
+});
+const reader = res.body.getReader(), dec = new TextDecoder();
+let buf = "";
+for (;;) {
+  const { done, value } = await reader.read();
+  if (done) break;
+  buf += dec.decode(value, { stream: true });
+  for (const line of buf.split("\\n")) {
+    if (!line.startsWith("data: ")) continue;
+    const d = line.slice(6);
+    if (d === "[DONE]") break;
+    const o = JSON.parse(d);
+    if (o.content) process.stdout.write(o.content); // or append to your page
+  }
+  buf = buf.split("\\n").pop();
+}`;
+  };
+  examples("");
+
+  async function loadKeys() {
+    try {
+      const d = await api("/api/keys");
+      const tb = document.querySelector("#keysTable tbody");
+      tb.innerHTML = d.keys.length ? d.keys.map((k) =>
+        `<tr><td><b>${esc(k.name)}</b></td><td><code>${esc(k.prefix)}</code></td><td>${esc(k.tierLabel)}<br><span class="edge-muted">unlimited usage · ${k.limits.perMinute}/min burst guard</span></td>` +
+        `<td>${k.usageToday}</td><td>${k.usageTotal}</td><td>${k.tokensApprox}</td>` +
+        `<td>${k.lastUsedAt ? esc(new Date(k.lastUsedAt).toLocaleString()) : "never"}</td>` +
+        `<td><button type="button" class="edge-btn danger" data-revoke="${esc(k.id)}">Revoke</button></td></tr>`).join("")
+        : `<tr><td colspan="8" class="edge-muted">No keys yet — generate your first free key above.</td></tr>`;
+    } catch (e) { msg.textContent = "" + e.message; }
+  }
+  document.querySelector("#createKey").onclick = async () => {
+    try {
+      const d = await api("/api/keys", { name: document.querySelector("#keyName").value.trim() || "My key" });
+      lastKey = d.key;
+      document.querySelector("#newKey").hidden = false;
+      document.querySelector("#newKeyText").textContent = d.key;
+      document.querySelector("#tryOut").hidden = true;
+      examples(d.key);
+      msg.textContent = "Real unlimited key created — free forever. Examples below now use your real key.";
+      loadKeys();
+    } catch (e) { msg.textContent = "" + e.message; }
+  };
+  /* restock: mint 5 fresh keys at once */
+  let restocked = [];
+  const restockBtn = document.querySelector("#restockKeys");
+  restockBtn.onclick = async () => {
+    restockBtn.disabled = true;
+    const label = restockBtn.textContent;
+    restockBtn.textContent = "Restocking…";
+    try {
+      const d = await api("/api/keys/restock", {});
+      restocked = d.keys || [];
+      const list = document.querySelector("#restockList");
+      list.innerHTML = "";
+      for (const item of restocked) {
+        const row = document.createElement("div");
+        row.style.marginTop = "8px";
+        const name = document.createElement("b"); name.textContent = item.name;
+        const box = document.createElement("div"); box.className = "edge-keybox"; box.style.marginTop = "4px"; box.textContent = item.key;
+        const copy = document.createElement("button");
+        copy.type = "button"; copy.className = "edge-btn ghost"; copy.style.marginTop = "6px"; copy.textContent = "Copy";
+        copy.onclick = async () => {
+          try { await navigator.clipboard.writeText(item.key); msg.textContent = `Copied ${item.name}.`; }
+          catch { msg.textContent = "Select the key text and copy it manually."; }
+        };
+        row.append(name, box, copy);
+        list.append(row);
+      }
+      document.querySelector("#restockOut").hidden = restocked.length === 0;
+      if (restocked.length) { lastKey = restocked[0].key; examples(lastKey); }
+      msg.textContent = "" + (d.note || `${restocked.length} fresh keys restocked.`) + " Save them now — shown once.";
+      loadKeys();
+    } catch (e) { msg.textContent = "" + e.message; }
+    finally { restockBtn.disabled = false; restockBtn.textContent = label; }
+  };
+  document.querySelector("#copyAllKeys").onclick = async () => {
+    if (!restocked.length) return;
+    try {
+      await navigator.clipboard.writeText(restocked.map((k) => `${k.name}: ${k.key}`).join("\n"));
+      msg.textContent = `All ${restocked.length} keys copied.`;
+    } catch { msg.textContent = "Select the key text and copy it manually."; }
+  };
+  document.querySelector("#copyKey").onclick = async () => {
+    try { await navigator.clipboard.writeText(lastKey); msg.textContent = "Key copied."; }
+    catch { msg.textContent = "Select the key text and copy it manually."; }
+  };
+  document.querySelector("#tryKey").onclick = async () => {
+    const out = document.querySelector("#tryOut");
+    out.hidden = false; out.textContent = "Calling the public API with your key…";
+    try {
+      const r = await fetch("/api/v1/chat", {
+        method: "POST",
+        headers: { "Authorization": "Bearer " + lastKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ message: "Say hello from the Nexus API in one short sentence." }),
+      });
+      const d = await r.json();
+      out.textContent = JSON.stringify(d, null, 2);
+      loadKeys();
+    } catch (e) { out.textContent = "" + e.message; }
+  };
+  document.querySelector("#keysTable").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-revoke]");
+    if (!b || !confirm("Revoke this key? Apps using it will stop working.")) return;
+    try { await api("/api/keys/revoke", { id: b.dataset.revoke }); msg.textContent = "Key revoked."; loadKeys(); }
+    catch (err) { msg.textContent = "" + err.message; }
+  });
+
+  /* admin free-tier assignment */
+  const adminMsg = document.querySelector("#adminMsg"), adminKeys = document.querySelector("#adminKeys");
+  async function loadAdmin() {
+    const d = await api("/api/admin/keys", null, "GET");
+    adminKeys.innerHTML = d.keys.length ? d.keys.map((k) =>
+      `<div class="edge-mem-item"><span class="txt"><b>${esc(k.name)}</b> <code>${esc(k.prefix)}</code> — Unlimited, ${k.usageToday} today</span>` +
+      `<span class="edge-muted">Unlimited</span></div>`).join("")
+      : `<p class="edge-muted">No keys yet.</p>`;
+  }
+  async function refreshAdminStatus() {
+    try {
+      const d = await api("/api/admin/status", null, "GET");
+      const ind = document.querySelector("#adminConfigured");
+      const gs = document.querySelector("#geminiStatus");
+      if (gs) gs.textContent = d.geminiSetup?.configured ? "Gemini configured: yes — variable GEMINI_API_KEY is set in Render." : "Gemini configured: no — add GEMINI_API_KEY in Render Environment, save, wait for redeploy.";
+      const os = document.querySelector("#openaiStatus");
+      if (os) os.textContent = d.openaiSetup?.configured ? "OpenAI configured: yes — variable OPENAI_API_KEY is set in Render." : "OpenAI configured: no — add OPENAI_API_KEY in Render Environment, save, wait for redeploy.";
+      if (ind) ind.textContent = d.adminConfigured ? "Admin configured on server: yes " + (d.admin ? " · You are unlocked." : " · Locked — unlock with the exact NEXUS_ADMIN_PASSWORD from Render Environment.") : "Admin configured on server: NO — set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.";
+      if (d.admin) loadAdmin();
+      return d;
+    } catch (e) { adminMsg.textContent = "Could not check admin status: " + e.message; }
+  }
+  document.querySelector("#adminUnlockForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    adminMsg.textContent = "Unlocking…";
+    try {
+      await api("/api/admin/unlock", { password: document.querySelector("#adminPw").value.trim() });
+      document.querySelector("#adminPw").value = "";
+      adminMsg.textContent = "Admin unlocked.";
+      refreshAdminStatus();
+    } catch (err) { adminMsg.textContent = "" + err.message; refreshAdminStatus(); }
+  });
+  document.querySelector("#loadGeminiModels").onclick = async () => {
+    const box = document.querySelector("#geminiModels");
+    box.innerHTML = '<p class="edge-muted">Loading models from Gemini…</p>';
+    try {
+      const d = await api("/api/admin/gemini/models?refresh=1", null, "GET");
+      box.innerHTML = d.models.length ? d.models.map((m) =>
+        `<div class="edge-mem-item"><span class="txt"><b>${esc(m.displayName)}</b> <code>gemini:${esc(m.id)}</code><br><span class="edge-muted">${esc((m.capabilities || []).join(", ") || "no routed capability")} · ${esc((m.methods || []).join(", "))}</span></span></div>`).join("")
+        : '<p class="edge-muted">No Gemini models returned for this key.</p>';
+    } catch (e) { box.innerHTML = '<p class="edge-muted">' + esc(e.message) + '</p>'; }
+  };
+  document.querySelector("#loadOpenaiModels").onclick = async () => {
+    const box = document.querySelector("#geminiModels");
+    box.innerHTML = '<p class="edge-muted">Loading models from OpenAI…</p>';
+    try {
+      const d = await api("/api/admin/openai/models?refresh=1", null, "GET");
+      box.innerHTML = d.models.length ? d.models.map((m) =>
+        `<div class="edge-mem-item"><span class="txt"><b>${esc(m.displayName)}</b> <code>openai:${esc(m.id)}</code><br><span class="edge-muted">${esc((m.capabilities || []).join(", ") || "no routed capability")}</span></span></div>`).join("")
+        : '<p class="edge-muted">No OpenAI models returned for this key.</p>';
+    } catch (e) { box.innerHTML = '<p class="edge-muted">' + esc(e.message) + '</p>'; }
+  };
+  refreshAdminStatus();
+  loadKeys();
+})();
+</script>
+<script src="/chameleon.js"></script>
+<p class="edge-muted" style="text-align:center">Protected by Nexus Anti-Abuse — crash attempts are eliminated and hammering is auto-blocked, so Nexus stays up. Normal use: unlimited keys, unlimited usage, free forever.</p><script src="/fun-restored.js" defer></script></body>
+</html>
