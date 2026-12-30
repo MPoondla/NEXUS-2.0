@@ -1,7 +1,7 @@
 /* Nexus service worker — NETWORK-FIRST always.
    Fresh code wins every time; cache is only an offline fallback.
    API calls are never cached. Bump VERSION to force-clear old caches. */
-const VERSION = "nexus-20261230-gemini-openai1";
+const VERSION = "nexus-20261230-ai-models1";
 const CACHE = VERSION;
 self.addEventListener("install", (e) => { self.skipWaiting(); });
 self.addEventListener("activate", (e) => {

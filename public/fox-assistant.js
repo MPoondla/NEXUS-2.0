@@ -150,8 +150,11 @@
     history.push({ role: "user", content: text });
     var out = addMsg("Thinking…", "ai"), acc = "";
     try {
+      var prefs = {};
+      try { prefs = JSON.parse(localStorage.getItem("nexus2-ai-prefs") || "{}") || {}; } catch (err) {}
+      var selectedModel = /^(gemini|openai|groq):.+/.test(String(prefs.model || "")) ? String(prefs.model) : "";
       var r = await fetch("/api/ai", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: history.slice(-20) }) });
+        body: JSON.stringify({ messages: history.slice(-20), ...(selectedModel ? { model: selectedModel } : {}) }) });
       if (!r.ok) { var d = await r.json().catch(function () { return {}; }); throw new Error(d.error || "Nexus AI could not answer."); }
       var reader = r.body.getReader(), dec = new TextDecoder(), buf = "";
       for (;;) {

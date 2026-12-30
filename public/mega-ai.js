@@ -1,6 +1,7 @@
 "use strict";
-/* Nexus 2.0 Mega AI: Nexus AI(R) (one default model, server-chosen),
-   persona switcher, memory vault, prompt library, file drop,
+/* Nexus 2.0 Mega AI: one Nexus AI with a Default/Gemini/OpenAI/Groq model
+   dropdown (signed-in; guests stay on Default), persona switcher, memory
+   vault, prompt library, file drop,
    auto-titled saved chats, MD export, stats, paced reveal + slow TTS.
    Loaded after app.js + mega-core.js. Reuses globals $, esc, bubble,
    history, copyText and window.Mega. */
@@ -141,9 +142,10 @@
     handle(buf);
     return acc;
   }
-  async function streamChat({ messages, persona, signal, onToken }) {
+  async function streamChat({ messages, persona, model, signal, onToken }) {
     const local = localAi();
-    if (local.enabled) {
+    const selectedModel = /^(gemini|openai|groq):.+/.test(String(model || "")) ? String(model) : "";
+    if (local.enabled && !selectedModel) {
       const base = String(local.url || "http://localhost:11434").replace(/\/+$/, "");
       const localModel = String(local.model || "").trim();
       if (!localModel) throw new Error("Local AI is on but no local model name is set — add one in Mega \u2192 Security, or turn Local AI off.");
@@ -165,11 +167,13 @@
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `Local AI HTTP ${res.status} \u2014 is your local model downloaded?`); }
       return readNdjson(res, (o) => o.message?.content || "", onToken);
     }
-    /* Nexus AI(R): one default model, chosen by the server. No model is sent. */
+    /* One Nexus AI: Default lets the server choose; a picked model is sent
+       exactly as gemini:MODEL, openai:MODEL or groq:MODEL. Guests are
+       stripped back to Default by the server. */
     window.__nexusAiMeta = {};
     const res = await fetch("/api/ai", {
       method: "POST", headers: { "Content-Type": "application/json" }, signal,
-      body: JSON.stringify({ messages, persona,
+      body: JSON.stringify({ messages, persona, ...(selectedModel ? { model: selectedModel } : {}),
         live_search: (() => { try { return localStorage.getItem("nexus2-live-search") === "1"; } catch { return false; } })(),
         memory: Mega.incognito ? [] : memoryFacts(),
         intelligence: (() => { try { return localStorage.getItem("nexus2-intelligence") || "auto"; } catch { return "auto"; } })() }),
@@ -209,7 +213,10 @@
   bar.style.cssText = "margin:0 0 10px";
   const selStyle = "background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px;max-width:100%";
   bar.innerHTML =
-    `<select id="megaAiPersona" title="AI persona" style="${selStyle}">${PERSONAS.map((p) => `<option value="${p}">${p.charAt(0).toUpperCase() + p.slice(1)}</option>`).join("")}</select>` +
+    `<select id="megaAiModel" title="Nexus AI model — Default lets Nexus choose. Sign in to pick any Gemini, OpenAI or Groq model your keys can access." aria-label="Nexus AI model" style="${selStyle};flex:1 1 100%;width:100%"><option value="">Default — Nexus AI auto (loading models…)</option></select>` +
+    `<button type="button" class="btn ghost" id="megaAiModelsRefresh" title="Refresh Gemini, OpenAI and Groq model lists">↻ Models</button>` +
+    `<span id="megaAiModelStatus" class="muted small" role="status"></span>` +
+    `<select id="megaAiPersona" title="AI persona" aria-label="AI persona" style="${selStyle};width:auto;flex:0 1 190px">${PERSONAS.map((p) => `<option value="${p}">Persona: ${p.charAt(0).toUpperCase() + p.slice(1)}</option>`).join("")}</select>` +
     `<label class="muted small" title="How fast Nexus AI speaks replies aloud">Voice <input type="range" id="megaAiTtsRate" min="0.6" max="1.2" step="0.05" value="0.85" style="width:90px;vertical-align:middle"> <span id="megaAiTtsRateVal">0.85×</span></label>` +
     `<label class="muted small" title="How fast reply text appears">⌨ Text <select id="megaAiReveal" style="${selStyle}"><option value="slow">Slow</option><option value="normal" selected>Normal</option><option value="fast">Fast</option></select></label>` +
     `<button type="button" class="btn ghost" data-ai-act="stop" id="megaAiStop" hidden>⏹ Stop</button>` +
@@ -231,6 +238,8 @@
   chipsEl.hidden = true;
   chatEl.before(chipsEl);
 
+  const modelSel = q("#megaAiModel", bar);
+  const modelStatus = q("#megaAiModelStatus", bar);
   const personaSel = q("#megaAiPersona", bar);
   const ttsRateEl = q("#megaAiTtsRate", bar), revealSel = q("#megaAiReveal", bar);
   const REVEAL_CPS = { slow: 22, normal: 40, fast: 100 }; /* chars/sec, paced reveal */
@@ -240,11 +249,100 @@
   if (REVEAL_CPS[prefs.reveal]) revealSel.value = prefs.reveal;
   const paintRate = () => { q("#megaAiTtsRateVal", bar).textContent = clampRate(ttsRateEl.value).toFixed(2) + "×"; };
   paintRate();
-  /* Prefs carry no model any more (one Nexus AI(R) default); rewriting here
-     also drops any model saved by an older version. */
+  const validModel = (v) => /^(gemini|openai|groq):.+/.test(String(v || "")) ? String(v) : "";
+  let savedModel = validModel(prefs.model);
   const savePrefs = () => Mega.setStore("nexus2-ai-prefs",
-    { persona: personaSel.value, ttsRate: clampRate(ttsRateEl.value), reveal: revealSel.value });
+    { persona: personaSel.value, model: validModel(modelSel.value), ttsRate: clampRate(ttsRateEl.value), reveal: revealSel.value });
   savePrefs();
+
+  /* Dynamic model catalog: /api/ai/models returns Default only for guests;
+     signed-in users get every accessible Gemini/OpenAI model (non-chat ones
+     visible but disabled) plus configured Groq chat models, grouped. */
+  let modelCatalogAt = 0;
+  let modelCatalogLoading = null;
+  function renderModelCatalog(data) {
+    const groups = Array.isArray(data?.groups) ? data.groups : [];
+    modelSel.innerHTML = "";
+    for (const group of groups) {
+      const models = Array.isArray(group.models) ? group.models : [];
+      if (group.id === "default") {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = models[0]?.label || "Default — Nexus AI auto";
+        modelSel.appendChild(opt);
+        continue;
+      }
+      const og = document.createElement("optgroup");
+      const chatCount = models.filter((m) => m.chat).length;
+      og.label = models.length
+        ? `${group.label} — ${chatCount} chat / ${models.length} total`
+        : `${group.label} — unavailable`;
+      if (!models.length) {
+        const opt = document.createElement("option");
+        opt.value = ""; opt.disabled = true;
+        opt.textContent = group.error || `${group.label} models unavailable`;
+        og.appendChild(opt);
+      }
+      for (const m of models) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = m.label || m.id;
+        opt.disabled = !m.chat;
+        if (!m.chat) opt.title = "Visible from your key, but not a chat model in Nexus";
+        og.appendChild(opt);
+      }
+      modelSel.appendChild(og);
+    }
+    if (!modelSel.options.length) {
+      const opt = document.createElement("option");
+      opt.value = ""; opt.textContent = "Default — Nexus AI auto";
+      modelSel.appendChild(opt);
+    }
+    const wanted = validModel(modelSel.value) || savedModel;
+    const available = [...modelSel.options].some((o) => o.value === wanted && !o.disabled);
+    modelSel.value = available ? wanted : "";
+    savedModel = modelSel.value;
+    modelSel.disabled = !data?.canSelect;
+    const counts = Object.fromEntries(groups.filter((g) => g.id !== "default")
+      .map((g) => [g.id, `${g.label} ${(g.models || []).filter((m) => m.chat).length}/${(g.models || []).length}`]));
+    modelStatus.textContent = data?.canSelect
+      ? [counts.gemini, counts.openai, counts.groq].filter(Boolean).join(" · ") +
+        (modelSel.value ? ` · Using ${modelSel.value}` : " · Using Default")
+      : "Guest: Default only — sign in to choose models";
+    savePrefs();
+  }
+  async function loadModelCatalog(force = false) {
+    if (modelCatalogLoading) return modelCatalogLoading;
+    modelStatus.textContent = "Loading models…";
+    modelCatalogLoading = (async () => {
+      try {
+        const res = await fetch("/api/ai/models" + (force ? "?refresh=1" : ""),
+          { credentials: "same-origin", cache: "no-store" });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `Model list failed (HTTP ${res.status})`);
+        modelCatalogAt = Date.now();
+        renderModelCatalog(data);
+        return data;
+      } catch (e) {
+        renderModelCatalog({ canSelect: false, groups: [{ id: "default", label: "Default",
+          models: [{ id: "", label: "Default — Nexus AI auto", chat: true }] }] });
+        modelStatus.textContent = "Models unavailable — using Default. " + (e.message || "");
+        return null;
+      } finally { modelCatalogLoading = null; }
+    })();
+    return modelCatalogLoading;
+  }
+  modelSel.onchange = () => {
+    savedModel = validModel(modelSel.value);
+    savePrefs();
+    modelStatus.textContent = savedModel ? `Using ${savedModel}` : "Using Default — Nexus AI auto";
+    Mega.toast(savedModel ? `Nexus AI model: ${savedModel}` : "Nexus AI model: Default");
+  };
+  q("#megaAiModelsRefresh", bar).onclick = () => loadModelCatalog(true);
+  modelSel.addEventListener("focus", () => {
+    if (Date.now() - modelCatalogAt > 5 * 60000) loadModelCatalog(false);
+  });
+  loadModelCatalog(false);
   const liveToggle = q("#megaAiLive", bar);
   if (liveToggle) {
     try { liveToggle.checked = localStorage.getItem("nexus2-live-search") === "1"; } catch {}
@@ -359,7 +457,7 @@
     if (!msgs.length) { Mega.toast("Nothing to export yet"); return; }
     const firstUser = msgs.find((m) => m.role === "user");
     const title = titleHint || autoTitle(firstUser?.content);
-    const md = `# ${title}\n\n_Exported ${new Date().toLocaleString()} · Nexus AI · persona: ${personaSel.value}_\n\n` +
+    const md = `# ${title}\n\n_Exported ${new Date().toLocaleString()} · Nexus AI · model: ${modelSel.value || "Default"} · persona: ${personaSel.value}_\n\n` +
       msgs.map((m) => `## ${m.role === "user" ? "You" : "Nexus AI"}\n\n${m.content}`).join("\n\n") + "\n";
     Mega.download(`${slug(title)}-${new Date().toISOString().slice(0, 10)}.md`, md, "text/markdown");
   }
@@ -402,7 +500,7 @@
 
     refreshLocalBadge();
     const local = localAi();
-    const label = local.enabled ? "Local AI" : "";
+    const label = local.enabled && !modelSel.value ? "Local AI" : "";
     const out = bubble("Thinking…", "ai");
     const gen = chatGen;
     busy = true;
@@ -447,7 +545,7 @@
       let acc = "";
       try {
         acc = await streamChat({
-          messages: sent, persona: personaSel.value, signal: ctrl.signal,
+          messages: sent, persona: personaSel.value, model: modelSel.value, signal: ctrl.signal,
           onToken: (tok, full) => { reveal.acc = full; },
         });
       } catch (err) {
@@ -661,5 +759,7 @@
   Mega.registerCommand("Saved AI chats", openChats);
   Mega.registerCommand("⬇ Export AI chat (Markdown)", () => exportChat());
 
-  window.MegaAi = { openMemory, openPrompts, openChats, exportChat, clearChat, autoTitle, renderMd, stopReply: () => { if (activeStop) activeStop(); } };
+  window.MegaAi = { openMemory, openPrompts, openChats, exportChat, clearChat, autoTitle, renderMd,
+    refreshModels: () => loadModelCatalog(true), selectedModel: () => modelSel.value,
+    stopReply: () => { if (activeStop) activeStop(); } };
 })();
