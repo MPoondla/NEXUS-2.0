@@ -1,1006 +1,498 @@
-"use strict";
-/* Nexus 2.0 — fresh build. No npm dependencies. Node >= 18. */
 const http = require("http");
+const https = require("https");
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const crypto = require("crypto");
-const dns = require("dns").promises;
-const net = require("net");
-const { spawn } = require("child_process");
-const zlib = require("zlib");
-const NexusEmbed = require("./public/embed.js");
+const { URL } = require("url");
 
-const ROOT = __dirname;
-const PUBLIC = path.join(ROOT, "public");
-const DATA_DIR = process.env.NEXUS_DATA_DIR || path.join(ROOT, "data");
-const CODE_DIR = path.join(DATA_DIR, "code");
-const PORT = Number(process.env.PORT || 3000);
-const STARTED = Date.now();
-/* 🛡️ Nexus Anti-Abuse: crash elimination — a crash attempt never kills Nexus.
-   Log, count, keep serving. State rebuilds in-memory after any restart. */
-const crashGuard = { errors: 0, lastErrorAt: null, requests: 0, errorResponses: 0 };
-process.on("uncaughtException", (e) => { crashGuard.errors++; crashGuard.lastErrorAt = new Date().toISOString(); console.error("anti-abuse caught crash attempt:", e && e.message); });
-process.on("unhandledRejection", (e) => { crashGuard.errors++; crashGuard.lastErrorAt = new Date().toISOString(); console.error("anti-abuse caught rejection:", e && e.message); });
-fs.mkdirSync(CODE_DIR, { recursive: true });
+const port = Number(process.env.PORT) || 3000;
+const publicDir = path.join(__dirname, "public");
+const nexusPassword = process.env.NEXUS_PASSWORD || "";
+const passwordConfigured = Buffer.byteLength(nexusPassword) >= 12;
+// Stateless signed sessions: works across multiple cloud instances (no shared memory needed).
+const sessionSecret = process.env.SESSION_SECRET || crypto.createHash("sha256").update("nexus-session:" + nexusPassword).digest("hex");
 
-const env = (k) => (process.env[k] || "").trim();
-const passwordOk = () => env("NEXUS_PASSWORD").length >= 12;
-const adminOk = () => env("NEXUS_ADMIN_PASSWORD").length >= 12;
-const companionOk = () => env("NEXUS_COMPANION_TOKEN").length >= 16;
-
-/* ---------- helpers ---------- */
-function headers(res, type, extra = {}) {
-  res.writeHead(extra.status || 200, {
-    "Content-Type": type,
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Permissions-Policy": "camera=(self), microphone=(self), geolocation=()",
-    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://widgets.tradingview-widget.com; style-src 'self' 'unsafe-inline' https://widgets.tradingview-widget.com; img-src 'self' data: https:; media-src 'self' data: https:; connect-src 'self' https:; frame-src 'self' data: blob: https:; font-src 'self' data: https://widgets.tradingview-widget.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors " + (extra.frameAncestors || "'self'"),
-    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
-    "X-Permitted-Cross-Domain-Policies": "none",
-    "Cache-Control": extra.cache || "no-store",
-    ...(extra.headers || {}),
-  });
+function passwordMatches(candidate) {
+  const expected = Buffer.from(nexusPassword);
+  const provided = Buffer.from(candidate);
+  return expected.length === provided.length && crypto.timingSafeEqual(expected, provided);
 }
-const json = (res, status, obj) => { headers(res, "application/json; charset=utf-8", { status }); res.end(JSON.stringify(obj)); };
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const decodeHtml = (s) => String(s || "")
-  .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-  .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, " ")
-  .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n));
-const stripTags = (s) => decodeHtml(String(s || "").replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
-const clip = (s, n) => String(s || "").slice(0, n);
-const id = () => crypto.randomBytes(9).toString("base64url");
 
-function readBody(req, limit = 1024 * 1024) {
+function readRequestBody(req, maxBytes = 4096) {
   return new Promise((resolve, reject) => {
-    let size = 0; const chunks = [];
-    req.on("data", (c) => { size += c.length; if (size > limit) { chunks.length = 0; reject(Object.assign(new Error("🛡️ Request too large — blocked by Nexus Anti-Abuse."), { status: 413 })); } else chunks.push(c); });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
+    let body = "";
+    let size = 0;
+    let tooLarge = false;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) tooLarge = true;
+      else body += chunk.toString("utf8");
+    });
+    req.on("end", () => {
+      if (tooLarge) {
+        const error = new Error("Request body is too large.");
+        error.statusCode = 413;
+        reject(error);
+      } else {
+        resolve(body);
+      }
+    });
     req.on("error", reject);
   });
 }
-async function readJson(req, limit) {
-  const buf = await readBody(req, limit);
-  if (!buf.length) return {};
-  try { return JSON.parse(buf.toString("utf8")); } catch { throw Object.assign(new Error("Invalid JSON."), { status: 400 }); }
-}
 
-/* ================= Nexus Anti-Abuse =================
-   NO ABUSE on Nexus: generous limits for normal use (unlimited free API
-   keys/usage), hammering gets 429 + Retry-After, repeat abuse gets a
-   temporary block. Abuse log holds counts only — no secrets, IPs hashed. */
-function clientIp(req) {
-  const xff = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
-  return xff || req.socket.remoteAddress || "?";
-}
-const ipHash = (req) => crypto.createHash("sha256").update(clientIp(req)).digest("hex").slice(0, 12);
-const abuseLog = { counts: {}, recent: [] };
-const abuseStrikes = new Map(); // ipHash -> {strikes, firstAt, blockedUntil, blocks}
-function noteAbuse(req, type) {
-  abuseLog.counts[type] = (abuseLog.counts[type] || 0) + 1;
-  abuseLog.recent.unshift({ type, at: new Date().toISOString(), ip: ipHash(req) });
-  abuseLog.recent = abuseLog.recent.slice(0, 100);
-  const h = ipHash(req), now = Date.now();
-  let a = abuseStrikes.get(h);
-  if (!a || now - a.firstAt > 10 * 60000) { a = { strikes: 0, firstAt: now, blockedUntil: 0, blocks: a?.blocks || 0 }; abuseStrikes.set(h, a); }
-  a.strikes++;
-  if (a.strikes >= 8 && now >= a.blockedUntil) {
-    a.blocks++;
-    a.blockedUntil = now + Math.min(60, 5 * a.blocks) * 60000; // 5,10,15...60 min
-    a.strikes = 0; a.firstAt = now;
-    abuseLog.counts.temp_blocks = (abuseLog.counts.temp_blocks || 0) + 1;
+async function readAuthBody(req) {
+  const raw = await readRequestBody(req, 4096);
+  const text = String(raw || "").trim();
+  if (!text) return {};
+  const type = String(req.headers["content-type"] || "").toLowerCase();
+  // Accept JSON (Nexus 2-style clients) and form-urlencoded (Nexus 1 clients),
+  // regardless of a mismatched/missing Content-Type, so a partial upload can
+  // never produce "Invalid JSON" at sign-in. Values are never logged.
+  if (type.includes("application/json") || text.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed === "object") return parsed;
+    } catch { /* fall through to form parsing */ }
   }
-  if (abuseStrikes.size > 5000) abuseStrikes.clear();
+  const form = new URLSearchParams(text);
+  return { name: form.get("name") || "", password: form.get("password") || "" };
 }
-function abuseBlocked(req) {
-  const a = abuseStrikes.get(ipHash(req));
-  if (a && Date.now() < a.blockedUntil) return Math.max(1, Math.ceil((a.blockedUntil - Date.now()) / 1000));
-  return 0;
-}
-function abuse429(res, retryAfter, msg) {
-  res.setHeader("Retry-After", String(retryAfter));
-  return json(res, 429, { error: msg || "🛡️ Nexus Anti-Abuse: too many requests too fast. Slow down and retry — normal use is unlimited and free.", retryAfterSeconds: retryAfter, antiAbuse: true });
-}
-/* rate limit: fixed window per real client ip+bucket; hits feed anti-abuse */
-const buckets = new Map();
-function rateLimited(req, bucket, max, windowMs) {
-  const key = `${bucket}:${clientIp(req)}`;
-  const now = Date.now();
-  let b = buckets.get(key);
-  if (!b || now > b.reset) { b = { count: 0, reset: now + windowMs }; buckets.set(key, b); }
-  b.count++;
-  if (buckets.size > 5000) buckets.clear();
-  if (b.count > max) { if (b.count === max + 1) noteAbuse(req, "rate_limit:" + bucket); return true; }
-  return false;
-}
-/* spam/profanity filter for user content: strip links/scripts, mask abuse */
-const SPAM_WORDS = ["fuck","shit","bitch","nigger","faggot","porn","casino","viagra","free money","crypto giveaway","click here to win"];
-function cleanUserText(s, n) {
-  let t = String(s || "").replace(/<[^>]*>/g, " ").replace(/https?:\/\/\S+/gi, "[link removed]")
-    .replace(/\b(?:www\.)\S+/gi, "[link removed]").replace(/(.)\1{9,}/g, "$1$1$1").replace(/\s+/g, " ").trim();
-  for (const w of SPAM_WORDS) t = t.replace(new RegExp(w.replace(/ /g, "\\s+"), "gi"), "•••");
-  return clip(t, n);
-}
-const looksSpammy = (t) => /(.)\1{12,}/.test(t) || (t.match(/[!$€£]{4,}/g) || []).length > 2;
 
-/* ---------- sessions (stateless signed) ---------- */
-function sign(payload, secret) {
-  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const sig = crypto.createHmac("sha256", secret).update(body).digest("base64url");
-  return `${body}.${sig}`;
+function safeReturnTo(value) {
+  if (!value || !value.startsWith("/") || value.startsWith("//")) return "/";
+  const target = new URL(value, "http://localhost");
+  if (!["/", "/embed", "/embed/", "/standalone", "/standalone.html", "/game", "/game.html", "/tools", "/tools.html", "/stocks", "/stocks.html", "/why", "/why.html", "/flagship", "/flagship.html", "/playground", "/playground.html", "/reality", "/reality.html", "/store", "/store.html", "/drift", "/drift.html", "/thoughtmap", "/thoughtmap.html", "/builder", "/builder.html", "/developers", "/developers.html", "/facility", "/facility.html", "/view"].includes(target.pathname)) return "/";
+  return `${target.pathname}${target.search}`;
 }
-function verify(token, secret) {
-  if (!token || !secret) return null;
-  const [body, sig] = String(token).split(".");
-  if (!body || !sig) return null;
-  const want = crypto.createHmac("sha256", secret).update(body).digest("base64url");
-  const a = Buffer.from(sig), b = Buffer.from(want);
+
+function sendPasswordSetupError(res) {
+  res.writeHead(503, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Robots-Tag": "noindex, nofollow",
+  });
+  res.end("<!doctype html><meta charset=utf-8><title>Sign-in setup required</title><h1>Sign-in setup required</h1><p>The site owner must set NEXUS_PASSWORD to at least 12 characters on the server before this site can be used.</p>");
+}
+
+function readCookies(req) {
+  return (req.headers.cookie || "").split(";").reduce((cookies, part) => {
+    const separator = part.indexOf("=");
+    if (separator > 0) {
+      const name = part.slice(0, separator).trim();
+      const value = part.slice(separator + 1).trim();
+      try {
+        cookies[name] = decodeURIComponent(value);
+      } catch {
+        cookies[name] = "";
+      }
+    }
+    return cookies;
+  }, {});
+}
+
+function signSession(name, expiresAt) {
+  const payload = Buffer.from(JSON.stringify({ name, expiresAt })).toString("base64url");
+  const sig = crypto.createHmac("sha256", sessionSecret).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+function getSession(req) {
+  const token = readCookies(req).messi_session;
+  if (!token || !token.includes(".")) return null;
+  const [payload, sig] = token.split(".");
+  const expected = crypto.createHmac("sha256", sessionSecret).update(payload).digest("base64url");
+  const a = Buffer.from(sig), b = Buffer.from(expected);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  try { const p = JSON.parse(Buffer.from(body, "base64url").toString()); return p.exp > Date.now() ? p : null; } catch { return null; }
-}
-function cookies(req) {
-  const out = {};
-  for (const part of String(req.headers.cookie || "").split(";")) {
-    const i = part.indexOf("="); if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
-  }
-  return out;
-}
-const isHttps = (req) => String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim() === "https" || req.socket.encrypted;
-function setCookie(req, res, name, value, maxAgeSec) {
-  const https = isHttps(req);
-  const parts = [`${name}=${encodeURIComponent(value)}`, "Path=/", "HttpOnly", `Max-Age=${maxAgeSec}`];
-  if (https) parts.push("Secure", "SameSite=None", "Partitioned"); else parts.push("SameSite=Lax");
-  const prev = res.getHeader("Set-Cookie");
-  res.setHeader("Set-Cookie", prev ? [].concat(prev, parts.join("; ")) : parts.join("; "));
-}
-const sessionOf = (req) => passwordOk() ? verify(cookies(req).nexus2_session, env("NEXUS_PASSWORD")) : null;
-const adminOf = (req) => adminOk() ? verify(cookies(req).nexus2_admin, env("NEXUS_ADMIN_PASSWORD")) : null;
-function secretEquals(given, expected) {
-  const a = crypto.createHash("sha256").update(String(given || "").trim()).digest();
-  const b = crypto.createHash("sha256").update(String(expected || "").trim()).digest();
-  return crypto.timingSafeEqual(a, b);
+  try {
+    const session = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (!session.expiresAt || session.expiresAt <= Date.now()) return null;
+    return session;
+  } catch { return null; }
 }
 
-/* ---------- storage (ephemeral on free hosts) ---------- */
-function readStore(name, fallback) {
-  try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, name), "utf8")); } catch { return fallback; }
+function setSessionCookie(req, res, sessionId, maxAge) {
+  const isHttps = req.socket.encrypted || String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim() === "https";
+  const sameSite = isHttps ? "None" : "Lax";
+  const secure = isHttps ? "; Secure" : "";
+  const partitioned = isHttps ? "; Partitioned" : "";
+  const cookie = `messi_session=${encodeURIComponent(sessionId)}; HttpOnly; Path=/; SameSite=${sameSite}; Max-Age=${maxAge}${secure}${partitioned}`;
+  const existing = res.getHeader("Set-Cookie");
+  res.setHeader("Set-Cookie", existing ? [].concat(existing, cookie) : cookie);
 }
-function writeStore(name, value) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = path.join(DATA_DIR, name + ".tmp");
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
-  fs.renameSync(tmp, path.join(DATA_DIR, name));
+
+function sendJson(res, status, value) {
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  res.end(JSON.stringify(value));
 }
-/* ================= 🚀 Launch: guest mode, analytics, feedback =================
-   Guest mode DEFAULT ON (Murali: get first 100 users). Turn OFF in
-   Tools -> unlock admin -> Launch tab -> Guest mode toggle, or set host env
-   NEXUS_GUEST_MODE=off (env overrides the Tools toggle). Guests only reach
-   the allowlists below; everything else stays sign-in/admin locked. */
-function settingsStore() { const s = readStore("settings.json", {}); return (s && typeof s === "object" && !Array.isArray(s)) ? s : {}; }
-function guestModeState() {
-  const e = env("NEXUS_GUEST_MODE").toLowerCase();
-  if (["off", "0", "false", "no"].includes(e)) return { enabled: false, source: "env" };
-  if (["on", "1", "true", "yes"].includes(e)) return { enabled: true, source: "env" };
-  const s = settingsStore();
-  return { enabled: s.guestMode !== false, source: typeof s.guestMode === "boolean" ? "settings" : "default" };
-}
-const GUEST_PAGES = new Set(["/", "/embed", "/embed/", "/standalone", "/game", "/games", "/search", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/story", "/developers", "/stocks", "/view"]);
-function guestPageAllowed(p) { return GUEST_PAGES.has(p) || p.startsWith("/flagship/") || p.startsWith("/playground/") || p.startsWith("/reality/") || p.startsWith("/store/"); }
-function guestApiAllowed(p) {
-  if (["/api/me", "/api/search", "/api/search-index/status", "/api/reader", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/ai/models", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon", "/api/geocode"].includes(p)) return true;
-  return p.startsWith("/api/flagship/");
-}
-/* Aggregate-only analytics: counts + hashed-IP-per-day uniques. No tracking
-   cookies, no raw IPs, no search/AI text stored. Capped sizes. */
-function analyticsStore() {
-  const a = readStore("analytics.json", null);
-  const base = { visits: 0, uniques: {}, guestSearches: 0, aiCalls: 0, guestAiCalls: 0, features: {}, refs: {}, days: {} };
-  return (a && typeof a === "object" && !Array.isArray(a)) ? { ...base, ...a } : base;
-}
-function saveAnalytics(a) {
-  const uk = Object.keys(a.uniques || {}).sort(); while (uk.length > 14) delete a.uniques[uk.shift()];
-  for (const d of Object.keys(a.uniques)) a.uniques[d] = (a.uniques[d] || []).slice(-5000);
-  a.features = Object.fromEntries(Object.entries(a.features || {}).sort((x, y) => y[1] - x[1]).slice(0, 60));
-  a.refs = Object.fromEntries(Object.entries(a.refs || {}).sort((x, y) => y[1] - x[1]).slice(0, 30));
-  const dk = Object.keys(a.days || {}).sort(); while (dk.length > 60) delete a.days[dk.shift()];
-  writeStore("analytics.json", a);
-}
-const dayKey = () => new Date().toISOString().slice(0, 10);
-function analyticsDay(a) { const d = dayKey(); a.days[d] = a.days[d] || { visits: 0, guestSearches: 0, aiCalls: 0 }; return a.days[d]; }
-function noteAnalytics(fn) { try { const a = analyticsStore(); fn(a, analyticsDay(a)); saveAnalytics(a); } catch {} }
-function noteVisit(req, ref) {
-  noteAnalytics((a, day) => {
-    a.visits++; day.visits++;
-    const d = dayKey();
-    const h = crypto.createHash("sha256").update(d + ":" + clientIp(req)).digest("hex").slice(0, 16);
-    a.uniques[d] = a.uniques[d] || [];
-    if (!a.uniques[d].includes(h) && a.uniques[d].length < 5000) a.uniques[d].push(h);
-    const r = clip(String(ref || "").toLowerCase().replace(/[^a-z0-9_-]/g, ""), 30);
-    if (r) a.refs[r] = (a.refs[r] || 0) + 1;
+
+function sendFile(res, filePath, contentType) {
+  fs.readFile(filePath, (error, data) => {
+    if (error) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Not found");
+      return;
+    }
+    res.writeHead(200, {
+      "Content-Type": contentType,
+      "Cache-Control": "no-cache",
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.end(data);
   });
 }
-function audit(action, detail = "") {
-  const log = readStore("audit.json", []);
-  log.unshift({ at: new Date().toISOString(), action, detail: clip(detail, 300) });
-  writeStore("audit.json", log.slice(0, 300));
+
+function sendPrivatePage(res, filePath, session) {
+  fs.readFile(filePath, "utf8", (error, html) => {
+    if (error) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Not found");
+      return;
+    }
+    const authData = session ? { name: session.name || "" } : null;
+    const authState = `<script>window.NEXUS_AUTH=${JSON.stringify(authData).replace(/</g, "\\u003c")};</script>`;
+    html = html.replace("</head>", `${authState}</head>`);
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex, nofollow",
+      "Referrer-Policy": "no-referrer",
+    });
+    res.end(html);
+  });
 }
 
-/* ---------- search (Bing) ---------- */
-async function fetchText(url, { timeout = 15000, limit = 2 * 1024 * 1024 } = {}) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), timeout);
+function fetchText(url, timeout = 10000) {
+  return new Promise((resolve, reject) => {
+    const request = https.get(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+    }, (response) => {
+      if (response.statusCode !== 200) {
+        response.resume();
+        reject(new Error(`Search provider returned ${response.statusCode}`));
+        return;
+      }
+      let html = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk) => { html += chunk; });
+      response.on("end", () => resolve(html));
+    });
+    request.setTimeout(timeout, () => {
+      request.destroy(new Error("Search provider timed out"));
+    });
+    request.on("error", reject);
+  });
+}
+
+function decodeHtml(value) {
+  return value
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, "\"")
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/<[^>]*>/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function getDomain(value) {
   try {
-    const r = await fetch(url, { signal: ctrl.signal, redirect: "follow", headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36", "Accept-Language": "en-US,en;q=0.9" } });
-    const buf = Buffer.from(await r.arrayBuffer());
-    return { status: r.status, text: buf.slice(0, limit).toString("utf8"), finalUrl: r.url };
-  } finally { clearTimeout(t); }
+    return new URL(value).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
 }
-function unwrapBingUrl(raw) {
-  let url = decodeHtml(String(raw || ""));
+
+function decodeBingUrl(value) {
   try {
-    const u = new URL(url);
-    if (!/(^|\.)bing\.com$/i.test(u.hostname)) return url;
-    const target = u.searchParams.get("u") || u.searchParams.get("url") || u.searchParams.get("r") || "";
-    if (!target) return url;
-    if (/^https?:\/\//i.test(target)) return target;
-    // Bing ck/a: u=a1<base64url of real URL> (a1 prefix), sometimes plain base64
-    let b64 = target.replace(/^a1/i, "").replace(/-/g, "+").replace(/_/g, "/");
-    while (b64.length % 4) b64 += "=";
-    const decoded = Buffer.from(b64, "base64").toString("utf8");
-    if (/^https?:\/\//i.test(decoded)) return decoded;
-    const plain = decodeURIComponent(target);
-    if (/^https?:\/\//i.test(plain)) return plain;
-  } catch {}
-  return url;
+    const url = new URL(value);
+    if (url.hostname !== "www.bing.com" && url.hostname !== "bing.com") return value;
+    const encoded = url.searchParams.get("u");
+    if (!encoded) return value;
+    const base64 = encoded.replace(/-/g, "+").replace(/_/g, "/");
+    const decoded = Buffer.from(base64.slice(2), "base64").toString("utf8");
+    return /^https?:\/\//i.test(decoded) ? decoded : value;
+  } catch {
+    return value;
+  }
 }
-const SITE_NAMES = { "en.wikipedia.org": "Wikipedia", "wikipedia.org": "Wikipedia", "youtube.com": "YouTube", "youtu.be": "YouTube", "reddit.com": "Reddit", "github.com": "GitHub", "amazon.com": "Amazon", "play.google.com": "Google Play", "news.google.com": "Google News", "x.com": "X", "twitter.com": "X", "facebook.com": "Facebook", "instagram.com": "Instagram", "tiktok.com": "TikTok", "bbc.com": "BBC", "bbc.co.uk": "BBC", "cnn.com": "CNN", "nytimes.com": "The New York Times", "theverge.com": "The Verge", "arstechnica.com": "Ars Technica" };
-function siteNameFor(domain) {
-  const d = String(domain || "").toLowerCase();
-  if (SITE_NAMES[d]) return SITE_NAMES[d];
-  const base = d.replace(/^(www|m|en|news|blog|shop|store)\./, "").split(".")[0] || d;
-  return base ? base.charAt(0).toUpperCase() + base.slice(1) : "Web";
-}
-function extractDate(text) {
-  const t = String(text || "");
-  const rel = t.match(/\b(\d+)\s+(minute|hour|day|week|month|year)s?\s+ago\b/i);
-  if (rel) return rel[0];
-  const abs = t.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},\s+20\d{2}\b/);
-  if (abs) return abs[0];
-  const iso = t.match(/\b20\d{2}-\d{2}-\d{2}\b/);
-  return iso ? iso[0] : "";
-}
-function parseWeb(html) {
-  const out = []; const seen = new Set();
-  const blocks = html.split(/<li class="b_algo"/i).slice(1);
-  for (const block of blocks) {
-    const link = block.match(/<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
-    if (!link) continue;
-    const url = unwrapBingUrl(link[1]);
+
+function parseBing(html) {
+  const results = [];
+  const seen = new Set();
+  const liPattern = /<li class="b_algo"[\s\S]*?<\/li>/gi;
+  let block;
+
+  while ((block = liPattern.exec(html)) !== null) {
+    const linkMatch = block[0].match(/<h2[^>]*>\s*<a[^>]+href="([^"]+)"/i);
+    if (!linkMatch) continue;
+
+    const titleMatch = block[0].match(/<h2[^>]*>\s*<a[^>]*>([\s\S]*?)<\/a>/i);
+    const snippetMatch = block[0].match(/<p[^>]*>([\s\S]*?)<\/p>/i);
+    let url = decodeHtml(linkMatch[1].replace(/&amp;/g, "&"));
+    url = decodeBingUrl(url);
+
+    if (url.startsWith("/")) {
+      try { url = new URL(url, "https://www.bing.com").toString(); } catch {}
+    }
     if (!/^https?:\/\//i.test(url) || seen.has(url)) continue;
-    const snip = block.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
-    seen.add(url);
-    let domain = ""; try { domain = new URL(url).hostname.replace(/^www\./, ""); } catch {}
-    const snippet = snip ? stripTags(snip[1]) : "";
-    out.push({ title: stripTags(link[2]), url, domain, siteName: siteNameFor(domain), date: extractDate(stripTags(block.slice(0, 2500))), snippet });
-    if (out.length >= 12) break;
-  }
-  return out;
-}
-function parseImages(html) {
-  const out = []; const seen = new Set();
-  for (const m of html.matchAll(/m="({&quot;[\s\S]*?})"/g)) {
-    try {
-      const meta = JSON.parse(decodeHtml(m[1]));
-      if (!/^https?:\/\//i.test(meta.murl || "") || seen.has(meta.murl)) continue;
-      seen.add(meta.murl);
-      const pageUrl = unwrapBingUrl(meta.purl || meta.murl);
-      out.push({ title: meta.t || "Image", url: pageUrl, image: meta.turl || meta.murl, domain: (() => { try { return new URL(pageUrl).hostname.replace(/^www\./, ""); } catch { return ""; } })() });
-      if (out.length >= 24) break;
-    } catch {}
-  }
-  return out;
-}
-function parseDdgLite(html) {
-  const out = []; const seen = new Set();
-  const linkRe = /<a[^>]+class=['"]result-link['"][^>]+href=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/a>/gi;
-  const snipRe = /<td class=['"]result-snippet['"]>([\s\S]*?)<\/td>/gi;
-  const snippets = [...html.matchAll(snipRe)].map((m) => stripTags(m[1]));
-  let i = 0;
-  for (const m of html.matchAll(linkRe)) {
-    let url = decodeHtml(m[1]);
-    try {
-      const u = new URL(url, "https://lite.duckduckgo.com");
-      const uddg = u.searchParams.get("uddg");
-      if (uddg) url = uddg;
-    } catch {}
-    if (!/^https?:\/\//i.test(url) || seen.has(url)) { i++; continue; }
-    seen.add(url);
-    let domain = ""; try { domain = new URL(url).hostname.replace(/^www\./, ""); } catch {}
-    out.push({ title: stripTags(m[2]), url, domain, siteName: siteNameFor(domain), date: extractDate(snippets[i] || ""), snippet: snippets[i] || "" });
-    i++;
-    if (out.length >= 12) break;
-  }
-  return out;
-}
-const webSearchCache = new Map();
-const geocodeCache = new Map(); // key -> {at, results, source}
-const SEARCH_TYPES = {
-  web: { suffix: "" },
-  images: { suffix: "" },
-  videos: { suffix: " video youtube vimeo watch", prefer: /(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|twitch\.tv)/i },
-  news: { suffix: " latest news today", prefer: /(news|bbc\.|cnn\.|reuters\.|apnews\.|nytimes\.|theverge\.|techcrunch\.)/i },
-  shopping: { suffix: " buy online price amazon ebay walmart", prefer: /(amazon\.|ebay\.|walmart\.com|target\.com|bestbuy\.com|etsy\.com|shopify\.com)/i },
-  shortvideos: { suffix: " youtube shorts tiktok reels", prefer: /(youtube\.com\/shorts|tiktok\.com|instagram\.com\/reel)/i },
-  maps: { suffix: " map directions address", prefer: /(openstreetmap\.org|google\.[a-z.]+\/maps|maps\.google|bing\.com\/maps|mapquest\.)/i },
-};
 
-/* News tab: real headlines from Google News RSS (no key), Bing/DDG fallback.
-   Images tab: Bing images first, Openverse (openly licensed) fallback. */
-function parseNewsRss(xml) {
-  const out = []; const seen = new Set();
-  for (const m of String(xml || "").matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
-    const block = m[1];
-    const pick = (tag) => { const x = block.match(new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">", "i")); return x ? stripTags(x[1].replace(/<!\[CDATA\[|\]\]>/g, "")) : ""; };
-    let url = pick("link"); const title = pick("title");
-    if (!/^https?:\/\//i.test(url) || !title || seen.has(url)) continue;
     seen.add(url);
-    const source = pick("source");
-    let domain = ""; try { domain = new URL(url).hostname.replace(/^www\./, ""); } catch {}
-    const pub = pick("pubDate");
-    out.push({ title, url, domain, siteName: source || siteNameFor(domain),
-      date: pub ? new Date(pub).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "",
-      snippet: stripTags(pick("description")).slice(0, 280), source: "News RSS" });
-    if (out.length >= 14) break;
-  }
-  return out;
-}
-async function newsSearch(q) {
-  try {
-    const u = "https://news.google.com/rss/search?q=" + encodeURIComponent(q) + "&hl=en-US&gl=US&ceid=US:en";
-    const { text } = await fetchText(u, { timeout: 10000, limit: 1000000 });
-    return parseNewsRss(text);
-  } catch { return []; }
-}
-async function openverseImages(q) {
-  try {
-    const u = "https://api.openverse.org/v1/images/?q=" + encodeURIComponent(q) + "&page_size=24&license_type=all";
-    const { text } = await fetchText(u, { timeout: 10000, limit: 1000000 });
-    const data = JSON.parse(text);
-    return (data.results || []).filter((r) => /^https?:\/\//i.test(r.url || "")).map((r) => ({
-      title: r.title || "Image", url: r.foreign_landing_url || r.url, image: r.thumbnail || r.url,
-      domain: (() => { try { return new URL(r.foreign_landing_url || r.url).hostname.replace(/^www\./, ""); } catch { return ""; } })(),
-      source: "Openverse",
-    })).slice(0, 24);
-  } catch { return []; }
-}
-async function search(q, type = "web", page = 1) {
-  if (!SEARCH_TYPES[type]) type = "web";
-  const key = type + "|" + page + "|" + q.toLowerCase();
-  const hit = webSearchCache.get(key);
-  if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.results;
-  let results = [];
-  if (type === "news") results = await newsSearch(q);
-  if (!results.length) try {
-    const u = new URL(type === "images" ? "https://www.bing.com/images/search" : "https://www.bing.com/search");
-    u.searchParams.set("q", q + SEARCH_TYPES[type].suffix); u.searchParams.set("count", "20");
-    u.searchParams.set("first", String((Math.max(1, page) - 1) * 20 + 1));
-    const { text } = await fetchText(u.toString(), { timeout: 12000 });
-    results = type === "images" ? parseImages(text) : parseWeb(text);
-  } catch {}
-  if (!results.length && type === "images") results = await openverseImages(q);
-  if (!results.length && type !== "images") {
-    // Bing blocked/empty (common from cloud IPs) -> DuckDuckGo Lite fallback
-    try {
-      const { text } = await fetchText("https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(q + SEARCH_TYPES[type].suffix), { timeout: 12000 });
-      results = parseDdgLite(text);
-    } catch {}
-  }
-  ensureIndexWarm();
-  results = mergeIndexedResults(q, results, type);
-  if (results.length && SEARCH_TYPES[type].prefer) {
-    const pref = SEARCH_TYPES[type].prefer;
-    results = [...results.filter((r) => pref.test(r.url)), ...results.filter((r) => !pref.test(r.url))];
-  }
-  if (results.length) {
-    webSearchCache.set(key, { at: Date.now(), results });
-    if (webSearchCache.size > 200) webSearchCache.delete(webSearchCache.keys().next().value);
+    results.push({
+      title: decodeHtml(titleMatch ? titleMatch[1] : getDomain(url)),
+      url,
+      domain: getDomain(url),
+      snippet: decodeHtml(snippetMatch ? snippetMatch[1] : ""),
+    });
   }
   return results;
 }
-/* lightweight search suggestions (DuckDuckGo autocomplete, Wikipedia fallback) */
-const suggestCache = new Map();
-async function searchSuggestions(q) {
-  const key = q.toLowerCase();
-  const hit = suggestCache.get(key);
-  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.items;
-  let items = [];
-  try {
-    const { text } = await fetchText("https://duckduckgo.com/ac/?q=" + encodeURIComponent(q) + "&type=list", { timeout: 6000, limit: 200000 });
-    const data = JSON.parse(text);
-    if (Array.isArray(data) && Array.isArray(data[1])) items = data[1].filter((s) => typeof s === "string");
-  } catch {}
-  if (!items.length) {
+
+function parseBingImages(html) {
+  const results = [];
+  const seen = new Set();
+  const pattern = /<a\b[^>]*class="iusc"[^>]*\bm="([^"]+)"[^>]*>/gi;
+  let match;
+
+  while ((match = pattern.exec(html)) !== null && results.length < 20) {
+    let metadata;
     try {
-      const { text } = await fetchText("https://en.wikipedia.org/w/api.php?action=opensearch&limit=8&format=json&search=" + encodeURIComponent(q), { timeout: 6000, limit: 200000 });
-      const data = JSON.parse(text);
-      if (Array.isArray(data) && Array.isArray(data[1])) items = data[1].filter((s) => typeof s === "string");
-    } catch {}
-  }
-  items = items.slice(0, 8);
-  suggestCache.set(key, { at: Date.now(), items });
-  if (suggestCache.size > 300) suggestCache.delete(suggestCache.keys().next().value);
-  return items;
-}
-
-
-/* ---------- 🕷️ Nexus crawler + small stored index ----------
-   Honest small scale: Nexus crawls a seed/sitemap set (robots-aware,
-   SSRF-safe, capped) into data/search-index.json and merges ranked index
-   hits with the multi-source web results. This is not a Google-scale index;
-   free-host storage can reset, and a bundled seed keeps it useful at once. */
-const INDEX_MAX_DOCS = 5000;
-const INDEX_DEFAULT_SEEDS = [
-  "https://en.wikipedia.org/wiki/Search_engine",
-  "https://en.wikipedia.org/wiki/Nvidia",
-  "https://en.wikipedia.org/wiki/KLA_Corporation",
-  "https://www.nasa.gov/",
-  "https://developer.mozilla.org/en-US/docs/Web",
-  "https://www.openstreetmap.org/",
-  "https://www.bbc.com/news",
-  "https://www.khanacademy.org/",
-  "https://archive.org/",
-  "https://example.com/",
-];
-let indexCrawlRunning = null;
-function indexSeedDocs() {
-  try {
-    const seed = JSON.parse(fs.readFileSync(path.join(ROOT, "search-index-seed.json"), "utf8"));
-    return Array.isArray(seed.documents) ? seed.documents : [];
-  } catch { return []; }
-}
-function normalizeIndexDoc(doc) {
-  const url = String(doc?.url || "").trim();
-  if (!/^https?:\/\//i.test(url) && !url.startsWith("/")) return null;
-  const title = clip(stripTags(doc.title || url), 180);
-  const description = clip(stripTags(doc.description || doc.snippet || ""), 500);
-  const text = clip(stripTags(doc.text || description), 5000);
-  let domain = "Nexus";
-  try { domain = url.startsWith("/") ? "Nexus" : new URL(url).hostname.replace(/^www\./, ""); } catch {}
-  return { url, title, description, snippet: clip(description || text, 320), text, domain,
-    siteName: clip(doc.siteName || (domain === "Nexus" ? "Nexus" : siteNameFor(domain)), 80),
-    date: clip(doc.date || "", 40), source: clip(doc.source || "seed", 40),
-    crawledAt: doc.crawledAt || null };
-}
-function canonicalIndexKey(rawUrl) {
-  const url = String(rawUrl || "").trim();
-  if (url.startsWith("/")) return url.replace(/\/$/, "") || "/";
-  try {
-    const u = new URL(url);
-    u.hash = "";
-    for (const k of [...u.searchParams.keys()]) if (/^(utm_|fbclid|gclid|ref$)/i.test(k)) u.searchParams.delete(k);
-    u.hostname = u.hostname.replace(/^www\./, "");
-    return (u.origin + u.pathname.replace(/\/$/, "") + (u.search || "")).toLowerCase();
-  } catch { return url.toLowerCase(); }
-}
-let searchIndexCache = null;
-function loadSearchIndex() {
-  if (searchIndexCache) return searchIndexCache;
-  const stored = readStore("search-index.json", null);
-  const docs = new Map();
-  for (const doc of indexSeedDocs()) { const d = normalizeIndexDoc(doc); if (d) docs.set(canonicalIndexKey(d.url), d); }
-  if (stored && Array.isArray(stored.documents)) {
-    for (const doc of stored.documents) { const d = normalizeIndexDoc(doc); if (d) docs.set(canonicalIndexKey(d.url), d); }
-  }
-  searchIndexCache = { documents: [...docs.values()].slice(-INDEX_MAX_DOCS),
-    lastCrawledAt: stored?.lastCrawledAt || null, lastCrawl: stored?.lastCrawl || null };
-  return searchIndexCache;
-}
-function saveSearchIndex(index) {
-  searchIndexCache = index;
-  writeStore("search-index.json", { documents: index.documents.slice(-INDEX_MAX_DOCS),
-    lastCrawledAt: index.lastCrawledAt || null, lastCrawl: index.lastCrawl || null });
-}
-function indexTokens(text) {
-  return String(text || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-    .split(/[^a-z0-9]+/).filter((t) => t.length > 1 && !["the","and","for","with","that","this","from","are","was","were","you","your"].includes(t));
-}
-
-/* Ranking quality: trusted-domain boost, freshness, and a spam/low-quality
-   demotion (never a hard hide) for keyword stuffing, parked/thin pages,
-   shouty titles and suspicious hosts. Applied to index + merged results. */
-const TRUSTED_DOMAINS = /(^|\.)(wikipedia\.org|nasa\.gov|who\.int|un\.org|bbc\.(com|co\.uk)|reuters\.com|apnews\.com|nytimes\.com|theguardian\.com|mozilla\.org|github\.com|stackoverflow\.com|khanacademy\.org|archive\.org|openstreetmap\.org|weather\.gov|usgs\.gov|cdc\.gov|nih\.gov|esa\.int|britannica\.com|nationalgeographic\.com|loc\.gov|data\.gov|worldbank\.org|arxiv\.org|pubmed\.ncbi\.nlm\.nih\.gov|mayoclinic\.org|healthline\.com|investopedia\.com|tradingview\.com|espn\.com|imdb\.com|youtube\.com|reddit\.com)$/i;
-const SUSPICIOUS_TLD = /\.(xyz|top|click|loan|work|party|review|zip|mov|country|kim|men|date|faith|racing|win|bid|stream|download|gq|cf|tk|ml|ga)$/i;
-function spamScore(r) {
-  let score = 0;
-  const title = String(r.title || ""), snippet = String(r.snippet || r.description || ""), url = String(r.url || "");
-  let domain = String(r.domain || "");
-  try { if (!domain && /^https?:/.test(url)) domain = new URL(url).hostname; } catch {}
-  if (SUSPICIOUS_TLD.test(domain)) score += 14;
-  if ((domain.match(/\./g) || []).length >= 3) score += 6;
-  if (url.length > 180) score += 5;
-  if (/domain (is )?for sale|parked (domain|page)|buy this domain|this domain may be for sale/i.test(title + " " + snippet)) score += 30;
-  if (snippet.length < 40 && !url.startsWith("/")) score += 7;
-  const words = (title + " " + snippet).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
-  if (words.length > 18) {
-    const freq = {};
-    for (const w of words) freq[w] = (freq[w] || 0) + 1;
-    const top = Math.max(...Object.values(freq));
-    if (top / words.length > 0.16) score += 12; // keyword stuffing
-  }
-  const letters = title.replace(/[^A-Za-z]/g, "");
-  if (letters.length > 12 && letters.replace(/[^A-Z]/g, "").length / letters.length > 0.75) score += 8;
-  if ((title.match(/!/g) || []).length >= 3) score += 6;
-  if (/\b(free money|casino bonus|crypto giveaway|miracle cure|you won|claim your prize)\b/i.test(title + " " + snippet)) score += 16;
-  return score;
-}
-function qualityBoost(r) {
-  let boost = 0;
-  const domain = String(r.domain || "");
-  if (TRUSTED_DOMAINS.test(domain) || /\.gov$|\.edu$|\.int$/.test(domain)) boost += 10;
-  if (String(r.url || "").startsWith("/")) boost += 6;
-  const when = Date.parse(r.crawledAt || r.date || "");
-  if (when) {
-    const days = (Date.now() - when) / 86400000;
-    if (days < 2) boost += 7; else if (days < 14) boost += 4; else if (days < 90) boost += 2;
-  }
-  if (/\b(today|latest|breaking)\b/i.test(String(r.date || ""))) boost += 3;
-  return boost - spamScore(r);
-}
-function searchNexusIndex(q, limit = 8) {
-  const terms = [...new Set(indexTokens(q))];
-  if (!terms.length) return [];
-  const index = loadSearchIndex();
-  const phrase = String(q || "").trim().toLowerCase();
-  const docFreq = new Map(terms.map((t) => [t, 0]));
-  const prepared = index.documents.map((doc) => {
-    const fields = { title: indexTokens(doc.title), description: indexTokens(doc.description),
-      text: indexTokens(doc.text), url: indexTokens(doc.url) };
-    for (const term of terms) {
-      if (fields.title.includes(term) || fields.description.includes(term) || fields.text.includes(term)) docFreq.set(term, docFreq.get(term) + 1);
-    }
-    return { doc, fields };
-  });
-  const scored = [];
-  for (const { doc, fields } of prepared) {
-    let score = 0, matched = 0;
-    for (const term of terms) {
-      const idf = Math.log(1 + (prepared.length + 1) / (1 + (docFreq.get(term) || 0)));
-      const count = (arr) => arr.filter((x) => x === term).length;
-      const part = count(fields.title) * 8 + count(fields.description) * 4 + Math.min(count(fields.text), 8) + count(fields.url) * 3;
-      if (part) matched++;
-      score += part * idf;
-    }
-    if (!matched) continue;
-    if (phrase.length > 2 && (doc.title + " " + doc.description).toLowerCase().includes(phrase)) score += 18;
-    score *= 0.55 + 0.45 * (matched / terms.length);
-    if (doc.url.startsWith("/")) score += 2; // Nexus pages are first-party answers
-    score += qualityBoost(doc);
-    scored.push({ ...doc, text: undefined, source: "Nexus index", indexed: true, indexScore: +score.toFixed(2) });
-  }
-  return scored.sort((a, b) => b.indexScore - a.indexScore).slice(0, limit);
-}
-function mergeIndexedResults(q, results, type) {
-  if (type !== "web") return results;
-  const indexed = searchNexusIndex(q, 8);
-  if (!indexed.length) return results;
-  const byUrl = new Map();
-  results.forEach((r, i) => byUrl.set(canonicalIndexKey(r.url), { ...r, _rank: 100 - i * 5 + qualityBoost(r) }));
-  for (const doc of indexed) {
-    const key = canonicalIndexKey(doc.url);
-    const scaled = Math.min(96, 34 + doc.indexScore * 2.2);
-    if (byUrl.has(key)) {
-      const hit = byUrl.get(key);
-      byUrl.set(key, { ...hit, indexed: true, source: hit.source || "Web + Nexus index", _rank: Math.max(hit._rank, scaled) + 4 });
-    } else byUrl.set(key, { ...doc, _rank: scaled });
-  }
-  return [...byUrl.values()].sort((a, b) => b._rank - a._rank).slice(0, 14)
-    .map(({ _rank, text, ...r }) => r);
-}
-const robotsCache = new Map();
-async function crawlAllowed(rawUrl) {
-  let u; try { u = new URL(rawUrl); } catch { return false; }
-  const origin = u.origin;
-  if (!robotsCache.has(origin)) {
-    let rules = [];
-    try {
-      const page = await fetchPublicPage(origin + "/robots.txt", { timeout: 6000, limit: 200000 });
-      let agents = [];
-      for (const line of page.text.split(/\r?\n/)) {
-        const clean = line.replace(/#.*$/, "").trim();
-        const m = clean.match(/^(user-agent|disallow|allow)\s*:\s*(.*)$/i);
-        if (!m) continue;
-        const key = m[1].toLowerCase(), value = m[2].trim();
-        if (key === "user-agent") agents = [value.toLowerCase()];
-        else if (agents.includes("*") || agents.includes("nexusbot")) rules.push({ type: key, path: value });
-      }
-    } catch {}
-    robotsCache.set(origin, rules);
-  }
-  const rules = robotsCache.get(origin).filter((r) => r.path && u.pathname.startsWith(r.path))
-    .sort((a, b) => b.path.length - a.path.length);
-  return !rules.length || rules[0].type === "allow";
-}
-function extractCrawlLinks(html, baseUrl) {
-  const links = [];
-  for (const m of String(html || "").matchAll(/<a[^>]+href=["']([^"'#]+)["']/gi)) {
-    try {
-      const href = new URL(decodeHtml(m[1]), baseUrl);
-      href.hash = "";
-      if (!/^https?:$/.test(href.protocol)) continue;
-      if (/\.(png|jpe?g|gif|webp|svg|ico|pdf|zip|mp4|mp3|css|js|json|xml)$/i.test(href.pathname)) continue;
-      if (!links.includes(href.toString())) links.push(href.toString());
-      if (links.length >= 80) break;
-    } catch {}
-  }
-  return links;
-}
-async function crawlNexusIndex({ seeds, maxPages = 60 } = {}) {
-  if (indexCrawlRunning) return indexCrawlRunning;
-  const run = (async () => {
-    const startedAt = new Date().toISOString();
-    const envSeeds = env("NEXUS_INDEX_SEEDS").split(",").map((x) => NexusEmbed.normalize(x)).filter(Boolean);
-    const queue = [...new Set([...(Array.isArray(seeds) && seeds.length ? seeds : []), ...envSeeds, ...INDEX_DEFAULT_SEEDS]
-      .map((x) => NexusEmbed.normalize(x)).filter(Boolean))];
-    const seedHosts = new Set(queue.map((x) => { try { return new URL(x).hostname; } catch { return ""; } }));
-    const queued = new Set(queue), visited = new Set();
-    const index = loadSearchIndex();
-    const docs = new Map(index.documents.map((d) => [d.url, d]));
-    let fetched = 0, skippedRobots = 0, failed = 0;
-    // Sitemap discovery for each seed origin (bounded, robots-aware,
-    // follows one level of sitemap-index files, keeps <lastmod> freshness).
-    const lastmodByUrl = new Map();
-    async function harvestSitemap(sitemapUrl, depth) {
-      if (queue.length >= maxPages * 3 || depth > 1) return;
-      if (!(await crawlAllowed(sitemapUrl))) return;
-      const page = await fetchPublicPage(sitemapUrl, { timeout: 8000, limit: 1500000 });
-      const entries = [...page.text.matchAll(/<(?:url|sitemap)>[\s\S]*?<loc>\s*([^<]+)\s*<\/loc>(?:[\s\S]*?<lastmod>\s*([^<]+)\s*<\/lastmod>)?[\s\S]*?<\/(?:url|sitemap)>/gi)];
-      const locs = entries.length ? entries.map((m) => [m[1], m[2]]) :
-        [...page.text.matchAll(/<loc>\s*([^<]+)\s*<\/loc>/gi)].map((m) => [m[1], null]);
-      for (const [rawLoc, lastmod] of locs) {
-        const loc = NexusEmbed.normalize(decodeHtml(String(rawLoc).trim()));
-        if (!loc) continue;
-        try { if (!seedHosts.has(new URL(loc).hostname)) continue; } catch { continue; }
-        if (/sitemap[^/]*\.xml(\.gz)?$/i.test(new URL(loc).pathname) && depth < 1) { await harvestSitemap(loc, depth + 1); continue; }
-        if (lastmod) lastmodByUrl.set(canonicalIndexKey(loc), String(lastmod).trim().slice(0, 40));
-        if (!queued.has(loc)) { queued.add(loc); queue.push(loc); }
-        if (queue.length >= maxPages * 3) break;
-      }
-    }
-    for (const seed of [...queue]) {
-      if (queue.length >= maxPages * 3) break;
-      try { await harvestSitemap(new URL(seed).origin + "/sitemap.xml", 0); } catch {}
-    }
-    const hostLastFetch = new Map();
-    while (queue.length && fetched < Math.min(120, Math.max(1, maxPages))) {
-      const url = queue.shift();
-      if (!url || visited.has(url)) continue;
-      visited.add(url);
-      try {
-        if (!(await crawlAllowed(url))) { skippedRobots++; continue; }
-        const host = new URL(url).hostname;
-        const waitMs = 250 - (Date.now() - (hostLastFetch.get(host) || 0));
-        if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
-        hostLastFetch.set(host, Date.now());
-        const page = await fetchPublicPage(url, { timeout: 9000, limit: 1200 * 1024 });
-        if (!/text\/html|application\/xhtml/i.test(page.contentType)) continue;
-        const reader = extractReader(page.text, page.finalUrl);
-        const text = clip([reader.description, ...reader.blocks.map((b) => b.text)].join(" "), 5000);
-        const doc = normalizeIndexDoc({ url: page.finalUrl, title: reader.title || page.finalUrl,
-          description: reader.description || text, text, siteName: reader.siteName,
-          source: "crawler", date: lastmodByUrl.get(canonicalIndexKey(url)) || "",
-          crawledAt: new Date().toISOString() });
-        if (doc && doc.title) { docs.set(doc.url, doc); fetched++; }
-        for (const link of extractCrawlLinks(page.text, page.finalUrl)) {
-          try {
-            if (!seedHosts.has(new URL(link).hostname) || queued.has(link) || queue.length >= maxPages * 3) continue;
-            queued.add(link); queue.push(link);
-          } catch {}
-        }
-      } catch { failed++; }
-    }
-    const next = { documents: [...docs.values()].slice(-INDEX_MAX_DOCS), lastCrawledAt: new Date().toISOString(),
-      lastCrawl: { startedAt, fetched, skippedRobots, failed, seeds: seedHosts.size } };
-    saveSearchIndex(next);
-    return { ok: true, documents: next.documents.length, lastCrawledAt: next.lastCrawledAt, ...next.lastCrawl,
-      note: "Nexus index: 412-doc bundled seed + robots-aware sitemap/link crawl, capped at 5000 docs. Web results still come from multiple sources. Not Google-scale." };
-  })();
-  indexCrawlRunning = run;
-  try { return await run; } finally { if (indexCrawlRunning === run) indexCrawlRunning = null; }
-}
-function ensureIndexWarm() {
-  try {
-    const index = loadSearchIndex();
-    const stale = !index.lastCrawledAt || Date.now() - Date.parse(index.lastCrawledAt) > 6 * 60 * 60 * 1000;
-    if (stale && env("NEXUS_INDEX_CRAWL") !== "off") crawlNexusIndex({ maxPages: 60 }).catch(() => {});
-  } catch {}
-}
-function searchIndexStatus() {
-  const index = loadSearchIndex();
-  return { documents: index.documents.length, cap: INDEX_MAX_DOCS, lastCrawledAt: index.lastCrawledAt,
-    lastCrawl: index.lastCrawl, crawling: !!indexCrawlRunning,
-    note: "Stored Nexus index (412-doc seed + crawler, cap 5000) merged and ranked with multi-source web results. Not Google-scale.", cap: INDEX_MAX_DOCS };
-}
-
-/* SSRF guard for research fetching */
-function isPrivateIp(ip) {
-  let v = String(ip || "").toLowerCase().replace(/^\[|\]$/g, "").split("%")[0];
-  if (v.startsWith("::ffff:")) { // IPv4-mapped IPv6 (dotted or URL-normalized hex)
-    const rest = v.slice(7), m = rest.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-    v = m ? [parseInt(m[1], 16) >> 8, parseInt(m[1], 16) & 255, parseInt(m[2], 16) >> 8, parseInt(m[2], 16) & 255].join(".") : rest;
-  }
-  if (net.isIPv4(v)) {
-    const [a, b, c] = v.split(".").map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
-      || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127) || (a === 192 && b === 0)
-      || a >= 224;
-  }
-  return v === "::1" || v === "::" || /^fe[89ab]/.test(v) || v.startsWith("fc") || v.startsWith("fd")
-    || v.startsWith("ff") || v.startsWith("2001:db8");
-}
-const dnsCache = new Map();
-async function assertPublicUrl(raw) {
-  const normalized = NexusEmbed.normalize(raw);
-  if (!normalized) throw new Error("That does not look like a complete website address. Try something like youtube.com.");
-  const u = new URL(normalized);
-  if (!/^https?:$/.test(u.protocol)) throw new Error("Only http/https URLs.");
-  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) throw new Error("Blocked local address.");
-  if (net.isIP(host)) { if (isPrivateIp(host)) throw new Error("Blocked private address."); return u; }
-  const cached = dnsCache.get(host);
-  if (cached && Date.now() - cached.at < 5 * 60 * 1000) return u;
-  const records = await Promise.race([dns.lookup(host, { all: true }),
-    new Promise((_, rej) => setTimeout(() => rej(new Error("That site took too long to answer.")), 2500))]);
-  dnsCache.set(host, { at: Date.now() });
-  if (dnsCache.size > 500) dnsCache.delete(dnsCache.keys().next().value);
-  if (!records.length || records.some((r) => isPrivateIp(r.address))) throw new Error("Blocked private address.");
-  return u;
-}
-
-/* ---------- optional in-Nexus preview reader (SSRF-safe) ----------
-   Search results navigate same-tab like Google/Bing. /view is only the
-   optional Preview in Nexus button. The viewer iframes
-   the real site when framing is allowed; many sites block framing with
-   X-Frame-Options / CSP frame-ancestors, so this endpoint reports whether
-   framing is allowed AND returns a sanitized text/images reader extract as
-   the honest fallback. Every redirect hop is re-checked against private /
-   local addresses; http/https only; size + time capped. */
-const readerCache = new Map();
-async function fetchPublicPage(rawUrl, { timeout = 6000, limit = 800 * 1024 } = {}) {
-  const deadline = Date.now() + timeout;
-  let current = NexusEmbed.normalize(rawUrl);
-  if (!current) throw new Error("That does not look like a complete website address. Try something like youtube.com.");
-  for (let hop = 0; hop <= 5; hop++) {
-    const u = await assertPublicUrl(current); // throws on private/local/non-http
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) throw new Error("That site took too long to answer.");
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), remaining);
-    let r;
-    try {
-      r = await fetch(u.toString(), {
-        signal: ctrl.signal, redirect: "manual",
-        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36 NexusViewer/2.0", "Accept": "text/html,application/xhtml+xml,text/plain;q=0.8", "Accept-Language": "en-US,en;q=0.9", "Accept-Encoding": "gzip, deflate, br" },
-      });
-    } catch (e) { clearTimeout(t); throw e; }
-    if ([301, 302, 303, 307, 308].includes(r.status)) {
-      clearTimeout(t); try { await r.body?.cancel(); } catch {}
-      const loc = r.headers.get("location");
-      if (!loc) throw new Error("Redirect without a destination.");
-      current = new URL(loc, u).toString();
+      metadata = JSON.parse(decodeHtml(match[1]));
+    } catch {
       continue;
     }
-    const ctype = String(r.headers.get("content-type") || "");
-    if (ctype && !/text\/html|application\/xhtml|text\/plain|xml/i.test(ctype)) {
-      clearTimeout(t); try { await r.body?.cancel(); } catch {}
-      return { status: r.status, finalUrl: u.toString(), contentType: ctype,
-        xFrameOptions: String(r.headers.get("x-frame-options") || ""),
-        csp: String(r.headers.get("content-security-policy") || ""), text: "", truncated: false };
+
+    if (!/^https?:\/\//i.test(metadata.purl || "") ||
+        !/^https?:\/\//i.test(metadata.turl || "") ||
+        seen.has(metadata.purl)) continue;
+
+    seen.add(metadata.purl);
+    results.push({
+      title: decodeHtml(metadata.t || metadata.desc || getDomain(metadata.purl)),
+      url: metadata.purl,
+      domain: getDomain(metadata.purl),
+      snippet: decodeHtml(metadata.desc || ""),
+      image: metadata.turl,
+    });
+  }
+  return results;
+}
+
+async function search(query, page, type) {
+  const images = type === "images";
+  const bingUrl = new URL(images ? "https://www.bing.com/images/search" : "https://www.bing.com/search");
+  bingUrl.searchParams.set("q", query);
+  bingUrl.searchParams.set("count", "20");
+  bingUrl.searchParams.set("first", String((page - 1) * 20 + 1));
+
+  const html = await fetchText(bingUrl.toString());
+  return images ? parseBingImages(html) : parseBing(html);
+}
+
+async function streamGroqModel(messages, res, started) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60000);
+  try {
+    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
+        stream: true,
+        temperature: 0.6,
+        max_tokens: 700,
+        messages: [
+          { role: "system", content: "You are Nexus AI, the assistant inside Nexus. Be clear and accurate." },
+          ...messages.slice(-12),
+        ],
+      }),
+      signal: controller.signal,
+    });
+    if (!response.ok || !response.body) {
+      console.error("Groq returned HTTP", response.status, (await response.text()).slice(0, 500));
+      sendJson(res, 502, { error: "Nexus AI is temporarily unavailable. Search and the rest of Nexus still work." });
+      return;
     }
-    const chunks = []; let total = 0, truncated = false;
-    try {
-    if (r.body) {
-      const reader = r.body.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.length;
-        if (total > limit) { chunks.push(value.slice(0, value.length - (total - limit))); truncated = true; try { await reader.cancel(); } catch {} break; }
-        chunks.push(value);
+    res.writeHead(200, {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    });
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for await (const chunk of response.body) {
+      buffer += decoder.decode(chunk, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        const data = trimmed.slice(5).trim();
+        if (!data || data === "[DONE]") continue;
+        try {
+          const parsed = JSON.parse(data);
+          const content = parsed.choices?.[0]?.delta?.content || "";
+          if (content) res.write(`${JSON.stringify({ content, message: { content } })}\n`);
+        } catch {}
       }
     }
-    } finally { clearTimeout(t); }
-    const buf = Buffer.concat(chunks.map((c) => Buffer.from(c)));
-    return {
-      status: r.status, finalUrl: u.toString(),
-      contentType: String(r.headers.get("content-type") || ""),
-      xFrameOptions: String(r.headers.get("x-frame-options") || ""),
-      csp: String(r.headers.get("content-security-policy") || ""),
-      text: buf.toString("utf8"),
-      truncated,
-    };
-  }
-  throw new Error("Too many redirects.");
-}
-function framingAllowed(page) {
-  const xfo = page.xFrameOptions.toLowerCase();
-  if (xfo.includes("deny") || xfo.includes("sameorigin")) return false;
-  const fa = page.csp.toLowerCase().match(/frame-ancestors([^;]*)/);
-  if (fa && !fa[1].includes("*")) return false; // 'self'/'none'/specific hosts block Nexus
-  return true;
-}
-const READER_SPAM = /^(terms( of service| & conditions)?|privacy( policy)?|about( us)?|press|copyright|contact( us)?|creators?|advertise|developers?|policy & safety|how \w+ works|test new features|sign in|sign up|log in|subscribe|search settings|advanced search|history|preferences|cookie(s| policy| settings)?|settings|help( center)?|faq|sitemap|accessibility|do not sell.*|your privacy choices|©.*|all rights reserved.*)$/i;
-function metaContent(clean, names) {
-  for (const name of names) {
-    const re1 = new RegExp("<meta[^>]+(?:name|property)=[\"']" + name + "[\"'][^>]+content=[\"']([^\"']*)[\"']", "i");
-    const re2 = new RegExp("<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+(?:name|property)=[\"']" + name + "[\"']", "i");
-    const m = clean.match(re1) || clean.match(re2);
-    if (m && decodeHtml(m[1]).trim()) return decodeHtml(m[1]).trim();
-  }
-  return "";
-}
-function extractReader(html, baseUrl) {
-  const clean = String(html || "")
-    .replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ").replace(/<svg[\s\S]*?<\/svg>/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, " ");
-  const title = stripTags((clean.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "")
-    .replace(/\s*[-|–—]\s*(YouTube|Google|Facebook|Instagram|X|Twitter)\s*$/i, "").trim();
-  const description = metaContent(clean, ["description", "og:description", "twitter:description"]);
-  const siteName = metaContent(clean, ["og:site_name", "application-name"]);
-  const heroRaw = metaContent(clean, ["og:image", "twitter:image", "twitter:image:src"]);
-  let heroImage = "";
-  try { const h = heroRaw ? new URL(heroRaw, baseUrl) : null; if (!h) throw 0; if (/^https?:$/.test(h.protocol)) heroImage = h.toString(); } catch {}
-  const videoRaw = metaContent(clean, ["og:video:url", "og:video:secure_url", "twitter:player"]);
-  let videoEmbed = null;
-  try { if (videoRaw) videoEmbed = NexusEmbed.resolve(new URL(videoRaw, baseUrl).toString()); } catch {}
-  // Drop page chrome (nav/header/footer/aside/forms) so footer link spam
-  // like Terms/Privacy/About never reaches the reader.
-  const body = clean
-    .replace(/<(header|footer|nav|aside|form|button|select|textarea)[\s\S]*?<\/\1>/gi, " ");
-  const main = (body.match(/<(?:article|main)[^>]*>([\s\S]*?)<\/(?:article|main)>/i) || [])[1] || body;
-  const blocks = [];
-  const seenText = new Set([title.toLowerCase(), description.toLowerCase()].filter(Boolean));
-  for (const m of main.matchAll(/<(h1|h2|h3|p|li|blockquote)[^>]*>([\s\S]*?)<\/\1>/gi)) {
-    const kind = m[1].toLowerCase();
-    const text = stripTags(m[2]);
-    if (text.length < (kind.startsWith("h") ? 3 : kind === "li" ? 60 : 40)) continue;
-    if (READER_SPAM.test(text)) continue;
-    if (/^(cookie|we use cookies|accept all|subscribe to|sign in to|log in to|enable javascript|please enable|advertisement)\b/i.test(text)) continue;
-    const key = text.toLowerCase();
-    if (seenText.has(key)) continue;
-    seenText.add(key);
-    blocks.push({ kind, text: clip(text, 1200) });
-    if (blocks.length >= 60) break;
-  }
-  const images = [];
-  for (const m of main.matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi)) {
-    try {
-      const src = new URL(decodeHtml(m[1]), baseUrl);
-      if (!/^https?:$/.test(src.protocol)) continue;
-      if (src.toString() === heroImage) continue;
-      if (/(sprite|icon|logo|pixel|tracking|avatar|badge|button)/i.test(src.pathname)) continue;
-      const alt = decodeHtml((m[0].match(/alt=["']([^"']*)["']/i) || [])[1] || "");
-      if (!images.some((i) => i.src === src.toString())) images.push({ src: src.toString(), alt: clip(alt, 160) });
-      if (images.length >= 8) break;
-    } catch {}
-  }
-  const links = [];
-  for (const m of main.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
-    try {
-      const href = new URL(decodeHtml(m[1]), baseUrl);
-      if (!/^https?:$/.test(href.protocol)) continue;
-      const text = stripTags(m[2]);
-      if (text.length < 12 || READER_SPAM.test(text)) continue;
-      if (/\/(terms|privacy|cookies?|about|press|copyright|contact|advertis\w*|developers?|login|signin|signup|subscribe|preferences|advanced_search|history|settings|intl)(\/|$|\?)/i.test(href.pathname)) continue;
-      if (href.pathname === "/" && href.hostname === new URL(baseUrl).hostname) continue;
-      if (/footer|housepromo/i.test(href.search)) continue;
-      if (links.some((l) => l.url === href.toString())) continue;
-      links.push({ url: href.toString(), text: clip(text, 120) });
-      if (links.length >= 12) break;
-    } catch {}
-  }
-  return { title, description, siteName, heroImage, videoEmbed, blocks, images, links };
-}
-const readerInflight = new Map();
-async function readerFor(rawUrl) {
-  const key = NexusEmbed.normalize(rawUrl);
-  if (!key) throw new Error("That does not look like a complete website address. Try something like youtube.com.");
-  const hit = readerCache.get(key);
-  if (hit && Date.now() - hit.at < (hit.error ? 60 * 1000 : 30 * 60 * 1000)) {
-    if (hit.error) throw hit.error;
-    return hit.data;
-  }
-  if (readerInflight.has(key)) return readerInflight.get(key);
-  const job = (async () => {
-    const embed = NexusEmbed.resolve(key);
-    if (embed) {
-      // Official embed is instant: never wait on fetching the watch page.
-      const data = { url: key, finalUrl: key, framable: true, embed,
-        reader: { title: "", description: "", siteName: embed.label, heroImage: embed.thumbnail || "", videoEmbed: embed, blocks: [], images: [], links: [] },
-        note: "" };
-      readerCache.set(key, { at: Date.now(), data });
-      return data;
+    res.write(`${JSON.stringify({ elapsedMs: Date.now() - started })}\n`);
+    res.end();
+  } catch (error) {
+    console.error("Groq request failed:", error.message);
+    if (!res.headersSent) {
+      sendJson(res, 502, { error: "Nexus AI is temporarily unavailable. Search and the rest of Nexus still work." });
+    } else if (!res.writableEnded) {
+      res.write(`${JSON.stringify({ error: "The AI response was interrupted. Please try again." })}\n`);
+      res.end();
     }
-    let page;
-    try { page = await fetchPublicPage(key, { timeout: 6000, limit: 800 * 1024 }); }
-    catch (err) {
-      const friendly = new Error(NexusEmbed.friendlyError(err));
-      readerCache.set(key, { at: Date.now(), error: friendly });
-      throw friendly;
-    }
-    const framable = framingAllowed(page);
-    let data;
-    if (!/text\/html|application\/xhtml|text\/plain/i.test(page.contentType)) {
-      data = { url: key, finalUrl: page.finalUrl, framable, embed: null, reader: null,
-        note: "This link is not a readable web page, so Nexus shows it live if it can." };
-    } else {
-      const reader = extractReader(page.text, page.finalUrl);
-      data = { url: key, finalUrl: page.finalUrl, framable, embed: reader.videoEmbed || null, reader, note: "" };
-    }
-    readerCache.set(key, { at: Date.now(), data });
-    if (readerCache.size > 200) readerCache.delete(readerCache.keys().next().value);
-    return data;
-  })();
-  readerInflight.set(key, job);
-  try { return await job; } finally { readerInflight.delete(key); }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-/* ---------- AI providers ---------- */
-const SYSTEM = "You are Nexus 2.0, a helpful assistant. Be clear, accurate and concise. Use simple formatting.";
-function cleanMessages(messages) {
-  if (!Array.isArray(messages)) return [];
-  return messages.slice(-16).filter((m) => m && ["user", "assistant", "system"].includes(m.role) && typeof m.content === "string")
-    .map((m) => ({ role: m.role, content: clip(m.content, 12000) }));
-}
-/* ---------- multi-model router (Edge OS) ----------
-   Routes by task: fast small model for quick chat, standard for everyday,
-   smart large model for code / reasoning / writing. Automatic fallback
-   chain on error or rate-limit. Override any tier in host env:
-   GROQ_MODEL_FAST, GROQ_MODEL (standard, existing), GROQ_MODEL_SMART. */
-const NEXUS_AI_MODEL = () => env("GROQ_MODEL") || "openai/gpt-oss-20b";
-const AI_MODELS = () => ({
-  fast: env("GROQ_MODEL_FAST") || "llama-3.1-8b-instant",
-  standard: NEXUS_AI_MODEL(),
-  smart: env("GROQ_MODEL_SMART") || "openai/gpt-oss-120b",
-});
-const aiMock = () => env("NEXUS_AI_MOCK") === "1"; // host-owner test mode only
-function classifyTask(messages, hint) {
-  const h = String(hint || "").toLowerCase();
-  if (["fast", "standard", "smart"].includes(h)) return h;
-  if (["code", "reasoning", "writing", "research", "agent"].includes(h)) return "smart";
-  if (["quick", "chat", "classify"].includes(h)) return "fast";
-  const last = [...messages].reverse().find((m) => m.role === "user")?.content || "";
-  const t = typeof last === "string" ? last : "";
-  if (/```|\b(code|function|debug|script|bug|error|python|javascript|sql|regex|algorithm)\b/i.test(t)) return "smart";
-  if (/\b(write|essay|story|poem|letter|email|blog|speech|cover letter)\b/i.test(t) && t.length > 60) return "smart";
-  if (/\b(analyze|analyse|compare|explain why|step by step|plan|strategy|pros and cons|deep dive)\b/i.test(t)) return "smart";
-  if (t.length < 80 && !/\?/.test(t.slice(0, -1))) return "fast";
-  if (t.length < 40) return "fast";
-  return "standard";
-}
-function modelChain(task) {
-  const m = AI_MODELS();
-  const order = task === "smart" ? [m.smart, m.standard, m.fast]
-    : task === "fast" ? [m.fast, m.standard]
-    : [m.standard, m.fast, m.smart];
-  return [...new Set(order.filter(Boolean))];
-}
-async function groqChatFull(messages, { model, maxTokens = 900 } = {}) {
-  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("GROQ_API_KEY")}` },
-    body: JSON.stringify({ model: model || NEXUS_AI_MODEL(), messages, temperature: 0.6, max_tokens: maxTokens }),
-    signal: AbortSignal.timeout(60000),
+function streamLocalModel(messages, res, started) {
+  if (!process.env.OLLAMA_URL) {
+    sendJson(res, 503, { error: "Nexus AI is not configured yet. Add GEMINI_API_KEY, OPENAI_API_KEY, MODEL_API_KEY or GROQ_API_KEY in the Nexus 1 Render Environment. Search and the rest of Nexus still work." });
+    return;
+  }
+  let ollamaUrl;
+  try { ollamaUrl = new URL(process.env.OLLAMA_URL); } catch {
+    sendJson(res, 503, { error: "Nexus AI is misconfigured on this deployment. Search and the rest of Nexus still work." });
+    return;
+  }
+  if (ollamaUrl.protocol !== "http:" && ollamaUrl.protocol !== "https:") {
+    sendJson(res, 500, { error: "OLLAMA_URL must use HTTP or HTTPS." });
+    return;
+  }
+  const transport = ollamaUrl.protocol === "https:" ? https : http;
+  const payload = JSON.stringify({
+    model: process.env.OLLAMA_MODEL || "llama3.2:3b",
+    stream: true,
+    keep_alive: "10m",
+    options: { temperature: 0.6, num_predict: 400 },
+    messages: [
+      { role: "system", content: "You are Nexus AI, the assistant inside Nexus. Be clear and accurate." },
+      ...messages.slice(-12),
+    ],
   });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(data.error?.message || `Groq HTTP ${r.status}`), { status: 502, groqStatus: r.status });
-  return { text: data.choices?.[0]?.message?.content || "", model: data.model || model, usage: data.usage || null, finishReason: data.choices?.[0]?.finish_reason || null };
-}
-async function groqChat(messages, { modelOverride, maxTokens = 900 } = {}) {
-  return (await groqChatFull(messages, { model: modelOverride, maxTokens })).text;
+
+  const request = transport.request({
+    hostname: ollamaUrl.hostname,
+    port: ollamaUrl.port || (ollamaUrl.protocol === "https:" ? 443 : 80),
+    path: `${ollamaUrl.pathname.replace(/\/$/, "")}/api/chat`,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Content-Length": Buffer.byteLength(payload),
+    },
+    timeout: 60000,
+  }, (response) => {
+    response.setEncoding("utf8");
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      let errorBody = "";
+      response.on("data", (chunk) => { errorBody += chunk; });
+      response.on("end", () => {
+        console.error("Ollama returned HTTP", response.statusCode, errorBody.slice(0, 500));
+        sendJson(res, 502, {
+          error: "Nexus AI is temporarily unavailable. Search and the rest of Nexus still work.",
+        });
+      });
+      return;
+    }
+
+    res.writeHead(200, {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    });
+    response.on("data", (chunk) => res.write(chunk));
+    response.on("end", () => {
+      res.write(`${JSON.stringify({ elapsedMs: Date.now() - started })}\n`);
+      res.end();
+    });
+    response.on("error", (error) => {
+      console.error("Ollama response stream failed:", error.message);
+      if (!res.writableEnded) {
+        res.write(`${JSON.stringify({ error: "The AI response was interrupted. Please try again." })}\n`);
+        res.end();
+      }
+    });
+  });
+  request.on("timeout", () => request.destroy(new Error("Ollama request timed out.")));
+  request.on("error", (error) => {
+    console.error("Local AI request failed:", error.message);
+    if (!res.headersSent) {
+      sendJson(res, 502, {
+        error: "Nexus AI is temporarily unavailable. Search and the rest of Nexus still work.",
+      });
+    } else if (!res.writableEnded) {
+      res.write(`${JSON.stringify({ error: "The AI response was interrupted. Please try again." })}\n`);
+      res.end();
+    }
+  });
+  res.on("close", () => {
+    if (!res.writableEnded) request.destroy();
+  });
+  request.end(payload);
 }
 
+
+// ===== Nexus Tools: admin, planning, code, media, companion, monitoring =====
+const { spawn } = require("child_process");
+const dns = require("dns").promises;
+const adminPassword = process.env.NEXUS_ADMIN_PASSWORD || "";
+const adminConfigured = Buffer.byteLength(adminPassword) >= 12;
+const companionToken = process.env.NEXUS_COMPANION_TOKEN || "";
+const companionConfigured = Buffer.byteLength(companionToken) >= 16;
+const dataDir = process.env.NEXUS_DATA_DIR || path.join(__dirname, "data");
+const workspaceDir = path.join(dataDir, "workspace");
+const planningFile = path.join(dataDir, "planning.json");
+const auditFile = path.join(dataDir, "audit.json");
+let planning = { tasks: [], notes: [] };
+let auditLog = [];
+let companionCommands = [];
+let companionLastSeen = 0;
+const rateBuckets = new Map();
+function ensureDataDirs() { try { fs.mkdirSync(workspaceDir, { recursive: true }); } catch {} }
+function loadJson(file, fallback) { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; } }
+function saveJson(file, value) { ensureDataDirs(); fs.writeFileSync(file, JSON.stringify(value, null, 2)); }
+ensureDataDirs(); planning = loadJson(planningFile, planning); auditLog = loadJson(auditFile, []);
+if (!Array.isArray(planning.tasks)) planning.tasks = []; if (!Array.isArray(planning.notes)) planning.notes = []; if (!Array.isArray(auditLog)) auditLog = [];
+function audit(req, action, detail = "") { auditLog.push({ at: new Date().toISOString(), ip: clientIp(req), action, detail: String(detail).slice(0, 300) }); auditLog = auditLog.slice(-300); try { saveJson(auditFile, auditLog); } catch {} }
+function clientIp(req) { return String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim(); }
+function rateLimit(req, res, bucket, limit, windowMs) { const key = bucket + ":" + clientIp(req), now = Date.now(); let b = rateBuckets.get(key); if (!b || b.reset <= now) { b = { count: 0, reset: now + windowMs }; rateBuckets.set(key, b); } b.count++; if (b.count > limit) { sendJson(res, 429, { error: "Too many requests. Wait a moment and try again." }); return false; } return true; }
+function secretMatches(candidate, expected) { const a = Buffer.from(String(candidate || "")), b = Buffer.from(String(expected || "")); return b.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b); }
+function signPayload(payload) { const body = Buffer.from(JSON.stringify(payload)).toString("base64url"); return body + "." + crypto.createHmac("sha256", sessionSecret).update(body).digest("base64url"); }
+function verifyPayload(token) { if (!token || !token.includes(".")) return null; const [body, sig] = token.split("."); const exp = crypto.createHmac("sha256", sessionSecret).update(body).digest("base64url"); const a = Buffer.from(sig), b = Buffer.from(exp); if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null; try { const p = JSON.parse(Buffer.from(body, "base64url").toString("utf8")); return p.expiresAt > Date.now() ? p : null; } catch { return null; } }
+function isAdmin(req) { const p = verifyPayload(readCookies(req).nexus_admin); return !!(adminConfigured && p && p.role === "admin"); }
+function setAdminCookie(req, res, value, maxAge) { const isHttps = req.socket.encrypted || String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim() === "https"; const cookie = `nexus_admin=${encodeURIComponent(value)}; HttpOnly; Path=/; SameSite=${isHttps ? "None" : "Lax"}; Max-Age=${maxAge}${isHttps ? "; Secure; Partitioned" : ""}`; const old = res.getHeader("Set-Cookie"); res.setHeader("Set-Cookie", old ? [].concat(old, cookie) : cookie); }
+function requireAdmin(req, res) { if (!adminConfigured) { sendJson(res, 503, { error: "Admin tools are disabled. Set NEXUS_ADMIN_PASSWORD (12+ characters) in the host environment and redeploy." }); return false; } if (!isAdmin(req)) { sendJson(res, 403, { error: "Admin unlock required." }); return false; } return true; }
+async function readJson(req, max = 1048576) { const body = await readRequestBody(req, max); return body ? JSON.parse(body) : {}; }
+function featureStatus() { return { adminConfigured, companionConfigured, geminiConfigured: geminiConfigured(), openaiConfigured: openaiConfigured(), museConfigured: museConfigured(), groqConfigured: !!process.env.GROQ_API_KEY, visionConfigured: !!(geminiConfigured() || openaiConfigured() || museConfigured() || (process.env.GROQ_API_KEY && process.env.GROQ_VISION_MODEL)), ollamaConfigured: !!process.env.OLLAMA_URL, imageProvider: geminiConfigured() ? "gemini" : openaiConfigured() ? "openai" : "pollinations-free", storage: "ephemeral-json-file" }; }
+async function groqChat(messages, model, maxTokens = 900) { if (!process.env.GROQ_API_KEY) throw Object.assign(new Error("Groq AI is not configured. Set GROQ_API_KEY on the host."), { statusCode: 503 }); const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 60000); try { const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.GROQ_API_KEY}` }, body: JSON.stringify({ model: model || process.env.GROQ_MODEL || "openai/gpt-oss-20b", messages, temperature: 0.5, max_tokens: maxTokens }), signal: controller.signal }); const d = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error("Groq AI is temporarily unavailable."), { statusCode: 502 }); return d.choices?.[0]?.message?.content || ""; } finally { clearTimeout(timer); } }
+function isPrivateIp(ip) { return /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|::1$|fe80:|fc|fd)/i.test(ip); }
+async function fetchPageText(value) { let url = await assertPublicUrl(value); for (let hop = 0; hop < 4; hop++) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 12000); try { const r = await fetch(url, { redirect: "manual", signal: controller.signal, headers: { "User-Agent": "Mozilla/5.0 NexusResearch" } }); if ([301,302,303,307,308].includes(r.status)) { const loc = r.headers.get("location"); if (!loc) break; url = await assertPublicUrl(new URL(loc, url).toString()); continue; } if (!r.ok) throw new Error("Source returned " + r.status); const html = (await r.text()).slice(0, 800000); return decodeHtml(html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ")).slice(0, 6000); } finally { clearTimeout(timer); } } throw new Error("Too many redirects."); }
+const stripTags = (s) => decodeHtml(String(s || "").replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+const clip = (s, n) => String(s || "").slice(0, n);
+
+/* ---------- Gemini + OpenAI providers (keys only in Nexus 1 host env) ----------
+   Murali types GEMINI_API_KEY (or GOOGLE_GENERATIVE_AI_API_KEY) and/or
+   OPENAI_API_KEY only in the Nexus 1 Render service Environment page.
+   Keys are never accepted from the browser, logged, returned, or stored. */
+const env = (name) => String(process.env[name] || "").trim();
 /* ---------- Gemini provider (key only in host env) ----------
    Set GEMINI_API_KEY in Render Environment (GOOGLE_GENERATIVE_AI_API_KEY is
    also accepted). The key is sent only in x-goog-api-key to Google, never
@@ -1119,11 +611,22 @@ async function geminiResolveModel(requested, capability, task = "standard") {
   return picked;
 }
 function geminiContents(messages) {
-  const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
-  const contents = messages.filter((m) => m.role !== "system").map((m) => ({
-    role: m.role === "assistant" ? "model" : "user",
-    parts: [{ text: String(m.content || "") }],
-  })).filter((m) => m.parts[0].text);
+  const textOf = (content) => typeof content === "string" ? content : Array.isArray(content) ? content.map((part) => part?.text || "").join("\n") : "";
+  const system = messages.filter((m) => m.role === "system").map((m) => textOf(m.content)).join("\n\n");
+  const contents = messages.filter((m) => m.role !== "system").map((m) => {
+    const parts = [];
+    if (typeof m.content === "string") {
+      if (m.content) parts.push({ text: m.content });
+    } else if (Array.isArray(m.content)) {
+      for (const part of m.content) {
+        if (part?.type === "text" && part.text) parts.push({ text: String(part.text) });
+        const imageUrl = part?.image_url?.url || part?.imageUrl?.url || "";
+        const inline = imageUrl ? parseInlineImage(imageUrl) : null;
+        if (inline) parts.push({ inlineData: inline });
+      }
+    }
+    return { role: m.role === "assistant" ? "model" : "user", parts };
+  }).filter((m) => m.parts.length);
   return { system, contents: contents.length ? contents : [{ role: "user", parts: [{ text: "Hello" }] }] };
 }
 function geminiText(data) {
@@ -1442,707 +945,410 @@ async function openaiVideoStatus(operation) {
     downloadPath: data.status === "completed" ? "/api/v1/videos/download?operation=" + encodeURIComponent("openai:" + idv) : null, _openaiId: idv };
 }
 
-
-/* ---------- Nexus AI model catalog (dropdown) ----------
-   Signed-in users see every model their configured Gemini/OpenAI keys can
-   access, plus the configured Groq chat tiers. Non-chat models stay visible
-   but disabled in the chat dropdown. Guests only get Default: the server
-   also strips any model a guest tries to force in /api/ai. */
-function groqCatalogModels() {
-  if (!env("GROQ_API_KEY")) return [];
-  const tiers = AI_MODELS();
-  const byId = new Map();
-  for (const [tier, model] of Object.entries(tiers)) {
-    if (!model) continue;
-    if (!byId.has(model)) byId.set(model, []);
-    byId.get(model).push(tier);
-  }
-  return [...byId.entries()].map(([model, labels]) => ({
-    id: "groq:" + model, provider: "groq", model, displayName: model,
-    label: `${model} (${labels.join("/")})`, capabilities: ["chat"], chat: true,
-  }));
+/* ---------- Meta Muse provider (key only in host env) ----------
+   Official Meta Model API: https://api.meta.ai/v1 with MODEL_API_KEY
+   (MUSE_API_KEY is accepted as an alias). Type the key only in Render
+   Environment; it is sent only as a Bearer token to Meta, never logged,
+   returned, or stored. Models are discovered from GET /v1/models. */
+const museBase = () => (env("MUSE_BASE_URL") || env("MODEL_API_BASE_URL") || "https://api.meta.ai/v1").replace(/\/$/, "");
+const museKey = () => env("MODEL_API_KEY") || env("MUSE_API_KEY");
+const museConfigured = () => !!museKey();
+let museModelsCache = { at: 0, models: null };
+let museModelsInflight = null;
+function museError(status, upstreamMessage) {
+  const clean = clip(String(upstreamMessage || "")
+    .replace(/LLM_[A-Za-z0-9_-]+/g, "[redacted]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]"), 300);
+  const msg = status === 400 ? "Muse rejected the request. Check the selected model and message format."
+    : status === 401 || status === 403 ? "Muse rejected the request. Check that MODEL_API_KEY in Render Environment is valid and has access to this model."
+    : status === 404 ? "That Muse model is not available for this API key."
+    : status === 429 ? "Muse rate limit or quota reached. Try again later or use another Nexus AI model."
+    : `Muse is temporarily unavailable (HTTP ${status || 502}).`;
+  return Object.assign(new Error(msg), { status: status === 429 ? 429 : status === 400 ? 400 : 502, statusCode: status === 429 ? 429 : status === 400 ? 400 : 502, museStatus: status || 502, upstream: clean });
 }
-function catalogModel(provider, m) {
-  const capabilities = [...new Set(m.capabilities || [])];
-  const chat = capabilities.includes("chat") &&
-    !(provider === "gemini" && capabilities.some((c) => ["image", "audio", "video"].includes(c)));
-  const displayName = m.displayName || m.id;
-  const base = displayName && displayName !== m.id ? `${displayName} — ${m.id}` : m.id;
-  return {
-    id: `${provider}:${m.id}`, provider, model: m.id, displayName,
-    label: chat ? base : `${base} (${capabilities.join(", ") || "not chat in Nexus"})`,
-    capabilities, chat,
-  };
+async function museFetch(pathname, { method = "GET", body, timeout = 90000 } = {}) {
+  if (!museConfigured()) throw Object.assign(new Error("Muse is not configured. Add MODEL_API_KEY in Render Environment."), { status: 503, statusCode: 503 });
+  let r;
+  try {
+    r = await fetch(museBase() + pathname, {
+      method,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${museKey()}` },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeout),
+    });
+  } catch (e) { throw museError(502, e.message); }
+  return r;
 }
-const sortCatalogModels = (models) => models.sort((a, b) =>
-  Number(b.chat) - Number(a.chat) || a.model.localeCompare(b.model, undefined, { numeric: true }));
-async function aiModelCatalog({ signedIn = false, admin = false, refresh = false } = {}) {
-  const configured = {
-    gemini: geminiConfigured(), openai: openaiConfigured(), groq: !!env("GROQ_API_KEY"),
-  };
-  const defaultGroup = {
-    id: "default", label: "Default", configured: true, error: null,
-    models: [{ id: "", provider: "default", model: "", displayName: "Default",
-      label: "Default — Nexus AI auto", capabilities: ["chat"], chat: true }],
-  };
-  if (!signedIn) {
-    return { guest: true, signedIn: false, admin: false, canSelect: false, configured,
-      groups: [defaultGroup], counts: { total: 1, chat: 1 },
-      note: "Guests use Default. Sign in to choose a Gemini, OpenAI or Groq model." };
-  }
-  const [geminiResult, openaiResult] = await Promise.allSettled([
-    configured.gemini ? geminiListModels(refresh) : Promise.resolve([]),
-    configured.openai ? openaiListModels(refresh) : Promise.resolve([]),
-  ]);
-  const providerGroup = (id, label, result) => {
-    const models = result.status === "fulfilled"
-      ? sortCatalogModels(result.value.map((m) => catalogModel(id, m))) : [];
-    return {
-      id, label, configured: configured[id], models,
-      error: !configured[id] ? `${label} is not configured.`
-        : result.status === "rejected" ? result.reason.message : null,
-      count: models.length, chatCount: models.filter((m) => m.chat).length,
-    };
-  };
-  const groqModels = sortCatalogModels(groqCatalogModels());
-  const groups = [
-    defaultGroup,
-    providerGroup("gemini", "Gemini", geminiResult),
-    providerGroup("openai", "OpenAI", openaiResult),
-    { id: "groq", label: "Groq", configured: configured.groq, models: groqModels,
-      error: configured.groq ? null : "Groq is not configured.",
-      count: groqModels.length, chatCount: groqModels.length },
-  ];
-  return { guest: false, signedIn: true, admin: !!admin, canSelect: true, configured, groups,
-    counts: {
-      total: groups.reduce((n, g) => n + g.models.length, 0),
-      chat: groups.reduce((n, g) => n + g.models.filter((m) => m.chat).length, 0),
-    },
-    note: "One Nexus AI. Picking a model sends that exact model; Default lets Nexus choose." };
-}
-function explicitModelError(requested) {
-  const model = String(requested || "");
-  if (!model) return null;
-  if (!/^(gemini|openai|groq):.+$/.test(model))
-    return Object.assign(new Error("Model must be Default, gemini:MODEL, openai:MODEL or groq:MODEL."), { status: 400 });
-  if (model.startsWith("gemini:") && !geminiConfigured())
-    return Object.assign(new Error("Gemini is not configured. Add GEMINI_API_KEY in Render Environment."), { status: 503 });
-  if (model.startsWith("openai:") && !openaiConfigured())
-    return Object.assign(new Error("OpenAI is not configured. Add OPENAI_API_KEY in Render Environment."), { status: 503 });
-  if (model.startsWith("groq:")) {
-    if (!env("GROQ_API_KEY"))
-      return Object.assign(new Error("Groq is not configured. Add GROQ_API_KEY in Render Environment."), { status: 503 });
-    const wanted = model.slice(5);
-    if (!groqCatalogModels().some((m) => m.model === wanted))
-      return Object.assign(new Error(`Groq model "${wanted}" is not one of the configured Nexus Groq models.`), { status: 404 });
-  }
-  return null;
-}
-
-async function ollamaChat(messages) {
-  const base = env("OLLAMA_URL").replace(/\/$/, "");
-  const r = await fetch(`${base}/api/chat`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model: env("OLLAMA_MODEL") || "llama3.2:3b", stream: false, messages }),
-    signal: AbortSignal.timeout(90000),
-  });
+async function museJson(pathname, opts = {}) {
+  const r = await museFetch(pathname, opts);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(`Ollama HTTP ${r.status}`), { status: 502 });
-  return data.message?.content || "";
+  if (!r.ok) throw museError(r.status, data.error?.message || data.message || "");
+  return data;
 }
-const aiNotConfigured = () => Object.assign(new Error("Nexus AI is not configured yet. Add GEMINI_API_KEY, OPENAI_API_KEY or GROQ_API_KEY in Render Environment. Search and the rest of Nexus still work."), { status: 503 });
-async function aiRouted(messages, opts = {}) {
-  const task = classifyTask(messages, opts.task);
-  if (aiMock()) return { text: `[mock ${task}] Nexus AI test reply to: ${clip([...messages].reverse().find((m) => m.role === "user")?.content || "", 120)}`, model: "mock-" + task, task, usage: null, finishReason: "stop" };
+function museCapability(idRaw) {
+  const id = String(idRaw || "").toLowerCase();
+  if (/muse-(wonder|spark|ember)/.test(id)) return ["chat", "vision", "tools"];
+  if (/muse-image/.test(id)) return ["image"];
+  if (/muse-video/.test(id)) return ["video"];
+  if (/voice-transcribe|transcribe/.test(id)) return ["transcription"];
+  if (/realtime-voice/.test(id)) return ["audio", "realtime"];
+  if (/^sam-|segment/.test(id)) return ["vision", "segmentation"];
+  return [];
+}
+async function museListModels(force = false) {
+  if (!museConfigured()) return [];
+  if (!force && museModelsCache.models && Date.now() - museModelsCache.at < 10 * 60000) return museModelsCache.models;
+  if (museModelsInflight) return museModelsInflight;
+  museModelsInflight = (async () => {
+    const data = await museJson("/models", { timeout: 20000 });
+    const models = (data.data || []).filter((m) => m?.id).map((m) => ({
+      id: m.id,
+      displayName: m.display_name || m.name || m.id,
+      created: m.created || null,
+      ownedBy: m.owned_by || "meta",
+      capabilities: museCapability(m.id),
+    }));
+    museModelsCache = { at: Date.now(), models };
+    return models;
+  })();
+  try { return await museModelsInflight; } finally { museModelsInflight = null; }
+}
+async function museResolveModel(requested, task = "standard") {
+  const models = await museListModels();
+  const wanted = String(requested || "").replace(/^muse:/, "").trim();
+  if (wanted) {
+    const exact = models.find((m) => m.id === wanted);
+    if (!exact) throw museError(404, `Model ${wanted} is not in this key's model list.`);
+    if (!exact.capabilities.includes("chat")) throw museError(400, `Model ${wanted} is not a Muse chat model.`);
+    return exact.id;
+  }
+  const override = env(task === "fast" ? "MUSE_MODEL_FAST" : task === "smart" ? "MUSE_MODEL_SMART" : "MUSE_MODEL") || env("MUSE_MODEL");
+  if (override) return museResolveModel(override, task);
+  const chat = models.filter((m) => m.capabilities.includes("chat"));
+  if (!chat.length) throw museError(404, "No Muse chat models returned for this API key.");
+  const prefs = task === "fast" ? [/^muse-ember-1\.1$/, /^muse-ember-/, /^muse-spark-1\.3$/, /^muse-spark-/]
+    : task === "smart" ? [/^muse-wonder-/, /^muse-spark-1\.3$/, /^muse-spark-/, /^muse-ember-/]
+    : [/^muse-spark-1\.3$/, /^muse-spark-/, /^muse-wonder-/, /^muse-ember-/];
+  for (const pref of prefs) {
+    const picked = chat.find((m) => pref.test(m.id));
+    if (picked) return picked.id;
+  }
+  return chat[0].id;
+}
+function museMessages(messages) {
+  const out = [];
+  for (const m of Array.isArray(messages) ? messages.slice(-32) : []) {
+    if (!m || typeof m !== "object") continue;
+    const role = ["system", "developer", "user", "assistant", "tool"].includes(m.role) ? m.role : "user";
+    const item = { role, content: m.content ?? "" };
+    if (Array.isArray(m.tool_calls) && m.tool_calls.length) item.tool_calls = m.tool_calls;
+    if (m.tool_call_id) item.tool_call_id = String(m.tool_call_id);
+    if (m.name && role === "tool") item.name = String(m.name);
+    out.push(item);
+  }
+  if (!out.some((m) => m.role === "user" || m.role === "tool")) out.push({ role: "user", content: "Hello" });
+  return out;
+}
+function museRequestBody(messages, modelId, { maxTokens = 900, tools, toolChoice, temperature, stream = false } = {}) {
+  return {
+    model: modelId,
+    messages: museMessages(messages),
+    max_completion_tokens: Math.max(1, Math.min(131072, Math.floor(Number(maxTokens) || 900))),
+    ...(Number.isFinite(Number(temperature)) && temperature !== undefined ? { temperature: Math.max(0, Math.min(2, Number(temperature))) } : {}),
+    ...(Array.isArray(tools) && tools.length ? { tools } : {}),
+    ...(toolChoice !== undefined && Array.isArray(tools) && tools.length ? { tool_choice: toolChoice } : {}),
+    ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}),
+  };
+}
+function museResult(message, data, modelId, task) {
+  const content = message?.content;
+  const text = typeof content === "string" ? content
+    : Array.isArray(content) ? content.filter((p) => p?.type === "text" || p?.type === "output_text").map((p) => p.text || "").join("") : "";
+  return {
+    text,
+    toolCalls: Array.isArray(message?.tool_calls) ? message.tool_calls : [],
+    model: "muse:" + (data?.model || modelId), provider: "muse",
+    usage: data?.usage || null,
+    finishReason: data?.choices?.[0]?.finish_reason || data?.finish_reason || null,
+    ...(task ? { task } : {}),
+  };
+}
+async function museChatFull(messages, { model, task = "standard", maxTokens = 900, tools, toolChoice, temperature } = {}) {
+  const modelId = await museResolveModel(model, task);
+  const data = await museJson("/chat/completions", {
+    method: "POST", timeout: 180000,
+    body: museRequestBody(messages, modelId, { maxTokens, tools, toolChoice, temperature }),
+  });
+  const out = museResult(data.choices?.[0]?.message, data, modelId, task);
+  if (!out.text && !out.toolCalls.length) throw museError(502, "empty response");
+  return out;
+}
+async function museStream(messages, { model, task = "standard", maxTokens = 900, tools, toolChoice, temperature, onToken, onModel } = {}) {
+  const modelId = await museResolveModel(model, task);
+  const r = await museFetch("/chat/completions", {
+    method: "POST", timeout: 240000,
+    body: museRequestBody(messages, modelId, { maxTokens, tools, toolChoice, temperature, stream: true }),
+  });
+  if (!r.ok || !r.body) { const d = await r.json().catch(() => ({})); throw museError(r.status, d.error?.message || ""); }
+  if (onModel) onModel("muse:" + modelId, task);
+  const decoder = new TextDecoder();
+  let buffer = "", sent = 0, usage = null, finishReason = null;
+  const toolCalls = new Map();
+  const handle = (line) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("data:")) return;
+    const payload = trimmed.slice(5).trim();
+    if (!payload || payload === "[DONE]") return;
+    let chunk;
+    try { chunk = JSON.parse(payload); } catch { return; }
+    if (chunk.error) throw museError(chunk.error.status || 502, chunk.error.message || "stream error");
+    if (chunk.usage) usage = chunk.usage;
+    const choice = chunk.choices?.[0];
+    if (choice?.finish_reason) finishReason = choice.finish_reason;
+    const delta = choice?.delta || {};
+    if (typeof delta.content === "string" && delta.content) {
+      sent += delta.content.length;
+      if (onToken) onToken(delta.content);
+    }
+    for (const call of delta.tool_calls || []) {
+      const index = Number.isInteger(call.index) ? call.index : toolCalls.size;
+      const current = toolCalls.get(index) || { id: "", type: "function", function: { name: "", arguments: "" } };
+      if (call.id) current.id = call.id;
+      if (call.type) current.type = call.type;
+      if (call.function?.name) current.function.name += call.function.name;
+      if (call.function?.arguments) current.function.arguments += call.function.arguments;
+      toolCalls.set(index, current);
+    }
+  };
+  for await (const chunk of r.body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() || "";
+    for (const line of lines) handle(line);
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) handle(buffer);
+  const calls = [...toolCalls.entries()].sort((a, b) => a[0] - b[0]).map(([, call]) => call);
+  if (!sent && !calls.length) throw museError(502, "empty streaming response");
+  return { text: "", toolCalls: calls, model: "muse:" + modelId, provider: "muse", usage, finishReason, task };
+}
+const isMuseModel = (model) => /^muse:/.test(String(model || ""));
+const museModelName = (model) => String(model || "").replace(/^muse:/, "") || undefined;
+
+const aiNotConfigured = () => Object.assign(new Error("Nexus AI is not configured yet. Add GEMINI_API_KEY, OPENAI_API_KEY or GROQ_API_KEY in the Nexus 1 Render Environment. Search and the rest of Nexus still work."), { status: 503, statusCode: 503 });
+function aiTaskHint(messages, hint) {
+  const h = String(hint || "").toLowerCase();
+  if (["fast", "standard", "smart"].includes(h)) return h;
+  const last = [...messages].reverse().find((m) => m.role === "user")?.content || "";
+  const t = typeof last === "string" ? last : "";
+  if (/```|\b(code|function|debug|script|bug|error|python|javascript|sql|regex|algorithm|analyze|analyse|compare|explain why|step by step|plan|strategy|research)\b/i.test(t)) return "smart";
+  if (t.length < 60) return "fast";
+  return "standard";
+}
+async function aiChatRouted(messages, { model, task, maxTokens = 900, tools, toolChoice, temperature } = {}) {
+  const requested = String(model || "");
+  const t = aiTaskHint(messages, task);
   let lastErr;
-  const requested = String(opts.model || "");
-  const explicitErr = explicitModelError(requested);
-  if (explicitErr) throw explicitErr;
+  if (Array.isArray(tools) && tools.length && museConfigured() && (!requested || requested.startsWith("muse:"))) {
+    try { return { ...(await museChatFull(messages, { model: museModelName(requested), task: t, maxTokens, tools, toolChoice, temperature })), task: t }; }
+    catch (e) { lastErr = e; console.error("Muse tools fallback:", e.message); if (requested.startsWith("muse:")) throw e; }
+  }
   if (geminiConfigured() && (!requested || requested.startsWith("gemini:"))) {
-    try { const out = await geminiChatFull(messages, { model: requested.replace(/^gemini:/, "") || undefined, task, maxTokens: opts.maxTokens }); return { ...out, task }; }
+    try { return { ...(await geminiChatFull(messages, { model: requested.replace(/^gemini:/, "") || undefined, task: t, maxTokens })), task: t }; }
     catch (e) { lastErr = e; console.error("Gemini fallback:", e.message); if (requested.startsWith("gemini:")) throw e; }
   }
   if (openaiConfigured() && (!requested || requested.startsWith("openai:"))) {
-    try { const out = await openaiChatFull(messages, { model: requested.replace(/^openai:/, "") || undefined, task, maxTokens: opts.maxTokens }); return { ...out, task }; }
+    try { return { ...(await openaiChatFull(messages, { model: requested.replace(/^openai:/, "") || undefined, task: t, maxTokens })), task: t }; }
     catch (e) { lastErr = e; console.error("OpenAI fallback:", e.message); if (requested.startsWith("openai:")) throw e; }
   }
-  if (env("GROQ_API_KEY") && (!requested || requested.startsWith("groq:"))) {
-    const chain = requested ? [requested.slice(5)] : modelChain(task);
-    for (const model of chain) {
-      try {
-        const out = await groqChatFull(messages, { model, maxTokens: opts.maxTokens });
-        return { ...out, model: requested ? "groq:" + model : out.model, provider: "groq", task };
-      } catch (e) {
-        lastErr = e; console.error("AI router fallback:", model, e.message);
-        if (requested) throw e;
-      }
-    }
+  if (museConfigured() && (!requested || requested.startsWith("muse:"))) {
+    try { return { ...(await museChatFull(messages, { model: museModelName(requested), task: t, maxTokens, tools, toolChoice, temperature })), task: t }; }
+    catch (e) { lastErr = e; console.error("Muse fallback:", e.message); if (requested.startsWith("muse:")) throw e; }
   }
-  if (env("OLLAMA_URL") && !requested) {
-    try { return { text: await ollamaChat(messages), model: env("OLLAMA_MODEL") || "llama3.2:3b", provider: "ollama", task, usage: null, finishReason: null }; }
-    catch (e) { lastErr = e; }
+  if (process.env.GROQ_API_KEY && !requested.startsWith("gemini:") && !requested.startsWith("openai:") && !requested.startsWith("muse:")) {
+    try { return { text: await groqChat(messages, requested || null, maxTokens), model: requested || process.env.GROQ_MODEL || "openai/gpt-oss-20b", provider: "groq", task: t }; }
+    catch (e) { lastErr = e; console.error("Groq fallback:", e.message); }
   }
   throw lastErr || aiNotConfigured();
 }
-async function aiOnce(messages, opts = {}) {
-  return (await aiRouted(messages, opts)).text;
-}
-/* stream tokens from the first model in the chain that answers */
-async function streamRouted(messages, { task, model: requestedModel, maxTokens = 900, onToken, onModel } = {}) {
-  const t = classifyTask(messages, task);
-  if (aiMock()) {
-    const model = "mock-" + t; if (onModel) onModel(model, t);
-    for (const w of `[mock ${t}] Streaming test reply from Nexus Edge OS. `.repeat(3).split(" ")) { onToken(w + " "); await new Promise((r) => setTimeout(r, 5)); }
-    return { model, task: t };
-  }
-  const requested = String(requestedModel || "");
-  const explicitErr = explicitModelError(requested);
-  if (explicitErr) throw explicitErr;
-  if (!geminiConfigured() && !openaiConfigured() && !env("GROQ_API_KEY") && !env("OLLAMA_URL")) throw aiNotConfigured();
-  let geminiErr;
-  if (geminiConfigured() && (!requestedModel || String(requestedModel).startsWith("gemini:"))) {
-    try { return await geminiStream(messages, { model: String(requestedModel || "").replace(/^gemini:/, "") || undefined, task: t, maxTokens, onToken, onModel }); }
-    catch (e) { geminiErr = e; console.error("Gemini stream fallback:", e.message); if (String(requestedModel || "").startsWith("gemini:")) throw e; }
-  }
-  if (openaiConfigured() && (!requestedModel || String(requestedModel).startsWith("openai:"))) {
-    try { return await openaiStream(messages, { model: String(requestedModel || "").replace(/^openai:/, "") || undefined, task: t, maxTokens, onToken, onModel }); }
-    catch (e) { geminiErr = e; console.error("OpenAI stream fallback:", e.message); if (String(requestedModel || "").startsWith("openai:")) throw e; }
-  }
-  if (!requested && !env("GROQ_API_KEY") && env("OLLAMA_URL")) {
-    const base = env("OLLAMA_URL").replace(/\/$/, "");
-    const model = env("OLLAMA_MODEL") || "llama3.2:3b";
-    const r = await fetch(`${base}/api/chat`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model, stream: true, messages }),
-      signal: AbortSignal.timeout(120000),
-    });
-    if (!r.ok || !r.body) throw Object.assign(new Error("Nexus AI is temporarily unavailable. Please try again."), { status: 502 });
-    if (onModel) onModel(model, t);
-    const dec = new TextDecoder(); let buf = "";
-    for await (const chunk of r.body) {
-      buf += dec.decode(chunk, { stream: true });
-      const lines = buf.split("\n"); buf = lines.pop() || "";
-      for (const line of lines) { try { const c = JSON.parse(line).message?.content || ""; if (c) onToken(c); } catch {} }
-    }
-    return { model, task: t };
-  }
-  if (!env("GROQ_API_KEY")) throw geminiErr || aiNotConfigured();
-  let lastErr = geminiErr;
-  for (const model of (requested ? [requested.slice(5)] : modelChain(t))) {
-    try {
-      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${env("GROQ_API_KEY")}` },
-        body: JSON.stringify({ model, stream: true, temperature: 0.6, max_tokens: maxTokens, messages }),
-        signal: AbortSignal.timeout(90000),
-      });
-      if (!r.ok || !r.body) { const txt = await r.text().catch(() => ""); throw new Error(`Groq HTTP ${r.status} ${clip(txt, 160)}`); }
-      if (onModel) onModel(requested ? "groq:" + model : model, t);
-      const dec = new TextDecoder(); let buf = "";
-      for await (const chunk of r.body) {
-        buf += dec.decode(chunk, { stream: true });
-        const lines = buf.split("\n"); buf = lines.pop() || "";
-        for (const line of lines) {
-          const s = line.trim(); if (!s.startsWith("data:")) continue;
-          const d = s.slice(5).trim(); if (!d || d === "[DONE]") continue;
-          try { const c = JSON.parse(d).choices?.[0]?.delta?.content || ""; if (c) onToken(c); } catch {}
-        }
-      }
-      return { model: requested ? "groq:" + model : model, task: t };
-    } catch (e) {
-      lastErr = e; console.error("AI stream fallback:", model, e.message);
-      if (requested) throw e;
-    }
-  }
-  throw Object.assign(new Error("Nexus AI is temporarily unavailable. Please try again."), { status: 502, cause: lastErr });
-}
-const PERSONAS = {
-  default: "",
-  coder: "Persona: expert coder. Give working code first, brief explanation after.",
-  summarizer: "Persona: summarizer. Be brief, bullet points, key facts only.",
-  tutor: "Persona: Socratic tutor. Ask guiding questions and help the user discover the answer; do not just hand over solutions.",
-  hacker: "Persona: sarcastic hacker. Witty, a little snarky, but still accurate and helpful. Keep it friendly.",
-};
-
-/* ---------- live web search context (existing Bing search, cached) ---------- */
-const searchCache = new Map();
-async function liveSearch(q) {
-  const key = q.toLowerCase();
-  const hit = searchCache.get(key);
-  if (hit && Date.now() - hit.at < 5 * 60000) return hit.results;
-  const results = (await search(q, "web", 1)).slice(0, 6);
-  searchCache.set(key, { at: Date.now(), results });
-  if (searchCache.size > 200) searchCache.clear();
-  return results;
-}
-const needsLiveInfo = (t) => /\b(today|tonight|latest|news|current|currently|right now|this week|recent|price of|stock|weather|score|who won|breaking|202[6-9])\b/i.test(String(t || ""));
-async function withLiveContext(messages, force) {
-  const last = [...messages].reverse().find((m) => m.role === "user")?.content || "";
-  if (!force && !needsLiveInfo(last)) return { messages, sources: [] };
+async function aiChatText(messages, opts = {}) { return (await aiChatRouted(messages, opts)).text; }
+async function groqStreamCallback(messages, { maxTokens = 700, onToken, onModel } = {}) {
+  const model = process.env.GROQ_MODEL || "openai/gpt-oss-20b";
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60000);
   try {
-    const sources = await liveSearch(clip(last, 200));
-    if (!sources.length) return { messages, sources: [] };
-    const ctx = "Live web results (fetched just now). Use them for current facts and cite sources like [1], [2] with the matching URLs. Only cite these fetched sources; never invent citations.\n" +
-      sources.map((s, i) => `[${i + 1}] ${s.title} — ${s.url}\n${clip(s.snippet || "", 400)}`).join("\n\n");
-    return { messages: [{ role: "system", content: ctx }, ...messages], sources: sources.map(({ title, url, domain }) => ({ title, url, domain })) };
-  } catch (e) { console.error("live search", e.message); return { messages, sources: [] }; }
-}
-function memoryContext(messages, memory, includeStored = true) {
-  const items = (Array.isArray(memory) ? memory : []).filter((x) => typeof x === "string" && x.trim()).slice(0, 40);
-  const stored = includeStored ? memoryStore().items.slice(0, 40).map((i) => i.text) : [];
-  const all = [...new Set([...items, ...stored])].slice(0, 40);
-  if (!all.length) return messages;
-  return [{ role: "system", content: "Saved memory about the user (their Digital Twin — facts/preferences they chose to save). Use when relevant, don't recite unprompted:\n" + all.map((f) => "- " + clip(f, 300)).join("\n") }, ...messages];
-}
-
-
-/* ---------- 🧠 Mega / Super Intelligence (one Nexus AI, strongest free models combined) ----------
-   Honest copy: ensemble of free models + search grounding, not literal superintelligence. */
-function pickIntelligence(messages, requested) {
-  const r = String(requested || "auto").toLowerCase();
-  if (["normal", "mega", "super"].includes(r)) return r;
-  const last = [...messages].reverse().find((m) => m.role === "user")?.content || "";
-  const t = typeof last === "string" ? last : "";
-  if (/\b(super intelligence|deep research|think (very )?hard|research (this|deeply)|full analysis)\b/i.test(t)) return "super";
-  if (t.length > 280 || /\b(compare|analy[sz]e|pros and cons|step by step|plan|strategy|research|explain why|debug|prove|design|evaluate)\b/i.test(t)) return "mega";
-  return "normal";
-}
-async function draftWithRole(full, role, task) {
-  const msgs = [{ role: "system", content: `You are one drafter inside Nexus AI. Role: ${role}. Draft the best answer you can; a judge will merge drafts. Be accurate, say if unsure, cite [n] for live sources if provided.` },
-    ...full.filter((m) => m.role !== "system")];
-  const sys = full.find((m) => m.role === "system");
-  if (sys) msgs[0].content += "\n" + sys.content.slice(0, 2000);
-  return aiRouted(msgs, { task, maxTokens: 1100 });
-}
-async function megaEnsemble(full, send, live) {
-  send({ stage: "🧠 Mega Intelligence: 3 drafters thinking in parallel…" });
-  const roles = [["deep reasoning", "smart"], ["clear writing", "standard"], ["fast fact-check", "fast"]];
-  const settled = await Promise.allSettled(roles.map(([role, task]) => draftWithRole(full, role, task)));
-  const drafts = settled.map((r, i) => r.status === "fulfilled" ? { role: roles[i][0], model: r.value.model, text: r.value.text } : null).filter(Boolean);
-  if (!drafts.length) throw Object.assign(new Error("Nexus AI models are unavailable right now (free quota or provider limit). Try again in a minute — no fake answer generated."), { status: 503 });
-  send({ stage: `⚖️ Judge merging ${drafts.length} drafts${live.sources.length ? " + fact-checking against live sources" : ""}…` });
-  const judge = await aiRouted([
-    { role: "system", content: "You are the judge/synthesizer inside Nexus AI (Mega Intelligence). Merge the drafts into ONE best answer: keep correct facts, drop errors and repetition, resolve disagreements in favor of live sources, cite [n] when sources are given. End with a short 'Confidence: high/medium/low — reason' line. Never mention drafts unless useful." },
-    { role: "user", content: "Question context:\n" + full.filter((m) => m.role !== "system").map((m) => `${m.role}: ${String(m.content).slice(0, 1500)}`).join("\n") +
-      "\n\nDrafts:\n" + drafts.map((d, i) => `--- Draft ${i + 1} (${d.role}) ---\n${d.text.slice(0, 3500)}`).join("\n") },
-  ], { task: "smart", maxTokens: 1400 });
-  return { text: judge.text, models: [...drafts.map((d) => d.model), judge.model], mode: "mega" };
-}
-async function superReason(full, send, live) {
-  send({ stage: "🚀 Super Intelligence: planning…" });
-  const q = full.filter((m) => m.role !== "system").map((m) => `${m.role}: ${String(m.content).slice(0, 1500)}`).join("\n");
-  const plan = await aiRouted([{ role: "system", content: "Plan how to answer rigorously: sub-questions, what to verify, pitfalls. Max 8 short bullets." }, { role: "user", content: q }], { task: "smart", maxTokens: 500 });
-  send({ stage: live.sources.length ? "🔎 Researching with live sources…" : "🔎 Researching from model knowledge (no live sources)…" });
-  const draft = await draftWithRole(full, "deep reasoning following this plan:\n" + plan.text.slice(0, 1500), "smart");
-  send({ stage: "🪞 Reflecting: checking the draft for errors…" });
-  const reflect = await aiRouted([
-    { role: "system", content: "Critique the draft: factual errors, missing pieces, weak logic, uncited claims. Be specific and brief." },
-    { role: "user", content: "Question:\n" + q + "\n\nDraft:\n" + draft.text.slice(0, 4000) },
-  ], { task: "smart", maxTokens: 600 });
-  send({ stage: "✍️ Writing final verified answer…" });
-  const final = await aiRouted([
-    { role: "system", content: "Write the final answer fixing every valid critique point. Cite [n] for live sources if provided. End with 'Confidence: high/medium/low — reason' and, if sources were used, a Sources list. Honest about uncertainty." },
-    { role: "user", content: "Question:\n" + q + "\n\nDraft:\n" + draft.text.slice(0, 4000) + "\n\nCritique:\n" + reflect.text.slice(0, 2000) },
-  ], { task: "smart", maxTokens: 1600 });
-  return { text: final.text, models: [plan.model, draft.model, reflect.model, final.model], mode: "super" };
-}
-
-async function aiStream(req, res, messages, opts = {}) {
-  const started = Date.now();
-  const persona = PERSONAS[opts.persona] || "";
-  let full = [{ role: "system", content: SYSTEM + (persona ? " " + persona : "") }, ...messages];
-  full = memoryContext(full, opts.guest ? [] : opts.memory, !opts.guest); /* guests never see owner memory */
-  const live = await withLiveContext(full, !!opts.liveSearch);
-  full = live.messages;
-  if (!geminiConfigured() && !openaiConfigured() && !env("GROQ_API_KEY") && !env("OLLAMA_URL") && !aiMock()) {
-    return json(res, 503, { error: "Nexus AI is not configured yet. Add GEMINI_API_KEY, OPENAI_API_KEY or GROQ_API_KEY in Render Environment. Search and the rest of Nexus still work." });
-  }
-  headers(res, "application/x-ndjson; charset=utf-8", { headers: { "X-Accel-Buffering": "no" } });
-  const send = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
-  if (live.sources.length) send({ sources: live.sources });
-  const intelligence = opts.guest || opts.model ? "normal" : pickIntelligence(messages, opts.intelligence); /* guests + explicit model: exact single model, no ensemble burn */
-  send({ intelligence });
-  try {
-    if (intelligence === "mega" || intelligence === "super") {
-      const out = intelligence === "mega" ? await megaEnsemble(full, send, live) : await superReason(full, send, live);
-      for (let i = 0; i < out.text.length; i += 120) { send({ content: out.text.slice(i, i + 120) }); await new Promise((r) => setTimeout(r, 10)); }
-      send({ done: true, intelligence, models: out.models, model: out.models[out.models.length - 1], elapsedMs: Date.now() - started,
-        note: "Strongest free models combined — not literal superintelligence." });
-      return res.end();
-    }
-    const out = await streamRouted(full, {
-      task: opts.task, model: opts.model, maxTokens: opts.maxTokens || 900,
-      onModel: (model, task) => send({ model, task }),
-      onToken: (c) => send({ content: c }),
+    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
+      body: JSON.stringify({ model, stream: true, temperature: 0.6, max_tokens: maxTokens, messages }),
+      signal: controller.signal,
     });
-    send({ done: true, model: out.model, task: out.task, elapsedMs: Date.now() - started });
-  } catch (e) { console.error("AI stream", e.message); send({ error: [400, 404, 429, 503].includes(e.status) ? e.message : "The AI response was interrupted. Please try again." }); }
-  res.end();
-}
-
-
-/* ---------- computer control queue (admin + companion token, approval-gated) ----------
-   In-memory only: server restart = queue cleared, so stale commands from an
-   earlier session can NEVER run when the companion first connects.
-   AI-proposed batches wait as pending_approval until Murali approves in Tools.
-   Pending approvals expire in 5 min; approved-but-unrun commands expire in 5 min. */
-let commands = []; // {id,batchId,action,params,status,source,danger,result,createdAt,expiresAt,finishedAt}
-let companionSeen = 0;
-let companionInfo = null;
-let latestScreenshot = null;
-const COMPANION_ACTIONS = ["screenshot","open_url","open_app","mouse_move","mouse_click","type_text","key_press",
-  "list_files","read_file","write_file","system_info","run_safe","volume","brightness","lock","stop",
-  "delete_file","sleep","shutdown"];
-const DANGER_ACTIONS = ["delete_file","sleep","shutdown"];
-const APPROVAL_TTL_MS = 5 * 60000, QUEUE_TTL_MS = 5 * 60000;
-function expireCommands() {
-  const now = Date.now();
-  for (const c of commands) {
-    if ((c.status === "pending_approval" || c.status === "queued") && c.expiresAt && now > c.expiresAt) {
-      c.status = "expired"; c.result = "Expired before it ran (stale commands never execute)."; c.finishedAt = new Date().toISOString();
-      audit("computer_expired", c.action);
+    if (!response.ok || !response.body) throw Object.assign(new Error("Groq AI is temporarily unavailable."), { status: 502, statusCode: 502 });
+    if (onModel) onModel(model, "standard");
+    const decoder = new TextDecoder(); let buffer = "", sent = 0;
+    const handle = (line) => {
+      const trimmed = line.trim(); if (!trimmed.startsWith("data:")) return;
+      const data = trimmed.slice(5).trim(); if (!data || data === "[DONE]") return;
+      try { const content = JSON.parse(data).choices?.[0]?.delta?.content || ""; if (content) { sent += content.length; onToken(content); } } catch {}
+    };
+    for await (const chunk of response.body) {
+      buffer += decoder.decode(chunk, { stream: true });
+      const lines = buffer.split("\n"); buffer = lines.pop() || "";
+      for (const line of lines) handle(line);
     }
+    if (buffer) handle(buffer);
+    if (!sent) throw Object.assign(new Error("Groq AI returned an empty response."), { status: 502, statusCode: 502 });
+    return { model, provider: "groq", task: "standard" };
+  } finally { clearTimeout(timer); }
+}
+async function streamRoutedNexus1(messages, res, started, opts = {}) {
+  const full = [{ role: "system", content: "You are Nexus AI, the assistant inside Nexus. Be clear and accurate." }, ...messages.slice(-12)];
+  const requested = String(opts.model || "");
+  const task = aiTaskHint(full, opts.task);
+  const maxTokens = Math.max(64, Math.min(8192, Number(opts.maxTokens) || 700));
+  if (!geminiConfigured() && !openaiConfigured() && !museConfigured() && !process.env.GROQ_API_KEY && !process.env.OLLAMA_URL) {
+    sendJson(res, 503, { error: aiNotConfigured().message }); return;
   }
-}
-setInterval(expireCommands, 30000).unref();
-function queueCommand(action, params, source, batchId) {
-  const danger = DANGER_ACTIONS.includes(action);
-  const cmd = { id: id(), batchId: batchId || id(), action, params: params || {},
-    status: source === "ai" ? "pending_approval" : "queued", source, danger,
-    result: "", createdAt: new Date().toISOString(), expiresAt: Date.now() + (source === "ai" ? APPROVAL_TTL_MS : QUEUE_TTL_MS) };
-  commands.unshift(cmd); commands = commands.slice(0, 100);
-  audit(source === "ai" ? "computer_ai_proposed" : "computer_command", action + (danger ? " (danger)" : ""));
-  return cmd;
-}
-const LIFE_KINDS = ["events","habits","expenses","bookmarks","flashcards","alerts","scheduled","watchers"];
-function lifeStore(){ const d=readStore("life.json",{}); for(const k of LIFE_KINDS) if(!Array.isArray(d[k])) d[k]=[]; return d; }
-async function checkWatcher(w){
-  const url=await assertPublicUrl(w.url);
-  const {text}=await fetchText(url.toString(),{timeout:12000,limit:800000});
-  const hash=crypto.createHash("sha256").update(text).digest("hex");
-  const changed=!!w.lastHash && w.lastHash!==hash;
-  w.lastHash=hash; w.lastChecked=new Date().toISOString(); w.changed=changed; w.bytes=text.length;
-  return w;
-}
-setInterval(async()=>{ try{ const d=lifeStore(); let dirty=false;
-  for(const w of d.watchers.slice(0,10)){ try{ await checkWatcher(w); dirty=true; }catch{} }
-  if(dirty) writeStore("life.json",d);
-}catch{} },30*60*1000).unref();
-
-/* ---------- file analysis ---------- */
-function parseCsv(text) {
-  const rows = []; let row = [], cell = "", quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) { if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c; }
-    else if (c === '"') quoted = true;
-    else if (c === ",") { row.push(cell); cell = ""; }
-    else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") i++; row.push(cell); cell = ""; if (row.some((x) => x !== "")) rows.push(row); row = []; }
-    else cell += c;
-    if (rows.length > 5000) break;
-  }
-  row.push(cell); if (row.some((x) => x !== "")) rows.push(row);
-  return rows;
-}
-function analyzeFile(name, content) {
-  const ext = path.extname(name).toLowerCase();
-  const base = { name, bytes: Buffer.byteLength(content), lines: content.split("\n").length, words: content.split(/\s+/).filter(Boolean).length };
-  if (ext === ".csv") {
-    const rows = parseCsv(content);
-    const head = rows[0] || [], data = rows.slice(1);
-    const numeric = {};
-    head.forEach((h, i) => {
-      const vals = data.map((r) => Number(r[i])).filter((n) => Number.isFinite(n));
-      if (vals.length) numeric[h || `col${i + 1}`] = { count: vals.length, min: Math.min(...vals), max: Math.max(...vals), avg: +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(4) };
-    });
-    return { ...base, kind: "csv", rows: data.length, columns: head, numeric, preview: rows.slice(0, 11) };
-  }
-  if (ext === ".json") {
-    try { const v = JSON.parse(content); return { ...base, kind: "json", topType: Array.isArray(v) ? `array(${v.length})` : typeof v, keys: v && typeof v === "object" ? Object.keys(v).slice(0, 50) : [], preview: clip(JSON.stringify(v, null, 2), 4000) }; }
-    catch (e) { return { ...base, kind: "json", error: "Invalid JSON: " + e.message }; }
-  }
-  return { ...base, kind: ext === ".md" ? "markdown" : "text", preview: clip(content, 4000) };
-}
-
-/* ---------- code workspace ---------- */
-const safeCodeName = (name) => {
-  const clean = path.basename(String(name || "")).replace(/[^\w.\- ]/g, "_").slice(0, 80);
-  if (!clean || clean.startsWith(".")) throw Object.assign(new Error("Bad file name."), { status: 400 });
-  return clean;
-};
-function runJs(code) {
-  return new Promise((resolve) => {
-    const file = path.join(CODE_DIR, `.run-${id()}.js`);
-    fs.writeFileSync(file, clip(code, 100000));
-    const child = spawn(process.execPath, [file], { cwd: CODE_DIR, env: { PATH: process.env.PATH || "" }, timeout: 5000 });
-    let out = "", err = "";
-    child.stdout.on("data", (d) => { out = clip(out + d, 20000); });
-    child.stderr.on("data", (d) => { err = clip(err + d, 20000); });
-    child.on("close", (code2) => { fs.unlink(file, () => {}); resolve({ exitCode: code2, stdout: out, stderr: err }); });
-    child.on("error", (e) => { fs.unlink(file, () => {}); resolve({ exitCode: -1, stdout: out, stderr: err + e.message }); });
-  });
-}
-
-/* ================= Edge OS: Digital Twin memory =================
-   Stored in data/memory.json (ephemeral on Render Free — the UI says so
-   honestly and mirrors to browser localStorage). */
-const MEMORY_KINDS = ["fact", "preference", "interest", "watchlist", "topic"];
-function memoryStore() {
-  const d = readStore("memory.json", { items: [] });
-  if (!Array.isArray(d.items)) d.items = [];
-  return d;
-}
-function saveMemory(d) { d.items = d.items.slice(0, 300); writeStore("memory.json", d); return d; }
-function addMemoryItem(kind, text) {
-  const clean = clip(String(text || "").trim().replace(/\s+/g, " "), 500);
-  if (!clean) return null;
-  const d = memoryStore();
-  if (d.items.some((i) => i.text.toLowerCase() === clean.toLowerCase())) return d.items.find((i) => i.text.toLowerCase() === clean.toLowerCase());
-  const item = { id: id(), kind: MEMORY_KINDS.includes(kind) ? kind : "fact", text: clean, createdAt: new Date().toISOString() };
-  d.items.unshift(item); saveMemory(d);
-  return item;
-}
-function buildSuggestions() {
-  const items = memoryStore().items;
-  const hour = new Date().getHours();
-  const out = [];
-  const watch = items.filter((i) => i.kind === "watchlist").slice(0, 3);
-  for (const w of watch) out.push({ icon: "📈", title: `Check ${clip(w.text, 40)}`, detail: "From your watchlist in saved memory.", action: { type: "prompt", prompt: `What's the latest news and price action for ${w.text}? Use live search.` } });
-  const interests = items.filter((i) => i.kind === "interest").slice(0, 2);
-  for (const i of interests) out.push({ icon: "📰", title: `Latest on ${clip(i.text, 40)}`, detail: "An interest in your saved memory.", action: { type: "prompt", prompt: `Give me today's top developments about ${i.text}, with sources.` } });
-  const topics = items.filter((i) => i.kind === "topic").slice(0, 2);
-  for (const t of topics) out.push({ icon: "↩️", title: `Continue: ${clip(t.text, 44)}`, detail: "A topic you saved to come back to.", action: { type: "prompt", prompt: `Let's continue where we left off: ${t.text}` } });
-  if (hour < 12) out.push({ icon: "☀️", title: "Morning briefing", detail: "News, markets and weather in one go.", action: { type: "agent", goal: "Give me a morning briefing: top world news today, how NVDA and KLAC are doing, and one useful thing to know today." } });
-  else if (hour >= 17) out.push({ icon: "🌙", title: "Evening wrap-up", detail: "What moved today, in two minutes.", action: { type: "agent", goal: "Give me an evening wrap-up: today's top news, how NVDA and KLAC closed or are trading, and anything important for tomorrow." } });
-  out.push({ icon: "🤖", title: "Try Autonomous Agent Mode", detail: "Give Nexus a goal; it plans and executes steps live.", action: { type: "link", url: "/agent" } });
-  if (!items.length) out.push({ icon: "🧠", title: "Teach your Digital Twin", detail: "Save a few facts and Nexus starts anticipating.", action: { type: "link", url: "/memory" } });
-  return out.slice(0, 6);
-}
-
-/* ================= Edge OS: Autonomous Agent =================
-   Safe tools only: web search, weather, stocks, calculator, AI thinking.
-   Anything touching the PC/companion/code execution stays admin-gated in
-   Tools — the agent has no path to it. */
-function safeCalculate(expr) {
-  const clean = String(expr || "").replace(/[^0-9+\-*/(). %^]/g, "").slice(0, 200);
-  if (!clean.trim()) throw new Error("Nothing to calculate.");
-  const value = Function(`"use strict"; return (${clean.replace(/\^/g, "**")});`)();
-  if (!Number.isFinite(value)) throw new Error("Result is not a finite number.");
-  return `${clean} = ${value}`;
-}
-async function agentWeather(place) {
-  const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1`, { signal: AbortSignal.timeout(12000) })).json();
-  const hit = g.results?.[0];
-  if (!hit) throw new Error(`City not found: ${place}`);
-  const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${hit.latitude}&longitude=${hit.longitude}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=3`, { signal: AbortSignal.timeout(12000) })).json();
-  if (!w.current) throw new Error("Weather service limit reached.");
-  return `${hit.name}, ${hit.country || ""}: now ${w.current.temperature_2m}°C, humidity ${w.current.relative_humidity_2m}%, wind ${w.current.wind_speed_10m} km/h. Next days min–max: ${(w.daily?.time || []).map((t, i) => `${t.slice(5)} ${w.daily.temperature_2m_min[i]}–${w.daily.temperature_2m_max[i]}°C`).join(", ")}`;
-}
-async function agentStocks(symbolsText) {
-  const symbols = String(symbolsText || "NVDA KLAC").toUpperCase().match(/[A-Z]{1,6}/g)?.slice(0, 5) || ["NVDA"];
-  const lines = [];
-  for (const sym of symbols) {
-    try {
-      const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=5d&interval=1d`, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(12000) });
-      const result = (await r.json()).chart?.result?.[0];
-      const closes = (result?.indicators?.quote?.[0]?.close || []).filter((n) => Number.isFinite(n));
-      if (!result || closes.length < 2) throw new Error("no data");
-      const price = result.meta.regularMarketPrice ?? closes[closes.length - 1];
-      const prev = closes[closes.length - 2];
-      lines.push(`${sym}: $${Number(price).toFixed(2)} (${prev ? (((price - prev) / prev) * 100).toFixed(2) : "0"}% vs prior close $${prev.toFixed(2)})`);
-    } catch { lines.push(`${sym}: lookup failed`); }
-  }
-  return lines.join("\n");
-}
-const AGENT_TOOLS = ["search", "weather", "stocks", "calculate", "think"];
-async function runAgent(req, res, goal) {
-  headers(res, "application/x-ndjson; charset=utf-8", { headers: { "X-Accel-Buffering": "no" } });
-  let stopped = false;
-  req.on("close", () => { stopped = true; });
-  const send = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
-  const memory = memoryStore().items.slice(0, 20).map((i) => i.text);
-  try {
-    send({ type: "status", text: "Planning…" });
-    let steps = [];
-    try {
-      const plan = await aiRouted([
-        { role: "system", content: `You are the Nexus Autonomous Agent planner. Break the goal into at most 6 concrete steps. Reply with ONLY a JSON array, no prose: [{"title":"short step title","tool":"search|weather|stocks|calculate|think","query":"what to search / city / ticker symbols / arithmetic expression / thinking prompt"}]. Use search for current facts, weather for a city, stocks for tickers, calculate for arithmetic, think for reasoning/writing. Never plan actions on the user's computer.` },
-        { role: "user", content: goal },
-      ], { task: "fast", maxTokens: 700 });
-      const m = plan.text.match(/\[[\s\S]*\]/);
-      steps = JSON.parse(m ? m[0] : "[]").filter((s) => s && AGENT_TOOLS.includes(s.tool)).slice(0, 6)
-        .map((s) => ({ title: clip(s.title || s.tool, 120), tool: s.tool, query: clip(s.query || goal, 300) }));
-    } catch (e) { console.error("agent plan", e.message); }
-    if (!steps.length) steps = [{ title: "Research the goal", tool: "search", query: goal }, { title: "Write the answer", tool: "think", query: goal }];
-    send({ type: "plan", steps });
-    const findings = [];
-    const allSources = [];
-    for (let i = 0; i < steps.length; i++) {
-      if (stopped) { send({ type: "stopped" }); return res.end(); }
-      const step = steps[i];
-      send({ type: "step", index: i, status: "running", title: step.title, tool: step.tool });
-      let result = "";
-      try {
-        if (step.tool === "search") {
-          const results = await liveSearch(step.query);
-          allSources.push(...results.map(({ title, url, domain }) => ({ title, url, domain })));
-          result = results.length ? results.map((r, n) => `[${n + 1}] ${r.title} (${r.domain})\n${clip(r.snippet || "", 350)}\n${r.url}`).join("\n\n") : "No results found.";
-        } else if (step.tool === "weather") result = await agentWeather(step.query);
-        else if (step.tool === "stocks") result = await agentStocks(step.query);
-        else if (step.tool === "calculate") result = safeCalculate(step.query);
-        else {
-          const out = await aiRouted(memoryContext([
-            { role: "system", content: "You are a step in the Nexus Autonomous Agent. Do this step well and concisely using the findings so far." },
-            { role: "user", content: `Goal: ${goal}\n\nFindings so far:\n${findings.join("\n\n") || "(none yet)"}\n\nThis step: ${step.query}` },
-          ], memory), { task: "standard", maxTokens: 800 });
-          result = out.text;
-        }
-      } catch (e) { result = `Step failed: ${e.message}`; }
-      findings.push(`Step ${i + 1} (${step.title}):\n${clip(result, 3000)}`);
-      send({ type: "step", index: i, status: "done", title: step.title, tool: step.tool, result: clip(result, 4000) });
-    }
-    if (stopped) { send({ type: "stopped" }); return res.end(); }
-    send({ type: "status", text: "Writing final answer…" });
-    if (allSources.length) send({ type: "sources", sources: allSources.slice(0, 12) });
-    let answer = "";
-    const out = await streamRouted(memoryContext([
-      { role: "system", content: SYSTEM + " You are the Nexus Autonomous Agent finishing a goal. Write the final answer from the step findings. Cite fetched sources like [1] only when they appear in findings with URLs. Be clear and structured." },
-      { role: "user", content: `Goal: ${goal}\n\nStep findings:\n${findings.join("\n\n")}` },
-    ], memory), {
-      task: "smart", maxTokens: 1400,
-      onModel: (model, task) => send({ type: "model", model, task }),
-      onToken: (c) => { answer += c; send({ type: "token", content: c }); },
-    });
-    audit("agent_run", goal);
-    send({ type: "done", answer, model: out.model, steps: steps.length });
-  } catch (e) {
-    console.error("agent", e.message);
-    send({ type: "error", error: e.status === 503 ? e.message : "Agent run failed. Please try again." });
-  }
-  res.end();
-}
-
-/* ================= Edge OS: public API — INFINITE, free forever =================
-   Unlimited keys · Unlimited usage · Free forever. No tiers, no daily
-   quotas, no payment anywhere in Nexus. Only a generous per-minute burst
-   guard (600/min per key) so one runaway script cannot kill the site.
-   Keys stored hashed (sha256 + per-key salt), shown once, never logged. */
-const API_BURST_PER_MINUTE = 600;
-const API_TIERS = {
-  unlimited: { label: "Unlimited (free forever)", perMinute: API_BURST_PER_MINUTE, perDay: "unlimited", unlimited: true },
-  standard: { label: "Unlimited (free forever)", perMinute: API_BURST_PER_MINUTE, perDay: "unlimited", unlimited: true },
-  power: { label: "Unlimited (free forever)", perMinute: API_BURST_PER_MINUTE, perDay: "unlimited", unlimited: true },
-};
-function keysStore() {
-  const d = readStore("apikeys.json", { keys: [] });
-  if (!Array.isArray(d.keys)) d.keys = [];
-  return d;
-}
-const saveKeys = (d) => writeStore("apikeys.json", d);
-const hashKey = (salt, key) => crypto.createHash("sha256").update(salt + ":" + key).digest("hex");
-function publicKeyView(k) {
-  const today = new Date().toISOString().slice(0, 10);
-  return {
-    id: k.id, name: k.name, prefix: k.prefix, tier: "unlimited", tierLabel: "Unlimited (free forever)",
-    limits: API_TIERS.unlimited, unlimited: true,
-    createdAt: k.createdAt, lastUsedAt: k.lastUsedAt || null,
-    usageToday: k.usage?.day === today ? k.usage.count : 0,
-    usageTotal: k.usage?.total || 0, tokensApprox: k.usage?.tokens || 0,
+  let headersSent = false, sentAny = false, modelName = "";
+  const ensureHeaders = () => {
+    if (headersSent) return; headersSent = true;
+    res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" });
+    if (modelName) res.write(`${JSON.stringify({ model: modelName, task })}\n`);
   };
-}
-function findKeyBySecret(secret) {
-  if (!secret || !String(secret).startsWith("nxk_")) return null;
-  const d = keysStore();
-  for (const k of d.keys) {
-    const a = Buffer.from(hashKey(k.salt, secret)), b = Buffer.from(k.hash);
-    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return { store: d, key: k };
-  }
-  return null;
-}
-const keyMinuteBuckets = new Map();
-function keyRateCheck(k) {
-  /* Unlimited usage: no daily quota ever. Only anti-abuse burst guard. */
-  const tier = API_TIERS.unlimited;
-  const now = Date.now();
-  let b = keyMinuteBuckets.get(k.id);
-  if (!b || now > b.reset) { b = { count: 0, reset: now + 60000 }; keyMinuteBuckets.set(k.id, b); }
-  const today = new Date().toISOString().slice(0, 10);
-  const usedToday = k.usage?.day === today ? k.usage.count : 0;
-  if (b.count >= API_BURST_PER_MINUTE) return { ok: false, retryAfter: Math.max(1, Math.ceil((b.reset - now) / 1000)), scope: "burst-guard" };
-  b.count++;
-  return { ok: true, tier, usedToday };
-}
-function meterKey(store, k, approxTokens) {
-  const today = new Date().toISOString().slice(0, 10);
-  if (!k.usage || k.usage.day !== today) k.usage = { day: today, count: 0, total: k.usage?.total || 0, tokens: k.usage?.tokens || 0 };
-  k.usage.count++; k.usage.total++; k.usage.tokens += Math.max(1, Math.round(approxTokens || 0));
-  k.lastUsedAt = new Date().toISOString();
-  saveKeys(store);
-}
-function corsHeaders(res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
-  res.setHeader("Access-Control-Max-Age", "86400");
-}
-async function handlePublicApi(req, res, u, p) {
-  corsHeaders(res);
-  if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
-  const blockedFor = abuseBlocked(req);
-  if (blockedFor) return abuse429(res, blockedFor, "🛡️ Nexus Anti-Abuse: this address is temporarily blocked for hammering. Normal API use is unlimited and free — retry after the wait.");
-  if (rateLimited(req, "publicapi-ip", 1200, 60000)) return abuse429(res, 60, "🛡️ Nexus Anti-Abuse burst guard (1200/min per address). Usage is unlimited — just slow the burst and retry.");
-  const auth = String(req.headers.authorization || "");
-  const secret = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-  const found = findKeyBySecret(secret);
-  if (!found) { noteAbuse(req, "bad_api_key"); return json(res, 401, { error: "Invalid or missing API key. Send header: Authorization: Bearer nxk_... (create a free key in Nexus → API)." }); }
-  const { store, key } = found;
-
-  if (p === "/api/v1/models" && req.method === "GET") {
-    meterKey(store, key, 1);
-    let geminiModels = [], geminiError = null;
-    if (geminiConfigured()) {
-      try { geminiModels = (await geminiListModels()).map((m) => ({ id: "gemini:" + m.id, provider: "gemini", displayName: m.displayName, description: m.description, capabilities: m.capabilities, methods: m.methods, inputTokenLimit: m.inputTokenLimit, outputTokenLimit: m.outputTokenLimit })); }
-      catch (e) { geminiError = e.message; }
-    }
-    let openaiModels = [], openaiError = null;
-    if (openaiConfigured()) {
-      try { openaiModels = (await openaiListModels()).map((m) => ({ id: "openai:" + m.id, provider: "openai", displayName: m.displayName, capabilities: m.capabilities, ownedBy: m.ownedBy })); }
-      catch (e) { openaiError = e.message; }
-    }
-    return json(res, 200, {
-      object: "list", geminiConfigured: geminiConfigured(), openaiConfigured: openaiConfigured(), ...(geminiError ? { geminiError } : {}), ...(openaiError ? { openaiError } : {}),
-      models: [
-        { id: "auto", description: "Nexus multi-model router picks by task (recommended)" },
-        { id: "fast", description: "Fast model for quick chat" },
-        { id: "standard", description: "Everyday model" },
-        { id: "smart", description: "Large model for code, reasoning and writing" },
-        ...geminiModels, ...openaiModels,
-      ],
-    });
-  }
-  if (["/api/v1/embeddings", "/api/v1/images", "/api/v1/audio/speech", "/api/v1/videos", "/api/v1/videos/status", "/api/v1/videos/download", "/api/v1/audio/transcriptions"].includes(p)) {
-    const check = keyRateCheck(key);
-    if (!check.ok) { res.setHeader("Retry-After", String(check.retryAfter)); return json(res, 429, { error: "Burst guard. Wait a few seconds and retry.", retryAfterSeconds: check.retryAfter }); }
-    if (!geminiConfigured() && !openaiConfigured()) return json(res, 503, { error: "No Gemini/OpenAI key configured. Add GEMINI_API_KEY or OPENAI_API_KEY in Render Environment." });
+  const onModel = (model) => { modelName = model; };
+  const onToken = (content) => { ensureHeaders(); sentAny = true; res.write(`${JSON.stringify({ content, message: { content } })}\n`); };
+  const attempts = [];
+  if (Array.isArray(opts.tools) && opts.tools.length && museConfigured() && (!requested || requested.startsWith("muse:"))) attempts.push(() => museStream(full, { model: museModelName(requested), task, maxTokens, tools: opts.tools, toolChoice: opts.toolChoice, temperature: opts.temperature, onToken, onModel }));
+  if (geminiConfigured() && (!requested || requested.startsWith("gemini:"))) attempts.push(() => geminiStream(full, { model: requested.replace(/^gemini:/, "") || undefined, task, maxTokens, onToken, onModel }));
+  if (openaiConfigured() && (!requested || requested.startsWith("openai:"))) attempts.push(() => openaiStream(full, { model: requested.replace(/^openai:/, "") || undefined, task, maxTokens, onToken, onModel }));
+  if (museConfigured() && (!requested || requested.startsWith("muse:")) && !(Array.isArray(opts.tools) && opts.tools.length)) attempts.push(() => museStream(full, { model: museModelName(requested), task, maxTokens, tools: opts.tools, toolChoice: opts.toolChoice, temperature: opts.temperature, onToken, onModel }));
+  if (process.env.GROQ_API_KEY && !requested.startsWith("gemini:") && !requested.startsWith("openai:") && !requested.startsWith("muse:")) attempts.push(() => groqStreamCallback(full, { maxTokens, onToken, onModel }));
+  let lastErr;
+  for (const attempt of attempts) {
     try {
+      const out = await attempt();
+      ensureHeaders();
+      res.write(`${JSON.stringify({ done: true, model: out.model || modelName, provider: out.provider || null, ...(out.toolCalls?.length ? { tool_calls: out.toolCalls } : {}), elapsedMs: Date.now() - started })}\n`);
+      res.end(); return;
+    } catch (e) {
+      lastErr = e; console.error("Nexus AI stream fallback:", e.message);
+      if (sentAny || requested.startsWith("gemini:") || requested.startsWith("openai:") || requested.startsWith("muse:")) break;
+    }
+  }
+  if (!sentAny && !requested && process.env.OLLAMA_URL) { streamLocalModel(messages, res, started); return; }
+  if (!headersSent) {
+    const status = lastErr?.status || lastErr?.statusCode || 502;
+    sendJson(res, status === 503 ? 503 : 502, { error: status === 503 ? lastErr.message : "Nexus AI is temporarily unavailable. Search and the rest of Nexus still work." });
+  } else if (!res.writableEnded) {
+    res.write(`${JSON.stringify({ error: "The AI response was interrupted. Please try again." })}\n`); res.end();
+  }
+}
+function cleanAiMessages(messages) {
+  if (!Array.isArray(messages)) return [];
+  return messages.slice(-16).filter((m) => m && ["user", "assistant", "system"].includes(m.role) && typeof m.content === "string" && m.content.trim())
+    .map((m) => ({ role: m.role, content: clip(m.content, 12000) }));
+}
+function cleanRichAiMessages(messages) {
+  if (!Array.isArray(messages)) return [];
+  return messages.slice(-32).filter((m) => m && ["user", "assistant", "system", "developer", "tool"].includes(m.role))
+    .map((m) => {
+      const out = { role: m.role, content: typeof m.content === "string" ? clip(m.content, 50000) : Array.isArray(m.content) ? m.content.slice(0, 40) : "" };
+      if (Array.isArray(m.tool_calls)) out.tool_calls = m.tool_calls.slice(0, 20);
+      if (m.tool_call_id) out.tool_call_id = String(m.tool_call_id).slice(0, 200);
+      if (m.name) out.name = String(m.name).slice(0, 128);
+      return out;
+    }).filter((m) => m.content || m.tool_calls?.length);
+}
+async function aiModelCatalogNexus1(refresh = false) {
+  const configured = { gemini: geminiConfigured(), openai: openaiConfigured(), muse: museConfigured(), groq: !!process.env.GROQ_API_KEY };
+  const [geminiResult, openaiResult, museResult] = await Promise.allSettled([
+    configured.gemini ? geminiListModels(refresh) : Promise.resolve([]),
+    configured.openai ? openaiListModels(refresh) : Promise.resolve([]),
+    configured.muse ? museListModels(refresh) : Promise.resolve([]),
+  ]);
+  const group = (id, label, result) => {
+    const models = result.status === "fulfilled" ? result.value.map((m) => {
+      const capabilities = [...new Set(m.capabilities || [])];
+      const chat = capabilities.includes("chat") && !(id === "gemini" && capabilities.some((c) => ["image", "audio", "video"].includes(c)));
+      const displayName = m.displayName || m.id;
+      const base = displayName && displayName !== m.id ? `${displayName} — ${m.id}` : m.id;
+      return { id: `${id}:${m.id}`, provider: id, model: m.id, displayName, label: chat ? base : `${base} (${capabilities.join(", ") || "not chat in Nexus"})`, capabilities, chat };
+    }).sort((a, b) => Number(b.chat) - Number(a.chat) || a.model.localeCompare(b.model, undefined, { numeric: true })) : [];
+    return { id, label, configured: configured[id], models, error: !configured[id] ? `${label} is not configured.` : result.status === "rejected" ? result.reason.message : null, count: models.length, chatCount: models.filter((m) => m.chat).length };
+  };
+  const groqModels = configured.groq ? [{ id: "groq:" + (process.env.GROQ_MODEL || "openai/gpt-oss-20b"), provider: "groq", model: process.env.GROQ_MODEL || "openai/gpt-oss-20b", displayName: process.env.GROQ_MODEL || "openai/gpt-oss-20b", label: process.env.GROQ_MODEL || "openai/gpt-oss-20b", capabilities: ["chat"], chat: true }] : [];
+  const groups = [
+    { id: "default", label: "Default", configured: true, error: null, models: [{ id: "", provider: "default", model: "", displayName: "Default", label: "Default — Nexus AI auto", capabilities: ["chat"], chat: true }], count: 1, chatCount: 1 },
+    group("gemini", "Gemini", geminiResult),
+    group("openai", "OpenAI", openaiResult),
+    group("muse", "Muse", museResult),
+    { id: "groq", label: "Groq", configured: configured.groq, models: groqModels, error: configured.groq ? null : "Groq is not configured.", count: groqModels.length, chatCount: groqModels.length },
+  ];
+  return { signedIn: true, canSelect: true, configured, groups, counts: { total: groups.reduce((n, g) => n + g.models.length, 0), chat: groups.reduce((n, g) => n + g.models.filter((m) => m.chat).length, 0) } };
+}
+async function handleDeveloperAi(req, res, requestUrl) {
+  const p = requestUrl.pathname;
+  if (!p.startsWith("/api/v1/")) return false;
+  if (!rateLimit(req, res, "developer-ai", 240, 60 * 1000)) return true;
+  try {
+    if (p === "/api/v1/models" && req.method === "GET") {
+      let geminiModels = [], openaiModels = [], museModels = [], geminiError = null, openaiError = null, museError = null;
+      if (geminiConfigured()) {
+        try { geminiModels = (await geminiListModels(requestUrl.searchParams.get("refresh") === "1")).map((m) => ({ id: "gemini:" + m.id, provider: "gemini", displayName: m.displayName, description: m.description, capabilities: m.capabilities, methods: m.methods, inputTokenLimit: m.inputTokenLimit, outputTokenLimit: m.outputTokenLimit })); }
+        catch (e) { geminiError = e.message; }
+      }
+      if (openaiConfigured()) {
+        try { openaiModels = (await openaiListModels(requestUrl.searchParams.get("refresh") === "1")).map((m) => ({ id: "openai:" + m.id, provider: "openai", displayName: m.displayName, capabilities: m.capabilities, ownedBy: m.ownedBy })); }
+        catch (e) { openaiError = e.message; }
+      }
+      if (museConfigured()) {
+        try { museModels = (await museListModels(requestUrl.searchParams.get("refresh") === "1")).map((m) => ({ id: "muse:" + m.id, provider: "muse", displayName: m.displayName, capabilities: m.capabilities, ownedBy: m.ownedBy, created: m.created })); }
+        catch (e) { museError = e.message; }
+      }
+      sendJson(res, 200, { object: "list", sessionAuthenticated: true, geminiConfigured: geminiConfigured(), openaiConfigured: openaiConfigured(), museConfigured: museConfigured(), groqConfigured: !!process.env.GROQ_API_KEY,
+        setup: { geminiVariable: "GEMINI_API_KEY", geminiFallbackVariable: "GOOGLE_GENERATIVE_AI_API_KEY", openaiVariable: "OPENAI_API_KEY", museVariable: "MODEL_API_KEY", museAliasVariable: "MUSE_API_KEY" },
+        ...(geminiError ? { geminiError } : {}), ...(openaiError ? { openaiError } : {}), ...(museError ? { museError } : {}),
+        models: [{ id: "auto", provider: "nexus", description: "Gemini, then OpenAI, then Muse, then Groq fallback" }, ...geminiModels, ...openaiModels, ...museModels] });
+      return true;
+    }
+    if (p === "/api/v1/chat" && req.method === "POST") {
+      const body = await readJson(req, 200000);
+      let messages = (Array.isArray(body.tools) && body.tools.length) || /^muse:/.test(String(body.model || "")) ? cleanRichAiMessages(body.messages) : cleanAiMessages(body.messages);
+      if (!messages.length && typeof body.message === "string" && body.message.trim()) messages = [{ role: "user", content: clip(body.message, 12000) }];
+      if (!messages.length) { sendJson(res, 400, { error: "Send {\"message\":\"...\"} or {\"messages\":[{\"role\":\"user\",\"content\":\"...\"}]}." }); return true; }
+      const full = [{ role: "system", content: "You are Nexus AI, the assistant inside Nexus. Be clear, accurate and concise." }, ...messages];
+      const requestedModel = typeof body.model === "string" && /^(gemini|openai|muse):/.test(body.model) ? clip(body.model, 160) : undefined;
+      const maxTokens = Math.min(8192, Math.max(64, Number(body.max_tokens || body.maxTokens) || 900));
+      if (body.stream) {
+        // Reuse the signed-in Nexus AI NDJSON streamer (same format as /api/ai).
+        await streamRoutedNexus1(messages, res, Date.now(), { model: requestedModel, task: body.task, maxTokens, tools: body.tools, toolChoice: body.tool_choice ?? body.toolChoice, temperature: body.temperature });
+        return true;
+      }
+      const out = await aiChatRouted(full, { model: requestedModel, task: body.task, maxTokens, tools: body.tools, toolChoice: body.tool_choice ?? body.toolChoice, temperature: body.temperature });
+      audit(req, "developer-ai-chat", out.provider || "");
+      sendJson(res, 200, { model: out.model, provider: out.provider || null, task: out.task, answer: out.text, text: out.text, ...(out.toolCalls?.length ? { tool_calls: out.toolCalls } : {}), usage: out.usage || null, finishReason: out.finishReason || null });
+      return true;
+    }
+    if (["/api/v1/embeddings", "/api/v1/images", "/api/v1/audio/speech", "/api/v1/audio/transcriptions", "/api/v1/videos", "/api/v1/videos/status", "/api/v1/videos/download"].includes(p)) {
       if (p === "/api/v1/videos/status" && req.method === "GET") {
-        const op = u.searchParams.get("operation") || "";
+        const op = requestUrl.searchParams.get("operation") || "";
         const out = op.startsWith("openai:") ? await openaiVideoStatus(op) : await geminiVideoStatus(op);
-        delete out._uri; delete out._openaiId; meterKey(store, key, 1); return json(res, 200, out);
+        delete out._uri; delete out._openaiId; sendJson(res, 200, out); return true;
       }
       if (p === "/api/v1/videos/download" && req.method === "GET") {
-        const op = u.searchParams.get("operation") || "";
+        const op = requestUrl.searchParams.get("operation") || "";
         const out = op.startsWith("openai:") ? await openaiVideoStatus(op) : await geminiVideoStatus(op);
-        if (!out.done || (!out._uri && !out._openaiId)) return json(res, 409, { error: out.error || "Video is not ready yet.", status: out.status });
+        if (!out.done || (!out._uri && !out._openaiId)) { sendJson(res, 409, { error: out.error || "Video is not ready yet.", status: out.status }); return true; }
         const vr = out._openaiId
           ? await openaiFetch("/videos/" + encodeURIComponent(out._openaiId) + "/content", { timeout: 120000 })
           : await fetch(out._uri, { headers: { "x-goog-api-key": geminiKey() }, signal: AbortSignal.timeout(120000) });
-        if (!vr.ok || !vr.body) throw geminiError(vr.status, "video download failed");
-        headers(res, vr.headers.get("content-type") || "video/mp4", { headers: { "Access-Control-Allow-Origin": "*", "Content-Disposition": "attachment; filename=nexus-video.mp4" } });
+        if (!vr.ok || !vr.body) throw Object.assign(new Error("Video download failed."), { status: 502, statusCode: 502 });
+        res.writeHead(200, { "Content-Type": vr.headers.get("content-type") || "video/mp4", "Content-Disposition": "attachment; filename=nexus-video.mp4", "Cache-Control": "no-store" });
         for await (const chunk of vr.body) res.write(chunk);
-        meterKey(store, key, 1000); return res.end();
+        res.end(); return true;
       }
-      if (req.method !== "POST") return json(res, 405, { error: "Use POST for this endpoint." });
+      if (req.method !== "POST") { sendJson(res, 405, { error: "Use POST for this endpoint." }); return true; }
+      if (!geminiConfigured() && !openaiConfigured()) { sendJson(res, 503, { error: "No Gemini/OpenAI key configured. Add GEMINI_API_KEY or OPENAI_API_KEY in the Nexus 1 Render Environment." }); return true; }
       const body = await readJson(req, 12 * 1024 * 1024);
       const rawModel = String(body.model || "");
       const provider = rawModel.startsWith("openai:") || body.provider === "openai" ? "openai"
@@ -2154,1498 +1360,727 @@ async function handlePublicApi(req, res, u, p) {
         ? await openaiEmbeddings(body.input ?? body.inputs ?? body.text, { model: requested, dimensions: body.dimensions })
         : await geminiEmbeddings(body.input ?? body.inputs ?? body.text, { model: requested, taskType: body.task_type || body.taskType, dimensions: body.dimensions });
       else if (p === "/api/v1/images") {
-        if (!String(body.prompt || "").trim()) return json(res, 400, { error: "Send a prompt." });
+        if (!String(body.prompt || "").trim()) { sendJson(res, 400, { error: "Send a prompt." }); return true; }
         out = provider === "openai"
           ? await openaiImage({ prompt: body.prompt, image: body.image, images: body.images, model: requested, size: body.size })
           : await geminiImage({ prompt: body.prompt, image: body.image, images: body.images, model: requested, aspectRatio: body.aspect_ratio || body.aspectRatio, imageSize: body.image_size || body.imageSize });
       } else if (p === "/api/v1/audio/speech") {
-        if (!String(body.input || body.text || "").trim()) return json(res, 400, { error: "Send input text." });
+        if (!String(body.input || body.text || "").trim()) { sendJson(res, 400, { error: "Send input text." }); return true; }
         out = provider === "openai"
           ? await openaiSpeech({ input: body.input || body.text, voice: body.voice || "alloy", model: requested })
           : await geminiSpeech({ input: body.input || body.text, voice: body.voice || "Kore", model: requested });
       } else if (p === "/api/v1/audio/transcriptions") {
-        if (!body.audio) return json(res, 400, { error: "Send audio as a data URL." });
-        if (!openaiConfigured() && provider !== "openai") return json(res, 503, { error: "Transcription needs OPENAI_API_KEY (or GROQ_API_KEY in Tools). Gemini transcription is not routed here." });
+        if (!body.audio) { sendJson(res, 400, { error: "Send audio as a data URL." }); return true; }
+        if (!openaiConfigured()) { sendJson(res, 503, { error: "Transcription here needs OPENAI_API_KEY. Groq transcription remains in Tools." }); return true; }
         out = await openaiTranscribe({ audio: body.audio, mime: body.mime || "audio/webm", model: provider === "openai" ? requested : undefined });
       } else if (p === "/api/v1/videos") {
-        if (!String(body.prompt || "").trim()) return json(res, 400, { error: "Send a prompt." });
+        if (!String(body.prompt || "").trim()) { sendJson(res, 400, { error: "Send a prompt." }); return true; }
         out = provider === "openai"
           ? await openaiVideoStart({ prompt: body.prompt, model: requested, size: body.size, seconds: body.seconds || body.duration_seconds })
           : await geminiVideoStart({ prompt: body.prompt, image: body.image, model: requested, aspectRatio: body.aspect_ratio || body.aspectRatio, durationSeconds: body.duration_seconds || body.durationSeconds, resolution: body.resolution });
         out.statusPath = "/api/v1/videos/status?operation=" + encodeURIComponent(out.operation);
       }
-      meterKey(store, key, 1000);
-      return json(res, 200, out);
-    } catch (e) { return json(res, e.status || 502, { error: e.message || "Gemini request failed." }); }
-  }
-  if (p === "/api/v1/usage" && req.method === "GET") {
-    return json(res, 200, { key: publicKeyView(key), note: "♾️ Unlimited keys · Unlimited usage · Free forever. Protected by Nexus Anti-Abuse (burst guard only)." });
-  }
-  if (p === "/api/v1/chat" && req.method === "POST") {
-    const check = keyRateCheck(key);
-    if (!check.ok) {
-      res.setHeader("Retry-After", String(check.retryAfter));
-      return json(res, 429, {
-        error: `Burst guard: over ${API_BURST_PER_MINUTE} requests in one minute on this key (anti-abuse only — usage is unlimited and free forever, no daily quota). Wait a few seconds and retry.`,
-        tier: "unlimited", limits: API_TIERS.unlimited, retryAfterSeconds: check.retryAfter,
-      });
-    }
-    const body = await readJson(req, 200000);
-    let messages = cleanMessages(body.messages);
-    if (!messages.length && typeof body.message === "string" && body.message.trim()) messages = [{ role: "user", content: clip(body.message, 12000) }];
-    if (!messages.length) return json(res, 400, { error: "Send {\"message\": \"...\"} or {\"messages\": [{\"role\":\"user\",\"content\":\"...\"}]}." });
-    const taskHint = ["auto", "fast", "standard", "smart"].includes(body.model) && body.model !== "auto" ? body.model : undefined;
-    const requestedModel = typeof body.model === "string" && /^(gemini|openai|groq):/.test(body.model) ? clip(body.model, 160) : undefined;
-    const maxTokens = Math.min(1500, Math.max(50, Number(body.max_tokens) || 900));
-    let full = [{ role: "system", content: SYSTEM }, ...messages];
-    const live = await withLiveContext(full, !!body.live_search);
-    full = live.messages;
-    const inChars = full.reduce((n, m) => n + String(m.content).length, 0);
-    if (body.stream) {
-      headers(res, "text/event-stream; charset=utf-8", { headers: { "X-Accel-Buffering": "no", "Access-Control-Allow-Origin": "*" } });
-      const send = (o) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(o)}\n\n`); };
-      let outChars = 0;
-      try {
-        const out = await streamRouted(full, {
-          task: taskHint, model: requestedModel, maxTokens,
-          onModel: (model, task) => send({ model, task, sources: live.sources }),
-          onToken: (c) => { outChars += c.length; send({ content: c }); },
-        });
-        send({ done: true, model: out.model, task: out.task });
-        meterKey(store, key, (inChars + outChars) / 4);
-      } catch (e) { send({ error: e.status === 503 ? e.message : "Nexus AI is temporarily unavailable." }); }
-      res.write("data: [DONE]\n\n");
-      return res.end();
-    }
-    try {
-      const out = await aiRouted(full, { task: taskHint, model: requestedModel, maxTokens });
-      meterKey(store, key, (inChars + out.text.length) / 4);
-      return json(res, 200, {
-        id: "nx_" + id(), model: out.model, task: out.task, answer: out.text,
-        ...(live.sources.length ? { sources: live.sources } : {}),
-        usage: { approxTokens: Math.round((inChars + out.text.length) / 4) },
-      });
-    } catch (e) {
-      return json(res, e.status === 503 ? 503 : 502, { error: e.status === 503 ? e.message : "Nexus AI is temporarily unavailable. Please try again." });
-    }
-  }
-  return json(res, 404, { error: "Not found. Endpoints: POST /api/v1/chat, GET /api/v1/models, GET /api/v1/usage, POST /api/v1/embeddings, POST /api/v1/images, POST /api/v1/audio/speech, POST /api/v1/videos, POST /api/v1/audio/transcriptions." });
-}
-
-
-/* ================= 4D Thought-Map Search =================
-   Topic -> concept graph {nodes:[{id,label,desc,category,time,year}],edges}
-   time: -1 (deep past) .. 0 (today) .. 1 (far future) — the 4th dimension.
-   AI (smart router tier) + live search context; robust JSON parsing;
-   honest fallbacks so the map never looks broken. */
-function tmSanitize(raw, topic, maxNodes = 15) {
-  const nodesIn = Array.isArray(raw?.nodes) ? raw.nodes : [];
-  const nodes = [];
-  const seen = new Set();
-  for (const n of nodesIn) {
-    const label = clip(String(n?.label || "").trim(), 48);
-    if (!label || seen.has(label.toLowerCase())) continue;
-    seen.add(label.toLowerCase());
-    const t = Number(n?.time);
-    const y = Number(n?.year);
-    nodes.push({
-      id: "n" + nodes.length,
-      label,
-      desc: clip(String(n?.desc || "").trim(), 200),
-      category: clip(String(n?.category || "Concept").trim(), 28) || "Concept",
-      time: Number.isFinite(t) ? Math.max(-1, Math.min(1, t)) : 0,
-      year: Number.isFinite(y) && y > -10000 && y < 10000 ? Math.round(y) : null,
-    });
-    if (nodes.length >= maxNodes) break;
-  }
-  if (!nodes.length) return null;
-  /* center node first, labelled with the topic */
-  const ci = nodes.findIndex((n) => n.label.toLowerCase() === topic.toLowerCase());
-  if (ci > 0) { const [c] = nodes.splice(ci, 1); nodes.unshift(c); }
-  else if (ci < 0) nodes.unshift({ id: "n0", label: clip(topic, 48), desc: "Central topic", category: "Topic", time: 0, year: null });
-  nodes.forEach((n, i) => { n.id = "n" + i; });
-  nodes[0].time = 0;
-  const idSet = new Set(nodes.map((n) => n.id));
-  const labelToId = new Map(nodes.map((n) => [n.label.toLowerCase(), n.id]));
-  const edges = [];
-  const edgeSeen = new Set();
-  const addEdge = (a, b) => {
-    if (!idSet.has(a) || !idSet.has(b) || a === b) return;
-    const k = [a, b].sort().join("|");
-    if (edgeSeen.has(k)) return;
-    edgeSeen.add(k); edges.push([a, b]);
-  };
-  for (const e of Array.isArray(raw?.edges) ? raw.edges : []) {
-    if (!Array.isArray(e) || e.length < 2) continue;
-    const norm = (v) => idSet.has(String(v)) ? String(v)
-      : labelToId.get(String(v).toLowerCase())
-      || (Number.isInteger(Number(v)) && nodes[Number(v)] ? nodes[Number(v)].id : null);
-    const a = norm(e[0]), b = norm(e[1]);
-    if (a && b) addEdge(a, b);
-  }
-  /* every node reachable from the center */
-  const linked = new Set(edges.flat());
-  for (const n of nodes.slice(1)) if (!linked.has(n.id)) addEdge("n0", n.id);
-  return { nodes: nodes.slice(0, maxNodes), edges };
-}
-function tmFallbackGraph(topic, results) {
-  const items = (results || []).filter((r) => r && r.title).slice(0, 10);
-  if (!items.length) return null;
-  const nodes = [{ id: "n0", label: clip(topic, 48), desc: "Central topic — map built from live web results (AI was unavailable).", category: "Topic", time: 0, year: null }];
-  items.forEach((r, i) => {
-    nodes.push({
-      id: "n" + (i + 1),
-      label: clip(String(r.title).replace(/\s*[|–—-]\s*[^|–—-]{2,40}$/, "").trim(), 48) || ("Result " + (i + 1)),
-      desc: clip(String(r.snippet || "").trim(), 200),
-      category: clip(String(r.domain || "Web").replace(/^www\./, ""), 28),
-      time: items.length > 1 ? -0.8 + (1.6 * i) / (items.length - 1) : 0,
-      year: null,
-    });
-  });
-  const edges = nodes.slice(1).map((n) => ["n0", n.id]);
-  for (let i = 1; i + 1 < nodes.length; i += 2) edges.push([nodes[i].id, nodes[i + 1].id]);
-  return { nodes, edges };
-}
-function tmMockGraph(topic) {
-  const defs = [
-    ["Origins", "Where it all began", "History", -0.95], ["Early pioneers", "The first people who pushed it forward", "People", -0.7],
-    ["Key breakthrough", "The moment everything changed", "History", -0.45], ["How it works", "The core mechanism, simply put", "Science", -0.1],
-    ["Today", "Where things stand right now", "Present", 0], ["Key players", "Who leads the field now", "People", 0.1],
-    ["Technology", "The tools and systems behind it", "Technology", 0.25], ["Risks", "What could go wrong", "Risk", 0.4],
-    ["Opportunities", "Where the upside is", "Future", 0.6], ["Next decade", "What is likely coming", "Future", 0.8],
-    ["Far future", "The long-range vision", "Future", 1],
-  ];
-  const nodes = [{ id: "n0", label: clip(topic, 48), desc: "Central topic (mock test map)", category: "Topic", time: 0, year: null },
-    ...defs.map((d, i) => ({ id: "n" + (i + 1), label: d[0], desc: d[1], category: d[2], time: d[3], year: null }))];
-  const edges = nodes.slice(1).map((n) => ["n0", n.id]);
-  for (let i = 1; i + 1 < nodes.length; i++) edges.push([nodes[i].id, nodes[i + 1].id]);
-  return { nodes, edges };
-}
-async function buildThoughtMap(topic, expandFrom) {
-  if (aiMock()) return { ...tmMockGraph(topic), topic, source: "mock", status: "Mock test map (NEXUS_AI_MOCK=1)." };
-  let results = [];
-  try { results = await liveSearch(topic); } catch (e) { console.error("thoughtmap search", e.message); }
-  const ctx = results.length
-    ? "\nLive web results for grounding (use real names/facts from these where relevant):\n" +
-      results.map((r, i) => `[${i + 1}] ${r.title} — ${clip(r.snippet || "", 300)}`).join("\n")
-    : "";
-  const count = expandFrom ? "7 to 9" : "11 to 14";
-  const prompt =
-    `Build a concept graph about "${topic}"${expandFrom ? ` (a branch expanding from the wider topic "${expandFrom}")` : ""}.` + ctx +
-    `\nReply with ONLY strict JSON, no markdown fences, in exactly this shape:\n` +
-    `{"nodes":[{"id":"n0","label":"${clip(topic, 48)}","desc":"one-line description","category":"Topic","time":0,"year":null}],"edges":[["n0","n1"]]}\n` +
-    `Rules: ${count} nodes total including the center (id n0, label exactly the topic, time 0). ` +
-    `Each other node: short label (max 4 words), one-line desc (max 18 words), a category (History, People, Science, Technology, Present, Future, Risk, Culture, Business...), ` +
-    `"time" from -1 (deep past/origins) through 0 (today) to 1 (far future) showing when that concept belongs, spread across the whole range, ` +
-    `and "year" as a number if a specific year fits, else null. Edges connect related node ids; connect every node to at least one other. Real facts only.`;
-  try {
-    const out = await aiRouted(
-      [{ role: "system", content: "You output only strict JSON. No prose, no markdown." }, { role: "user", content: prompt }],
-      { task: "smart", maxTokens: 1400 });
-    const text = String(out.text || "");
-    const start = text.indexOf("{"), end = text.lastIndexOf("}");
-    if (start < 0 || end <= start) throw new Error("AI returned no JSON");
-    const graph = tmSanitize(JSON.parse(text.slice(start, end + 1)), topic, expandFrom ? 10 : 15);
-    if (!graph || graph.nodes.length < 5) throw new Error("AI graph too small");
-    return { ...graph, topic, source: "ai", model: out.model, status: "Map generated by Nexus AI" + (results.length ? " with live web grounding." : ".") };
-  } catch (e) {
-    console.error("thoughtmap ai", e.message);
-    const fb = tmFallbackGraph(topic, results);
-    if (fb) return { ...fb, topic, source: "search-fallback", status: "AI was unavailable, so this starter map was built from live web results. Try again for the full AI map." };
-    return { ...tmMockGraph(topic), topic, source: "starter", status: "AI and live search were unavailable, so this is a starter map. Try again in a moment." };
-  }
-}
-
-/* ================= Flagship pack =================
-   12 flagship features. Presence + ghost trails are in-memory only
-   (anonymous, reset on restart — UI says so). Free APIs only:
-   Wayback Machine, Wikipedia, Open-Meteo geocoding, existing search/AI. */
-const flagshipPresence = new Map(); // topic -> Map(sparkId -> {at, discovery})
-const flagshipDiscoveries = new Map(); // topic -> [{text, at}]
-const flagshipGhost = new Map(); // topic -> [{note, trail, at}]
-const fsTopic = (t) => clip(String(t || "").trim().toLowerCase().replace(/\s+/g, " "), 80);
-function fsCleanText(s, n) {
-  return clip(String(s || "").replace(/<[^>]*>/g, " ").replace(/https?:\/\/\S+/gi, "[link removed]").replace(/\s+/g, " ").trim(), n);
-}
-function fsPrunePresence(topic) {
-  const room = flagshipPresence.get(topic);
-  if (!room) return 0;
-  const cutoff = Date.now() - 30000;
-  for (const [k, v] of room) if (v.at < cutoff) room.delete(k);
-  if (!room.size) flagshipPresence.delete(topic);
-  return room.size;
-}
-async function flagshipWayback(rawUrl, year) {
-  let target = clip(String(rawUrl || "").trim(), 500);
-  if (!target) throw Object.assign(new Error("Give a site or URL."), { status: 400 });
-  if (!/^https?:\/\//i.test(target)) target = "https://" + target.replace(/^\/+/, "");
-  const host = new URL(target).hostname;
-  const y = Math.min(2026, Math.max(1996, Number(year) || 2005));
-  const ts = `${y}0701000000`;
-  let snapshot = null; const snapshots = [];
-  try {
-    const { text } = await fetchText(`https://archive.org/wayback/available?url=${encodeURIComponent(target)}&timestamp=${ts}`, { timeout: 10000, limit: 200000 });
-    const data = JSON.parse(text);
-    const snap = data.archived_snapshots?.closest;
-    if (snap?.available && snap.url) snapshot = { timestamp: snap.timestamp, url: snap.url.replace(/^http:/, "https:") };
-  } catch {}
-  try {
-    const { text } = await fetchText(`https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(host)}&output=json&fl=timestamp,original&filter=statuscode:200&collapse=timestamp:6&from=${y}0101&to=${y}1231&limit=12`, { timeout: 12000, limit: 400000 });
-    const rows = JSON.parse(text);
-    if (Array.isArray(rows)) for (const r of rows.slice(1)) {
-      if (Array.isArray(r) && r[0]) snapshots.push({ timestamp: r[0], url: `https://web.archive.org/web/${r[0]}/${r[1] || target}` });
-    }
-  } catch {}
-  if (!snapshot && snapshots.length) snapshot = snapshots[Math.floor(snapshots.length / 2)];
-  return { url: target, host, year: y, snapshot, snapshots: snapshots.slice(0, 12) };
-}
-const wikiCache = new Map(); // key -> {at, data|null}
-async function wikiFetchJson(url) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 8000);
-  try {
-    const r = await fetch(url, { signal: ctrl.signal, headers: {
-      "User-Agent": "NexusSearch/2.0 (educational search demo; https://nexus-2-0-xwhb.onrender.com)",
-      "Api-User-Agent": "NexusSearch/2.0 (educational search demo)",
-      "Accept": "application/json" } });
-    if (!r.ok) return null;
-    return await r.json().catch(() => null);
-  } catch { return null; } finally { clearTimeout(t); }
-}
-function wikiCandidates(raw) {
-  const q = clip(String(raw || "").trim().replace(/\s+/g, " "), 120);
-  const stripped = q.replace(/\b(weather|forecast|temperature|stock|stocks|share price|price|news|today|tomorrow|now|please|what is|who is|tell me about)\b/gi, " ").replace(/\s+/g, " ").trim();
-  const cands = [];
-  for (const c of [stripped, q]) {
-    if (c && !cands.some((x) => x.toLowerCase() === c.toLowerCase())) cands.push(c);
-    const tc = c.replace(/\b\w/g, (m) => m.toUpperCase());
-    if (tc && !cands.some((x) => x.toLowerCase() === tc.toLowerCase())) cands.push(tc);
-  }
-  return cands;
-}
-async function wikiSummary(title) {
-  const d = await wikiFetchJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(String(title).replace(/\s+/g, "_"))}`);
-  if (!d || !d.extract || d.type === "disambiguation") return null;
-  return {
-    title: d.title || title,
-    description: clip(d.description || "", 160),
-    extract: clip(d.extract, 1200),
-    url: d.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(String(title).replace(/\s+/g, "_"))}`,
-    thumbnail: d.thumbnail?.source || d.originalimage?.source || null,
-    coordinates: d.coordinates ? { lat: d.coordinates.lat, lon: d.coordinates.lon } : null,
-    lang: d.lang || "en",
-    source: "Wikipedia",
-  };
-}
-async function flagshipWiki(q) {
-  const raw = clip(String(q || "").trim(), 120);
-  if (!raw) throw Object.assign(new Error("Type a topic."), { status: 400 });
-  const key = raw.toLowerCase();
-  const hit = wikiCache.get(key);
-  if (hit && Date.now() - hit.at < (hit.data ? 60 * 60 * 1000 : 5 * 60 * 1000)) {
-    if (hit.data) return hit.data;
-    throw Object.assign(new Error("No Wikipedia article found for that."), { status: 404, searchUrl: `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(raw)}` });
-  }
-  const cands = wikiCandidates(raw);
-  const tried = new Set();
-  let found = null;
-  for (const c of cands) {
-    if (tried.has(c.toLowerCase())) continue;
-    tried.add(c.toLowerCase());
-    found = await wikiSummary(c);
-    if (found) break;
-  }
-  if (!found) {
-    // Title search (opensearch) then full-text search, best-scored title wins.
-    const titles = [];
-    for (const c of cands.slice(0, 2)) {
-      const os = await wikiFetchJson(`https://en.wikipedia.org/w/api.php?action=opensearch&limit=6&namespace=0&format=json&search=${encodeURIComponent(c)}`);
-      if (Array.isArray(os) && Array.isArray(os[1])) titles.push(...os[1]);
-      if (titles.length) break;
-    }
-    if (!titles.length) {
-      const sr = await wikiFetchJson(`https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=6&srsearch=${encodeURIComponent(cands[0] || raw)}`);
-      for (const it of sr?.query?.search || []) if (it.title) titles.push(it.title);
-    }
-    const base = (cands[0] || raw).toLowerCase();
-    const scored = [...new Set(titles)].sort((a, b) => {
-      const score = (t) => { const l = t.toLowerCase(); return (l === base ? 100 : 0) + (l.startsWith(base) ? 40 : 0) + (base.startsWith(l) ? 30 : 0) + (l.includes(base) ? 20 : 0) - Math.abs(l.length - base.length); };
-      return score(b) - score(a);
-    });
-    for (const t of scored.slice(0, 4)) {
-      if (tried.has(t.toLowerCase())) continue;
-      tried.add(t.toLowerCase());
-      found = await wikiSummary(t);
-      if (found) { found.related = scored.filter((x) => x !== t).slice(0, 4); break; }
-    }
-  }
-  if (wikiCache.size > 300) wikiCache.delete(wikiCache.keys().next().value);
-  wikiCache.set(key, { at: Date.now(), data: found });
-  if (!found) throw Object.assign(new Error("No Wikipedia article found for that."), { status: 404, searchUrl: `https://en.wikipedia.org/w/index.php?search=${encodeURIComponent(raw)}` });
-  return found;
-}
-async function flagshipGeo(q) {
-  const place = clip(String(q || "").trim(), 80);
-  if (!place) throw Object.assign(new Error("Type a place."), { status: 400 });
-  const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1`, { signal: AbortSignal.timeout(10000) })).json();
-  const hit = g.results?.[0];
-  if (!hit) throw Object.assign(new Error("Place not found."), { status: 404 });
-  return { name: [hit.name, hit.admin1, hit.country].filter(Boolean).join(", "), lat: hit.latitude, lon: hit.longitude, country: hit.country || "" };
-}
-function flagshipResonance() {
-  const items = memoryStore().items;
-  const hour = new Date().getHours();
-  const cards = [];
-  for (const w of items.filter((i) => i.kind === "watchlist").slice(0, 3))
-    cards.push({ icon: "📈", title: `Check ${clip(w.text, 40)}`, detail: "On your watchlist — price and latest news.", query: `${w.text} stock news today`, kind: "watchlist" });
-  for (const i of items.filter((x) => x.kind === "interest").slice(0, 3))
-    cards.push({ icon: "📰", title: `Latest on ${clip(i.text, 40)}`, detail: "An interest in your saved memory.", query: `${i.text} latest news`, kind: "interest" });
-  for (const t of items.filter((x) => x.kind === "topic").slice(0, 2))
-    cards.push({ icon: "↩️", title: `Continue: ${clip(t.text, 44)}`, detail: "A topic you saved to come back to.", query: t.text, kind: "topic" });
-  if (hour < 12) cards.push({ icon: "☀️", title: "Morning briefing", detail: "Top news and markets to start the day.", query: "top news today stock market", kind: "time" });
-  else if (hour >= 17) cards.push({ icon: "🌙", title: "Evening wrap-up", detail: "What moved today, in two minutes.", query: "stock market close today NVDA KLAC", kind: "time" });
-  else cards.push({ icon: "🔥", title: "Trending now", detail: "What the world is searching this afternoon.", query: "trending news today", kind: "time" });
-  cards.push({ icon: "⚔️", title: "Start a Debate Collider", detail: "Two AIs clash; you judge.", query: "", kind: "flagship", href: "/flagship?f=debate" });
-  cards.push({ icon: "⏳", title: "Time-travel a topic", detail: "Chrono-Search: 1998 → 2050.", query: "", kind: "flagship", href: "/flagship?f=chrono" });
-  if (!items.length) cards.push({ icon: "🧠", title: "Teach your Digital Twin", detail: "Save facts/interests and Resonance gets personal.", query: "", kind: "flagship", href: "/memory" });
-  return { cards: cards.slice(0, 9), memory: items.slice(0, 20).map((i) => ({ kind: i.kind, text: i.text })), hour };
-}
-
-/* ---------- static ---------- */
-const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".json": "application/json", ".webmanifest": "application/manifest+json", ".xml": "application/xml; charset=utf-8", ".mp4": "video/mp4", ".txt": "text/plain; charset=utf-8" };
-/* multiplayer search rooms: in-memory only (reset on restart), session-gated */
-const rooms = new Map(); // code -> {name, created, messages:[], links:[]}
-function roomCode() {
-  const chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-  let code = "";
-  do { code = Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join(""); } while (rooms.has(code));
-  return code;
-}
-/* Google/Bing-style link guard: external links navigate the SAME TAB
-   directly to the website (no iframe, no embedding block, Back returns).
-   Injected into every HTML page so older packs that still emit
-   target=_blank / window.open are covered too. Optional /view preview
-   links are internal and pass through. Blob/data/about previews pass. */
-const LINK_GUARD = `<script>(function(){if(window.__nexusLinkGuard)return;window.__nexusLinkGuard=1;
-function clean(a){try{if(a&&a.target&&a.target.toLowerCase()==="_blank")a.removeAttribute("target")}catch(e){}}
-function fixAll(root){try{(root||document).querySelectorAll&&root.querySelectorAll('a[target]').forEach(clean)}catch(e){}}
-if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",function(){fixAll(document)});else fixAll(document);
-try{new MutationObserver(function(ms){ms.forEach(function(m){m.addedNodes&&m.addedNodes.forEach(function(n){if(n.nodeType===1){clean(n);fixAll(n)}})})}).observe(document.documentElement,{childList:true,subtree:true})}catch(e){}
-document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("a[href]"):null;
-if(!a||e.defaultPrevented||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button>0)return;
-clean(a);
-try{var x=new URL(a.href,location.href);if(/^https?:$/.test(x.protocol)&&x.origin!==location.origin){e.preventDefault();location.href=x.href}}catch(err){}},true);
-window.open=function(u){try{var x=new URL(u||"",location.href);if(/^https?:$/.test(x.protocol)){location.href=x.href;return window}}catch(e){}
-return window};})();</script>`;
-const compressedCache = new Map();
-function serveFile(res, file, req) {
-  fs.readFile(file, (e, data) => {
-    if (e) return json(res, 404, { error: "Not found." });
-    const type = MIME[path.extname(file)] || "application/octet-stream";
-    let body = data;
-    if (path.extname(file) === ".html" && !file.endsWith("google76e884337cf53be9.html") && !file.endsWith("google6feb555b5189910d.html")) {
-      let html = data.toString("utf8");
-      /* Guest banner rendered server-side on the homepage so it is part of
-         the first paint (no layout shift when launch.js used to insert it
-         after /api/me). Inline check removes it pre-paint if dismissed. */
-      try {
-        const isGuestReq = req && !sessionOf(req) && guestModeState().enabled;
-        if (isGuestReq && ["index.html","why.html","story.html","stocks.html","flagship.html","playground.html","reality.html","store.html","game.html","thoughtmap.html"].includes(path.basename(file)) && !html.includes("nx-launch-banner")) {
-          const invited = /[?&]ref=invite\b/.test(String(req.url || ""));
-          const banner = '<div class="nx-launch-banner" id="nxLaunchBanner"><span>' +
-            (invited ? "🎉 <b>You were invited!</b> " : "👋 <b>Guest mode:</b> ") +
-            'search, Nexus AI, Flagship, Store &amp; games are free — no password needed. Owner tools stay locked.</span>' +
-            '<a href="/why">Why Nexus?</a><a href="/signin">Sign in</a>' +
-            '<button type="button" class="nx-launch-x" aria-label="Dismiss">×</button></div>' +
-            '<script>try{if(sessionStorage.getItem("nx-launch-banner-dismissed")){var b=document.getElementById("nxLaunchBanner");if(b)b.remove();}}catch(e){}</' + 'script>';
-          const ownerHrefs = ["/tools", "/agent", "/memory", "/developers", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"];
-          const hideCss = "<style id=\"nx-guest-hide\">" +
-            ownerHrefs.map((h) => 'a[href="' + h + '"],a[href^="' + h + '?"],a[href^="' + h + '#"]').join(",") +
-            ",#logout,[data-owner-only]{display:none!important}</style>";
-          html = html.replace(/<\/head>/i, hideCss + "</head>");
-          html = html.replace(/<body([^>]*)>/i, "<body$1>" + banner);
-        }
-      } catch {}
-      body = Buffer.from(html.includes("__nexusLinkGuard") ? html : html.replace(/<\/body>/i, LINK_GUARD + "</body>"));
-    }
-    const etag = '"' + crypto.createHash("sha256").update(body).digest("base64url").slice(0, 24) + '"';
-    const frameAncestors = path.basename(file) === "index.html" ? "*" : "'self'";
-    const isRobots = path.basename(file) === "robots.txt";
-    if (req && String(req.headers["if-none-match"] || "").includes(etag)) {
-      headers(res, type, { status: 304, cache: isRobots ? "no-store, no-cache, must-revalidate" : "no-cache", frameAncestors, headers: { ETag: etag, Vary: "Accept-Encoding", ...(isRobots ? { "CDN-Cache-Control": "no-store", "Surrogate-Control": "no-store" } : {}) } });
-      return res.end();
-    }
-    const isHtml = path.extname(file) === ".html";
-    /* CDN-ready: HTML revalidates (guest banner/session differ), static
-       assets are shared-cacheable with stale-while-revalidate so a free
-       CDN (e.g. Cloudflare) in front can serve them worldwide. */
-    const cache = isRobots ? "no-store, no-cache, must-revalidate" : isHtml ? "no-cache" : "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400";
-    const cdnHeaders = { ETag: etag, Vary: "Accept-Encoding",
-      "CDN-Cache-Control": (isHtml || isRobots) ? "no-store" : "public, s-maxage=3600, stale-while-revalidate=86400",
-      "Surrogate-Control": (isHtml || isRobots) ? "no-store" : "max-age=3600, stale-while-revalidate=86400" };
-    const compressible = /text\/|javascript|json|xml|svg|manifest/.test(type);
-    const acceptEnc = String((req && req.headers["accept-encoding"]) || "");
-    if (req && compressible && body.length > 1024 && /\b(br|gzip)\b/.test(acceptEnc)) {
-      const enc = /\bbr\b/.test(acceptEnc) ? "br" : "gzip";
-      const cacheKey = etag + ":" + enc;
-      let packed = compressedCache.get(cacheKey);
-      if (!packed) {
-        packed = enc === "br"
-          ? zlib.brotliCompressSync(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } })
-          : zlib.gzipSync(body, { level: 9 });
-        if (compressedCache.size > 120) compressedCache.clear();
-        compressedCache.set(cacheKey, packed);
-      }
-      headers(res, type, { cache, frameAncestors, headers: { ...cdnHeaders, "Content-Encoding": enc, "Content-Length": packed.length } });
-      return res.end(req.method === "HEAD" ? undefined : packed);
-    }
-    headers(res, type, { cache, frameAncestors, headers: { ...cdnHeaders, "Content-Length": body.length } });
-    res.end(req && req.method === "HEAD" ? undefined : body);
-  });
-}
-function serve404(res) {
-  headers(res, "text/html; charset=utf-8", { status: 404, cache: "no-store" });
-  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found — Nexus</title><link rel="icon" type="image/png" sizes="96x96" href="/favicon.png?v=20261230-favicon2"><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#202124;color:#e8eaed;font-family:system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}a{color:#8ab4f8}h1{font-size:64px;margin:0}p{color:#bdc1c6}</style></head><body><main><h1>404</h1><p>That page is not in Nexus.</p><p><a href="/">← Back to Nexus search</a> · <a href="/why">Why Nexus</a></p></main></body></html>`);
-}
-/* Optional custom promo video: drop public/promo.mp4 in and it serves with
-   range support; absent = clean 404 and the page shows animated reels. */
-function servePromo(req, res) {
-  const file = path.join(PUBLIC, "promo.mp4");
-  fs.stat(file, (e, st) => {
-    if (e || !st.isFile()) return json(res, 404, { error: "No promo video yet." });
-    const base = { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff" };
-    const m = /bytes=(\d*)-(\d*)/.exec(String(req.headers.range || ""));
-    if (m) {
-      let start = m[1] ? +m[1] : 0, end = m[2] ? +m[2] : st.size - 1;
-      if (start > end || start >= st.size) { res.writeHead(416, { "Content-Range": `bytes */${st.size}` }); return res.end(); }
-      end = Math.min(end, st.size - 1);
-      res.writeHead(206, { ...base, "Content-Range": `bytes ${start}-${end}/${st.size}`, "Content-Length": end - start + 1 });
-      if (req.method === "HEAD") return res.end();
-      return fs.createReadStream(file, { start, end }).pipe(res);
-    }
-    res.writeHead(200, { ...base, "Content-Length": st.size });
-    if (req.method === "HEAD") return res.end();
-    fs.createReadStream(file).pipe(res);
-  });
-}
-function features() {
-  return {
-    passwordConfigured: passwordOk(), adminConfigured: adminOk(), companionConfigured: companionOk(),
-    groqConfigured: !!env("GROQ_API_KEY"), geminiConfigured: geminiConfigured(), openaiConfigured: openaiConfigured(), localAiConfigured: !!env("OLLAMA_URL"),
-    visionConfigured: !!((env("GROQ_API_KEY") && env("GROQ_VISION_MODEL")) || geminiConfigured() || openaiConfigured()),
-    companionOnline: Date.now() - companionSeen < 30000, companion: companionInfo,
-    intelligenceModes: ["normal", "mega", "super"], guestMode: guestModeState().enabled,
-  };
-}
-
-/* ---------- routing ---------- */
-const server = http.createServer(async (req, res) => {
-  const u = new URL(req.url, "http://localhost");
-  const p = u.pathname;
-  try {
-    crashGuard.requests++;
-    /* memory guard: reject oversized work before it can OOM the site */
-    if (Number(req.headers["content-length"] || 0) > 12 * 1024 * 1024) { noteAbuse(req, "huge_payload"); return json(res, 413, { error: "🛡️ Payload too large — blocked by Nexus Anti-Abuse." }); }
-    if (p.startsWith("/api/") && !p.startsWith("/api/v1/")) {
-      const blockedFor = abuseBlocked(req);
-      if (blockedFor && p !== "/api/login" && !p.startsWith("/api/admin/")) return abuse429(res, blockedFor);
-    }
-    /* Anti-Abuse: CSRF origin check on cookie-auth state-changing requests
-       (Bearer API + companion token endpoints are exempt by design). */
-    if (req.method === "POST" && !p.startsWith("/api/v1/") && !p.startsWith("/api/companion/")) {
-      const origin = String(req.headers.origin || "");
-      if (origin) {
-        let originHost = ""; try { originHost = new URL(origin).host; } catch { originHost = "invalid"; }
-        if (originHost !== String(req.headers.host || "")) { noteAbuse(req, "csrf_origin"); return json(res, 403, { error: "🛡️ Blocked: cross-site request." }); }
-      }
-    }
-    if (p === "/health" || p === "/healthz") return json(res, 200, { status: "ok", app: "Nexus 2.0", uptimeSeconds: Math.floor((Date.now() - STARTED) / 1000), antiAbuse: { protected: true, blockedNow: [...abuseStrikes.values()].filter((a) => Date.now() < a.blockedUntil).length, abuseEvents: Object.values(abuseLog.counts).reduce((a, b) => a + b, 0), crashAttemptsCaught: crashGuard.errors, requests: crashGuard.requests, errorRate: crashGuard.requests ? +(crashGuard.errorResponses / crashGuard.requests).toFixed(4) : 0 }, ...features() });
-
-    if (p === "/signin" && req.method === "GET") return serveFile(res, path.join(PUBLIC, "signin.html"), req);
-    if (p === "/promo.mp4" && (req.method === "GET" || req.method === "HEAD")) return servePromo(req, res);
-    /* Google Search site-name/favicon SEO: crawlable without login */
-    if (["/manifest.webmanifest", "/sw.js", "/favicon.png", "/favicon-144.png", "/favicon-192.png", "/favicon-512.png", "/favicon.ico", "/apple-touch-icon.png", "/robots.txt", "/sitemap.xml", "/sitemap-index.xml", "/sitemap-pages.xml", "/sitemap-images.xml", "/sitemap-videos.xml", "/sitemap-tools.xml", "/sitemap-apps.xml", "/sitemap-stocks.xml", "/sitemap-video.xml", "/feed.xml", "/google76e884337cf53be9.html", "/google6feb555b5189910d.html", "/promo-poster.jpg", "/og-image.png", "/favicon-maskable-512.png"].includes(p) && (req.method === "GET" || req.method === "HEAD")) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
-    if (p === "/opensearch.xml" && req.method === "GET") {
-      const origin = `${req.headers["x-forwarded-proto"] || "http"}://${req.headers.host || "localhost"}`;
-      const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">\n<ShortName>Nexus</ShortName>\n<Description>Search with Nexus 2.0</Description>\n<InputEncoding>UTF-8</InputEncoding>\n<Image width="48" height="48" type="image/png">${origin}/favicon.png?v=20261230-favicon2</Image>\n<Url type="text/html" template="${origin}/?q={searchTerms}"/>\n<Url type="application/x-suggestions+json" template="${origin}/api/suggest-opensearch?q={searchTerms}"/>\n</OpenSearchDescription>`;
-      headers(res, "application/opensearchdescription+xml; charset=utf-8", { cache: "no-cache" });
-      return res.end(xml);
-    }
-    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/games-hub.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js", "/fox-assistant.js", "/fun-restored.js", "/fun-restored.css"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
-    if (/^\/flagship(-[a-z]+)?\.(js|css)$/.test(p) || /^\/playground(-[a-z]+)?\.(js|css)$/.test(p)
-        || /^\/(reality\/)?reality(-[a-z]+)?\.(js|css)$/.test(p) || /^\/store\.(js|css)$/.test(p)
-        || p === "/quantum-flagship.js" || p === "/quantum-reality.js" || p === "/quantum-facility.js" || p === "/quantum-stocks.js" || p === "/quantum-search.js" || p === "/quantum-story.js" || p === "/tilt.js" || p === "/tilt.css")
-      return serveFile(res, path.join(PUBLIC, path.basename(p)), req);
-
-    if (p === "/api/login" && req.method === "POST") {
-      const loginBlocked = abuseBlocked(req);
-      if (loginBlocked) return abuse429(res, loginBlocked, "🛡️ Nexus Anti-Abuse: too many failed sign-ins. Temporarily blocked — retry later.");
-      if (rateLimited(req, "login", 10, 5 * 60000)) return abuse429(res, 300, "🛡️ Too many sign-in tries. Wait a few minutes and try again.");
-      if (!passwordOk()) return json(res, 503, { error: "Sign-in setup required: set NEXUS_PASSWORD (12+ characters) in the host environment." });
-      const body = await readJson(req, 10000);
-      if (!secretEquals(body.password, env("NEXUS_PASSWORD"))) {
-        audit("login_failed"); noteAbuse(req, "login_failed");
-        await new Promise((r) => setTimeout(r, 1200)); /* brute-force backoff */
-        return json(res, 401, { error: "Wrong password." });
-      }
-      setCookie(req, res, "nexus2_session", sign({ name: clip(body.name || "Member", 40), exp: Date.now() + 30 * 864e5 }, env("NEXUS_PASSWORD")), 30 * 86400);
-      audit("login", clip(body.name || "", 40));
-      return json(res, 200, { ok: true });
-    }
-    if (p === "/api/logout" && req.method === "POST") {
-      setCookie(req, res, "nexus2_session", "", 0); setCookie(req, res, "nexus2_admin", "", 0);
-      return json(res, 200, { ok: true });
-    }
-
-    if (p.startsWith("/api/v1/")) return handlePublicApi(req, res, u, p);
-
-    /* companion endpoints use their own token, not the session */
-    if (p.startsWith("/api/companion/")) {
-      if (!companionOk()) return json(res, 503, { error: "Companion not configured: set NEXUS_COMPANION_TOKEN (16+ characters)." });
-      if (!secretEquals(req.headers["x-companion-token"], env("NEXUS_COMPANION_TOKEN"))) return json(res, 401, { error: "Bad companion token." });
-      companionSeen = Date.now();
-      if (p === "/api/companion/heartbeat" && req.method === "POST") {
-        const body = await readJson(req, 10000).catch(() => ({}));
-        companionInfo = { name: clip(body.name || "PC", 60), version: clip(body.version || "?", 20), platform: clip(body.platform || "?", 20), lastSeen: new Date().toISOString() };
-        return json(res, 200, { ok: true, serverTime: new Date().toISOString() });
-      }
-      if (p === "/api/companion/poll" && req.method === "GET") {
-        expireCommands();
-        const next = [...commands].reverse().find((c) => c.status === "queued");
-        if (next) { next.status = "running"; next.startedAt = new Date().toISOString(); return json(res, 200, { command: next }); }
-        return json(res, 200, { command: null });
-      }
-      if (p === "/api/companion/result" && req.method === "POST") {
-        const body = await readJson(req, 6 * 1024 * 1024);
-        const cmd = commands.find((c) => c.id === body.id);
-        if (!cmd) return json(res, 404, { error: "Unknown command." });
-        cmd.status = body.ok === false ? "error" : "done";
-        cmd.result = clip(body.result || "", 20000);
-        cmd.finishedAt = new Date().toISOString();
-        if (body.screenshot && String(body.screenshot).startsWith("data:image/")) latestScreenshot = clip(body.screenshot, 5 * 1024 * 1024);
-        audit("computer_result", `${cmd.action}:${cmd.status}`);
-        return json(res, 200, { ok: true });
-      }
-      return json(res, 404, { error: "Not found." });
-    }
-
-    /* Unknown page paths get a real HTML 404 (not a sign-in redirect / JSON).
-       Known pages + secret vaults + flagship/playground/reality/store subpaths pass. */
-    if (req.method === "GET" && !p.startsWith("/api/")) {
-      const knownPages = new Set(["/", "/embed", "/embed/", "/standalone", "/why", "/story", "/stocks", "/view", "/tools", "/game", "/games", "/search", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
-      const knownSub = p.startsWith("/flagship/") || p.startsWith("/playground/") || p.startsWith("/reality/") || p.startsWith("/store/");
-      if (!knownPages.has(p) && !knownSub) return serve404(res);
-    }
-    const session = sessionOf(req);
-    const guestMode = guestModeState();
-    const isGuest = !session && guestMode.enabled;
-    if (!session && !(isGuest && (guestPageAllowed(p) || guestApiAllowed(p)))) {
-      if (p.startsWith("/api/")) return json(res, 401, { error: "Sign in required.", guest: false, guestMode: guestMode.enabled });
-      res.writeHead(302, { Location: `/signin?returnTo=${encodeURIComponent(p)}` }); return res.end();
-    }
-    const requireAdmin = () => {
-      if (!adminOk()) { json(res, 503, { error: "Admin not configured: set NEXUS_ADMIN_PASSWORD (12+ characters) in the host environment." }); return false; }
-      if (!adminOf(req)) { json(res, 403, { error: "Admin unlock required." }); return false; }
-      return true;
-    };
-
-    if (req.method === "GET" && guestPageAllowed(p)) noteVisit(req, u.searchParams.get("ref"));
-    if (p === "/" || p === "/embed" || p === "/embed/" || p === "/standalone") return serveFile(res, path.join(PUBLIC, "index.html"), req);
-    if (p === "/why") return serveFile(res, path.join(PUBLIC, "why.html"), req);
-    if (p === "/story") return serveFile(res, path.join(PUBLIC, "story.html"), req);
-    if (p === "/stocks") return serveFile(res, path.join(PUBLIC, "stocks.html"), req);
-    if (p === "/view") return serveFile(res, path.join(PUBLIC, "viewer.html"), req);
-    if (p === "/tools") return serveFile(res, path.join(PUBLIC, "tools.html"), req);
-    if (p === "/game") return serveFile(res, path.join(PUBLIC, "game.html"), req);
-    if (p === "/games") return serveFile(res, path.join(PUBLIC, "games.html"), req);
-    if (p === "/search") return serveFile(res, path.join(PUBLIC, "search.html"), req);
-    if (p === "/agent") return serveFile(res, path.join(PUBLIC, "agent.html"), req);
-    if (p === "/memory") return serveFile(res, path.join(PUBLIC, "memory.html"), req);
-    if (p === "/developers") return serveFile(res, path.join(PUBLIC, "api.html"), req);
-    if (p === "/thoughtmap") return serveFile(res, path.join(PUBLIC, "thoughtmap.html"), req);
-    if (p === "/flagship" || p.startsWith("/flagship/")) return serveFile(res, path.join(PUBLIC, "flagship.html"), req);
-    if (p === "/playground" || p === "/interactive" || p.startsWith("/playground/")) return serveFile(res, path.join(PUBLIC, "playground.html"), req);
-    if (p === "/reality" || p.startsWith("/reality/")) return serveFile(res, path.join(PUBLIC, "reality.html"), req);
-    if (p === "/store" || p.startsWith("/store/")) return serveFile(res, path.join(PUBLIC, "store.html"), req);
-    if (["/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"].includes(p)) return serveFile(res, path.join(PUBLIC, "vault.html"), req);
-    if (p === "/api/me") {
-      if (isGuest) return json(res, 200, { guest: true, name: "Guest", admin: false, guestMode: true, features: { guestMode: true, groqConfigured: !!env("GROQ_API_KEY"), geminiConfigured: geminiConfigured(), openaiConfigured: openaiConfigured(), intelligenceModes: ["normal"] } });
-      return json(res, 200, { guest: false, name: session.name, admin: !!adminOf(req), guestMode: guestMode.enabled, features: features() });
-    }
-    if (p === "/api/ai/models" && req.method === "GET") {
-      if (rateLimited(req, isGuest ? "guest-ai-models" : "ai-models", isGuest ? 30 : 60, 60000))
-        return json(res, 429, { error: "Model list rate limit. Wait a minute." });
-      return json(res, 200, await aiModelCatalog({
-        signedIn: !!session, admin: !!adminOf(req),
-        refresh: !!session && u.searchParams.get("refresh") === "1",
-      }));
-    }
-    /* ---- 🚀 Launch: feedback, beacon, admin analytics/toggle ---- */
-    if (p === "/api/feedback" && req.method === "POST") {
-      if (rateLimited(req, "feedback", 5, 10 * 60000)) return abuse429(res, 600, "🛡️ Feedback rate limit — wait a few minutes. Thanks for writing in!");
-      const body = await readJson(req, 10000);
-      if (body.website) return json(res, 200, { ok: true }); /* honeypot: silently drop bots */
-      const raw = String(body.text || body.message || "");
-      const text = cleanUserText(raw, 1000);
-      if (!text) return json(res, 400, { error: "Write a little feedback first." });
-      if (looksSpammy(raw)) { noteAbuse(req, "feedback_spam"); return json(res, 400, { error: "🛡️ That looked like spam and was not sent." }); }
-      const store = readStore("feedback.json", { items: [] });
-      store.items = Array.isArray(store.items) ? store.items : [];
-      store.items.unshift({ id: id(), text, name: cleanUserText(body.name || "", 40), page: clip(String(body.page || "").replace(/[^a-z0-9/_#-]/gi, ""), 80), guest: isGuest, at: new Date().toISOString() });
-      store.items = store.items.slice(0, 200);
-      writeStore("feedback.json", store);
-      return json(res, 200, { ok: true, note: "Thanks! Murali reads feedback in Tools → Launch." });
-    }
-    if (p === "/api/launch/beacon" && req.method === "POST") {
-      if (rateLimited(req, "beacon", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
-      const body = await readJson(req, 5000).catch(() => ({}));
-      const feature = clip(String(body.feature || "").toLowerCase().replace(/[^a-z0-9_-]/g, ""), 40);
-      if (feature) noteAnalytics((a) => { a.features[feature] = (a.features[feature] || 0) + 1; });
-      return json(res, 200, { ok: true });
-    }
-    if (p === "/api/admin/analytics" && req.method === "GET") {
-      if (!requireAdmin()) return;
-      const a = analyticsStore(); const today = dayKey();
-      const fb = readStore("feedback.json", { items: [] });
-      return json(res, 200, {
-        guestMode: guestMode.enabled, guestModeSource: guestMode.source,
-        visits: a.visits, uniqueToday: (a.uniques[today] || []).length,
-        uniqueVisitorDays: Object.values(a.uniques).reduce((n, v) => n + (v || []).length, 0),
-        guestSearches: a.guestSearches, aiCalls: a.aiCalls, guestAiCalls: a.guestAiCalls,
-        topFeatures: Object.entries(a.features).sort((x, y) => y[1] - x[1]).slice(0, 15).map(([feature, count]) => ({ feature, count })),
-        refs: a.refs, inviteVisits: a.refs.invite || 0,
-        days: Object.entries(a.days).sort().slice(-14).map(([day, v]) => ({ day, ...v })),
-        feedbackCount: Array.isArray(fb.items) ? fb.items.length : 0,
-        note: "Aggregate only: counts + hashed-IP-per-day uniques. No tracking cookies, no raw IPs, no search/AI text. Free-host storage can reset on restart.",
-      });
-    }
-    if (p === "/api/admin/feedback" && req.method === "GET") {
-      if (!requireAdmin()) return;
-      const fb = readStore("feedback.json", { items: [] });
-      return json(res, 200, { items: Array.isArray(fb.items) ? fb.items.slice(0, 100) : [] });
-    }
-    if (p === "/api/admin/guest-mode" && req.method === "GET") {
-      if (!requireAdmin()) return;
-      return json(res, 200, { guestMode: guestMode.enabled, enabled: guestMode.enabled, source: guestMode.source, envOverride: guestMode.source === "env" });
-    }
-    if (p === "/api/admin/guest-mode" && req.method === "POST") {
-      if (!requireAdmin()) return;
-      const body = await readJson(req, 5000);
-      const enabled = body.enabled === true;
-      writeStore("settings.json", { ...settingsStore(), guestMode: enabled, guestModeUpdatedAt: new Date().toISOString() });
-      audit("guest_mode", enabled ? "on" : "off");
-      const now = guestModeState();
-      return json(res, 200, { ok: true, guestMode: now.enabled, enabled: now.enabled, source: now.source, envOverride: now.source === "env",
-        note: now.source === "env" ? "Saved, but host env NEXUS_GUEST_MODE overrides this toggle until it is removed/changed." : (now.enabled ? "Guest mode ON: visitors can use search, AI, Flagship, Store and games without a password. Owner tools stay locked." : "Guest mode OFF: everyone needs the site password again.") });
-    }
-
-
-    if (p === "/api/geocode" && req.method === "GET") {
-      if (rateLimited(req, isGuest ? "guest-geocode" : "geocode", isGuest ? 30 : 90, 60000)) return json(res, 429, { error: "Slow down a little." });
-      const q = clip(u.searchParams.get("q") || "", 160).trim();
-      if (!q) return json(res, 400, { error: "Missing q." });
-      const hit = geocodeCache.get(q.toLowerCase());
-      if (hit && Date.now() - hit.at < 24 * 60 * 60 * 1000) return json(res, 200, hit.data);
-      try {
-        const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(q);
-        const r = await fetch(url, { headers: { "User-Agent": "NexusSearch/2.0 (guest maps tab; contact via site)", "Accept-Language": "en" },
-          signal: AbortSignal.timeout(8000) });
-        const rows = await r.json().catch(() => []);
-        const row = Array.isArray(rows) ? rows[0] : null;
-        const data = row ? { found: true, name: clip(row.display_name || q, 240),
-          lat: Number(row.lat), lon: Number(row.lon),
-          osmUrl: "https://www.openstreetmap.org/search?query=" + encodeURIComponent(q) }
-          : { found: false, osmUrl: "https://www.openstreetmap.org/search?query=" + encodeURIComponent(q) };
-        if (geocodeCache.size > 300) geocodeCache.clear();
-        geocodeCache.set(q.toLowerCase(), { at: Date.now(), data });
-        return json(res, 200, data);
-      } catch { return json(res, 200, { found: false, osmUrl: "https://www.openstreetmap.org/search?query=" + encodeURIComponent(q) }); }
-    }
-    if (p === "/api/search" && req.method === "POST") {
-      if (rateLimited(req, isGuest ? "guest-search" : "search", isGuest ? 20 : 60, 60000)) return json(res, 429, { error: "Slow down a little." });
-      const body = await readJson(req, 20000);
-      const q = clip(body.q || "", 300).trim();
-      if (!q) return json(res, 400, { error: "Type a search." });
-      if (isGuest) noteAnalytics((a, day) => { a.guestSearches++; day.guestSearches++; });
-      const results = await search(q, SEARCH_TYPES[body.type] ? body.type : "web", body.page || 1);
-      return json(res, 200, { results, index: { ...searchIndexStatus(), matched: results.filter((r) => r.indexed).length } });
-    }
-    if (p === "/api/search-index/status" && req.method === "GET") return json(res, 200, searchIndexStatus());
-    if (p === "/api/search-index/crawl" && req.method === "POST") {
-      if (!requireAdmin()) return;
-      const body = await readJson(req, 20000).catch(() => ({}));
-      const seeds = Array.isArray(body.seeds) ? body.seeds.slice(0, 12) : undefined;
-      try { return json(res, 200, await crawlNexusIndex({ seeds, maxPages: Math.min(120, Math.max(1, Number(body.maxPages) || 60)) })); }
-      catch (err) { return json(res, 502, { error: NexusEmbed.friendlyError(err) }); }
-    }
-    if (p === "/api/reader" && req.method === "GET") {
-      if (rateLimited(req, isGuest ? "guest-reader" : "reader", isGuest ? 30 : 90, 60000)) return json(res, 429, { error: "Slow down a little." });
-      const target = clip(u.searchParams.get("url") || "", 2000).trim();
-      if (!target) return json(res, 400, { error: "Missing url." });
-      try { return json(res, 200, await readerFor(target)); }
-      catch (err) { return json(res, err.status || 502, { error: NexusEmbed.friendlyError(err), framable: false, reader: null }); }
-    }
-    if (p === "/api/suggest" && req.method === "GET") {
-      if (rateLimited(req, isGuest ? "guest-suggest" : "suggest", isGuest ? 120 : 240, 60000)) return json(res, 200, { suggestions: [] });
-      const q = clip(u.searchParams.get("q") || "", 120).trim();
-      if (q.length < 2) return json(res, 200, { suggestions: [] });
-      return json(res, 200, { suggestions: await searchSuggestions(q) });
-    }
-    if (p === "/api/suggest-opensearch" && req.method === "GET") {
-      const q = clip(u.searchParams.get("q") || "", 120).trim();
-      if (rateLimited(req, isGuest ? "guest-suggest" : "suggest", isGuest ? 120 : 240, 60000)) return json(res, 200, [q, []]);
-      return json(res, 200, [q, q.length >= 2 ? await searchSuggestions(q) : []]);
-    }
-    if (p === "/api/status" && req.method === "GET") {
-      if (isGuest) return json(res, 200, { ok: true, app: "Nexus 2.0", uptimeSec: Math.floor((Date.now() - STARTED) / 1000), guest: true, guestMode: true });
-      return json(res, 200, { ok: true, app: "Nexus 2.0", uptimeSec: Math.floor((Date.now() - STARTED) / 1000), rooms: rooms.size, features: features() });
-    }
-    if (p === "/api/rooms" && req.method === "POST") {
-      if (rateLimited(req, "rooms", 30, 60000)) return json(res, 429, { error: "Slow down a little." });
-      const body = await readJson(req, 10000);
-      const code = roomCode();
-      rooms.set(code, { name: clip(body.name || "Search room", 60), created: Date.now(), messages: [], links: [] });
-      if (rooms.size > 200) rooms.delete(rooms.keys().next().value);
-      return json(res, 200, { code, name: rooms.get(code).name });
-    }
-    const roomMatch = p.match(/^\/api\/rooms\/([A-Z0-9]{6})(\/messages|\/links)?$/);
-    if (roomMatch) {
-      const room = rooms.get(roomMatch[1]);
-      if (!room) return json(res, 404, { error: "Room not found (rooms reset when the server restarts)." });
-      if (!roomMatch[2] && req.method === "GET") return json(res, 200, { code: roomMatch[1], name: room.name, messages: room.messages.slice(-100), links: room.links.slice(-100) });
-      if (roomMatch[2] === "/messages" && req.method === "POST") {
-        if (rateLimited(req, "roommsg", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
-        const body = await readJson(req, 10000);
-        const text = cleanUserText(body.text || "", 500);
-        if (!text) return json(res, 400, { error: "Type a message." });
-        if (looksSpammy(String(body.text || ""))) { noteAbuse(req, "room_spam"); return json(res, 400, { error: "🛡️ That message looked like spam and was not posted." }); }
-        room.messages.push({ name: cleanUserText(body.name || session?.name || "Member", 40), text, at: Date.now() });
-        room.messages = room.messages.slice(-200);
-        return json(res, 200, { ok: true });
-      }
-      if (roomMatch[2] === "/links" && req.method === "POST") {
-        if (rateLimited(req, "roomlink", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
-        const body = await readJson(req, 10000);
-        const url = clip(body.url || "", 1000).trim();
-        if (!/^https?:\/\//i.test(url)) return json(res, 400, { error: "Link must start with http:// or https://" });
-        room.links.push({ name: clip(body.name || session?.name || "Member", 40), url, title: clip(body.title || url, 160), at: Date.now() });
-        room.links = room.links.slice(-200);
-        return json(res, 200, { ok: true });
-      }
-    }
-    if (p === "/api/ai" && req.method === "POST") {
-      if (rateLimited(req, isGuest ? "guest-ai" : "ai", isGuest ? 10 : 40, 60000)) return json(res, 429, { error: "AI rate limit. Wait a minute." });
-      const body = await readJson(req, 200000);
-      const messages = cleanMessages(body.messages);
-      if (!messages.length) return json(res, 400, { error: "Type a message." });
-      noteAnalytics((a, day) => { a.aiCalls++; day.aiCalls++; if (isGuest) a.guestAiCalls++; });
-      return aiStream(req, res, messages, { guest: isGuest, persona: clip(body.persona || "", 30), liveSearch: !!body.live_search, memory: isGuest ? [] : (Array.isArray(body.memory) ? body.memory.slice(0, 40) : []), task: clip(body.task || "", 20), intelligence: isGuest ? "normal" : clip(body.intelligence || "auto", 10), model: isGuest ? undefined : clip(body.model || "", 120) || undefined });
-    }
-
-    if (p === "/api/stocks" && req.method === "GET") {
-      if (rateLimited(req, isGuest ? "guest-stocks" : "stocks", isGuest ? 30 : 60, 60000)) return json(res, 429, { error: "Stocks rate limit." });
-      const symbols = String(u.searchParams.get("symbols") || "NVDA.US,KLAC.US").split(",").map((x) => x.trim().toUpperCase()).filter((x) => /^[A-Z0-9.\-]{1,15}$/.test(x)).slice(0, 8);
-      const out = [];
-      for (const sym of symbols) {
-        const plain = sym.replace(/\.US$/, "");
-        try {
-          const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(plain)}?range=1mo&interval=1d`, { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(12000) });
-          const data = await r.json();
-          const result = data.chart?.result?.[0];
-          const closes = (result?.indicators?.quote?.[0]?.close || []).filter((n) => Number.isFinite(n));
-          if (!result || closes.length < 2) throw new Error("no data");
-          const price = result.meta.regularMarketPrice ?? closes[closes.length - 1];
-          const prev = closes[closes.length - 2];
-          out.push({ symbol: sym, date: new Date((result.meta.regularMarketTime || Date.now() / 1000) * 1000).toISOString().slice(0, 10),
-            price: +Number(price).toFixed(2), change: +(price - prev).toFixed(2),
-            changePct: prev ? +(((price - prev) / prev) * 100).toFixed(2) : 0, spark: closes.slice(-30) });
-          continue;
-        } catch {}
-        try {
-          const { text } = await fetchText(`https://stooq.com/q/d/l/?s=${encodeURIComponent(sym.toLowerCase())}&i=d`, { timeout: 12000, limit: 400000 });
-          const lines = text.trim().split("\n").slice(1).filter(Boolean);
-          const rows = lines.slice(-30).map((l) => { const c = l.split(","); return { date: c[0], close: Number(c[4]) }; }).filter((r) => Number.isFinite(r.close));
-          if (!rows.length) { out.push({ symbol: sym, error: "No data (try NVDA.US format)." }); continue; }
-          const last = rows[rows.length - 1], prev = rows[rows.length - 2] || last;
-          out.push({ symbol: sym, date: last.date, price: last.close, change: +(last.close - prev.close).toFixed(2), changePct: prev.close ? +(((last.close - prev.close) / prev.close) * 100).toFixed(2) : 0, spark: rows.map((r) => r.close) });
-        } catch (e) { out.push({ symbol: sym, error: "Lookup failed." }); }
-      }
-      return json(res, 200, { stocks: out, source: "Yahoo Finance / Stooq (delayed)" });
-    }
-    if (p === "/api/weather" && req.method === "GET") {
-      if (rateLimited(req, isGuest ? "guest-weather" : "weather", isGuest ? 30 : 60, 60000)) return json(res, 429, { error: "Weather rate limit." });
-      const latRaw = u.searchParams.get("lat"), lonRaw = u.searchParams.get("lon");
-      let lat = latRaw === null ? NaN : Number(latRaw), lon = lonRaw === null ? NaN : Number(lonRaw), place = clip(u.searchParams.get("q") || "", 80);
-      try {
-        if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
-          if (!place) return json(res, 400, { error: "Type a city." });
-          const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1`, { signal: AbortSignal.timeout(12000) })).json();
-          const hit = g.results?.[0];
-          if (!hit) return json(res, 404, { error: "City not found." });
-          lat = hit.latitude; lon = hit.longitude; place = [hit.name, hit.admin1, hit.country].filter(Boolean).join(", ");
-        }
-        const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=5`, { signal: AbortSignal.timeout(12000) })).json();
-        if (!w.error && w.current) return json(res, 200, { place: place || `${lat},${lon}`, current: w.current, daily: w.daily });
-        const t = await (await fetch(`https://wttr.in/${encodeURIComponent(place || lat + "," + lon)}?format=j1`, { signal: AbortSignal.timeout(12000), headers: { "User-Agent": "Nexus/2.0" } })).json();
-        const cur = t.current_condition?.[0];
-        if (!cur) return json(res, 502, { error: "Weather service limit reached. Try again later." });
-        const area = t.nearest_area?.[0];
-        return json(res, 200, {
-          place: area ? [area.areaName?.[0]?.value, area.region?.[0]?.value, area.country?.[0]?.value].filter(Boolean).join(", ") : place,
-          current: { temperature_2m: Number(cur.temp_C), relative_humidity_2m: Number(cur.humidity), weather_code: 0, wind_speed_10m: Number(cur.windspeedKmph) },
-          daily: {
-            time: (t.weather || []).map((d) => d.date),
-            temperature_2m_min: (t.weather || []).map((d) => Number(d.mintempC)),
-            temperature_2m_max: (t.weather || []).map((d) => Number(d.maxtempC)),
-            precipitation_probability_max: (t.weather || []).map((d) => Math.max(...(d.hourly || []).map((h) => Number(h.chanceofrain) || 0), 0))
-          }
-        });
-      } catch (e) { return json(res, 502, { error: "Weather service failed. Try again." }); }
-    }
-
-    if (p === "/api/proxy" && req.method === "POST") {
-      if (rateLimited(req, "proxy", 60, 60000)) return json(res, 429, { error: "Proxy rate limit." });
-      const body = await readJson(req, 200000);
-      const method = ["GET", "POST", "PUT", "DELETE"].includes(String(body.method || "GET").toUpperCase()) ? String(body.method).toUpperCase() : "GET";
-      let target;
-      try { target = await assertPublicUrl(clip(body.url || "", 2000)); }
-      catch (e) { return json(res, 400, { error: NexusEmbed.friendlyError(e) }); }
-      const fwdHeaders = {};
-      if (body.headers && typeof body.headers === "object") {
-        for (const [k, v] of Object.entries(body.headers).slice(0, 20)) {
-          if (!/^(host|cookie|authorization|content-length|connection)$/i.test(k)) fwdHeaders[clip(k, 80)] = clip(String(v), 500);
-        }
-      }
-      const started = Date.now();
-      try {
-        let r = null, curMethod = method, curBody = method === "GET" ? undefined : clip(body.body || "", 100000) || undefined, curUrl = target;
-        for (let hop = 0; hop <= 5; hop++) {
-          curUrl = await assertPublicUrl(curUrl.toString()); // re-check every redirect hop (SSRF)
-          r = await fetch(curUrl, { method: curMethod, headers: fwdHeaders, body: curBody, redirect: "manual", signal: AbortSignal.timeout(20000) });
-          if (![301, 302, 303, 307, 308].includes(r.status)) break;
-          const loc = r.headers.get("location");
-          if (!loc || hop === 5) break;
-          curUrl = new URL(loc, curUrl);
-          if ([301, 302, 303].includes(r.status) && curMethod !== "GET") { curMethod = "GET"; curBody = undefined; }
-        }
-        let text = "";
-        if (r.body) { const rd = r.body.getReader(), dec = new TextDecoder(); let n = 0;
-          for (;;) { const { done, value } = await rd.read(); if (done) break; n += value.length; text += dec.decode(value, { stream: true }); if (n > 300000) { try { await rd.cancel(); } catch {} break; } }
-          text = clip(text, 300000);
-        }
-        const respHeaders = {}; r.headers.forEach((v, k) => { if (!/set-cookie/i.test(k)) respHeaders[k] = v; });
-        audit("proxy", method + " " + target.hostname);
-        return json(res, 200, { status: r.status, headers: respHeaders, body: text, elapsedMs: Date.now() - started, finalUrl: curUrl.toString() });
-      } catch (e) { return json(res, 502, { error: NexusEmbed.friendlyError(e), elapsedMs: Date.now() - started }); }
-    }
-
-    /* ---- Edge OS: agent, twin memory, suggestions, API keys (session) ---- */
-    if (p === "/api/agent" && req.method === "POST") {
-      if (rateLimited(req, "agent", 10, 60000)) return json(res, 429, { error: "Agent rate limit. Wait a minute." });
-      const body = await readJson(req, 20000);
-      const goal = clip(body.goal || "", 1000).trim();
-      if (!goal) return json(res, 400, { error: "Give the agent a goal." });
-      return runAgent(req, res, goal);
-    }
-    if (p === "/api/thoughtmap" && req.method === "POST") {
-      if (rateLimited(req, isGuest ? "guest-thoughtmap" : "thoughtmap", isGuest ? 6 : 12, 60000)) return json(res, 429, { error: "Thought-Map rate limit. Wait a minute." });
-      const body = await readJson(req, 10000);
-      const topic = clip(body.topic || "", 120).trim();
-      if (!topic) return json(res, 400, { error: "Type a topic first." });
-      const expandFrom = clip(body.expandFrom || "", 120).trim() || null;
-      return json(res, 200, await buildThoughtMap(topic, expandFrom));
-    }
-    /* ---- Flagship pack endpoints ---- */
-    if (p === "/api/flagship/ai-json" && req.method === "POST") {
-      if (rateLimited(req, isGuest ? "guest-flagship-ai" : "flagship-ai", isGuest ? 10 : 30, 60000)) return json(res, 429, { error: "AI rate limit. Wait a minute." });
-      const body = await readJson(req, 60000);
-      const user = clip(body.user || "", 8000).trim();
-      if (!user) return json(res, 400, { error: "Type something first." });
-      let messages = [
-        { role: "system", content: clip(body.system || SYSTEM, 4000) },
-        { role: "user", content: user },
-      ];
-      if (!isGuest) messages = memoryContext(messages, []); /* guests: no owner memory */
-      const live = await withLiveContext(messages, !!body.liveSearch);
-      const maxTokens = Math.min(6000, Math.max(100, Number(body.maxTokens) || 900));
-      noteAnalytics((a, day) => { a.aiCalls++; day.aiCalls++; if (isGuest) a.guestAiCalls++; });
-      try {
-        const out = await aiRouted(live.messages, { task: clip(body.task || "standard", 20), maxTokens });
-        return json(res, 200, { text: out.text, model: out.model, sources: live.sources, finishReason: out.finishReason || null, maxTokens });
-      } catch (e) { return json(res, e.status || 502, { error: e.status === 503 ? e.message : "Nexus AI is temporarily unavailable. Please try again." }); }
-    }
-    if (p === "/api/flagship/resonance" && req.method === "GET") return json(res, 200, flagshipResonance());
-    if (p === "/api/flagship/wayback" && req.method === "GET") {
-      if (rateLimited(req, "wayback", 40, 60000)) return json(res, 429, { error: "Slow down a little." });
-      try { return json(res, 200, await flagshipWayback(u.searchParams.get("url"), u.searchParams.get("year"))); }
-      catch (e) { return json(res, e.status || 502, { error: e.message || "Wayback lookup failed." }); }
-    }
-    if (p === "/api/flagship/wiki" && req.method === "GET") {
-      if (rateLimited(req, "wiki", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
-      try { return json(res, 200, await flagshipWiki(u.searchParams.get("q"))); }
-      catch (e) { return json(res, e.status || 502, { error: e.message || "Wikipedia lookup failed.", searchUrl: e.searchUrl || null }); }
-    }
-    if (p === "/api/flagship/geo" && req.method === "GET") {
-      if (rateLimited(req, "geo", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
-      try { return json(res, 200, await flagshipGeo(u.searchParams.get("q"))); }
-      catch (e) { return json(res, e.status || 502, { error: e.message || "Place lookup failed." }); }
-    }
-    if (p === "/api/flagship/presence" && req.method === "POST") {
-      if (rateLimited(req, "presence", 120, 60000)) return json(res, 429, { error: "Slow down a little." });
-      const body = await readJson(req, 10000);
-      const topic = fsTopic(body.topic); const sparkId = clip(body.sparkId || "", 40);
-      if (!topic || !sparkId) return json(res, 400, { error: "Topic and spark id required." });
-      if (!flagshipPresence.has(topic)) {
-        if (flagshipPresence.size > 300) flagshipPresence.delete(flagshipPresence.keys().next().value);
-        flagshipPresence.set(topic, new Map());
-      }
-      flagshipPresence.get(topic).set(sparkId, { at: Date.now() });
-      const discovery = cleanUserText(body.discovery, 200);
-      if (discovery) {
-        const list = flagshipDiscoveries.get(topic) || [];
-        list.unshift({ text: discovery, at: Date.now() });
-        flagshipDiscoveries.set(topic, list.slice(0, 50));
-      }
-      return json(res, 200, { ok: true, count: fsPrunePresence(topic) });
-    }
-    if (p === "/api/flagship/presence" && req.method === "GET") {
-      const topic = fsTopic(u.searchParams.get("topic"));
-      if (!topic) return json(res, 400, { error: "Topic required." });
-      const count = fsPrunePresence(topic);
-      const room = flagshipPresence.get(topic);
-      const sparks = room ? [...room.entries()].slice(0, 60).map(([sid, v]) => ({ id: sid, ageSec: Math.round((Date.now() - v.at) / 1000) })) : [];
-      return json(res, 200, { topic, count, sparks, discoveries: (flagshipDiscoveries.get(topic) || []).slice(0, 30) });
-    }
-    if (p === "/api/flagship/ghost" && req.method === "GET") {
-      const topic = fsTopic(u.searchParams.get("topic"));
-      if (!topic) return json(res, 400, { error: "Topic required." });
-      const notes = flagshipGhost.get(topic) || [];
-      return json(res, 200, { topic, notes: notes.slice(0, 100), count: notes.length });
-    }
-    if (p === "/api/flagship/ghost" && req.method === "POST") {
-      if (rateLimited(req, isGuest ? "guest-ghost" : "ghost", isGuest ? 6 : 20, 60000)) return json(res, 429, { error: "Slow down a little — one echo at a time." });
-      const body = await readJson(req, 10000);
-      const topic = fsTopic(body.topic);
-      const note = cleanUserText(body.note, 140);
-      if (!topic || !note) return json(res, 400, { error: "Topic and a short note required." });
-      if (looksSpammy(String(body.note || ""))) { noteAbuse(req, "ghost_spam"); return json(res, 400, { error: "🛡️ That note looked like spam and was not posted." }); }
-      const trailRaw = Array.isArray(body.trail) ? body.trail : String(body.trail || "").split(/[·|;,]/);
-      const trail = trailRaw.slice(0, 6).map((t) => cleanUserText(t, 80)).filter(Boolean);
-      if (!flagshipGhost.has(topic)) {
-        if (flagshipGhost.size > 300) flagshipGhost.delete(flagshipGhost.keys().next().value);
-        flagshipGhost.set(topic, []);
-      }
-      const list = flagshipGhost.get(topic);
-      list.unshift({ note, trail, at: Date.now() });
-      flagshipGhost.set(topic, list.slice(0, 200));
-      return json(res, 200, { ok: true, count: flagshipGhost.get(topic).length });
-    }
-    if (p === "/api/flagship/ghost/report" && req.method === "POST") {
-      if (rateLimited(req, "ghost-report", 30, 60000)) return abuse429(res, 60);
-      const body = await readJson(req, 10000);
-      const topic = fsTopic(body.topic); const note = clip(body.note || "", 140);
-      const list = flagshipGhost.get(topic) || [];
-      const idx = list.findIndex((n) => n.note === note);
-      if (idx >= 0) { list[idx].reports = (list[idx].reports || 0) + 1; if (list[idx].reports >= 3) list.splice(idx, 1); flagshipGhost.set(topic, list); }
-      noteAbuse(req, "ghost_report");
-      return json(res, 200, { ok: true, hidden: idx >= 0 && !(flagshipGhost.get(topic) || []).some((n) => n.note === note) });
-    }
-    if (p === "/api/memory" && req.method === "GET") return json(res, 200, { items: memoryStore().items, kinds: MEMORY_KINDS, note: "Server storage can reset when the free host restarts; your browser keeps a mirror." });
-    if (p === "/api/memory/add" && req.method === "POST") {
-      const body = await readJson(req, 20000);
-      const item = addMemoryItem(clip(body.kind || "fact", 20), body.text);
-      if (!item) return json(res, 400, { error: "Type a memory first." });
-      audit("memory_add", item.kind);
-      return json(res, 200, { item, items: memoryStore().items });
-    }
-    if (p === "/api/memory/update" && req.method === "POST") {
-      const body = await readJson(req, 20000);
-      const d = memoryStore(); const item = d.items.find((x) => x.id === body.id);
-      if (!item) return json(res, 404, { error: "Not found." });
-      if (body.text) item.text = clip(String(body.text).trim(), 500);
-      if (MEMORY_KINDS.includes(body.kind)) item.kind = body.kind;
-      saveMemory(d);
-      return json(res, 200, { item, items: d.items });
-    }
-    if (p === "/api/memory/delete" && req.method === "POST") {
-      const body = await readJson(req, 20000);
-      const d = memoryStore(); d.items = d.items.filter((x) => x.id !== body.id); saveMemory(d);
-      return json(res, 200, { items: d.items });
-    }
-    if (p === "/api/memory/sync" && req.method === "POST") {
-      const body = await readJson(req, 100000);
-      for (const t of (Array.isArray(body.items) ? body.items : []).slice(0, 100)) addMemoryItem("fact", t);
-      return json(res, 200, { items: memoryStore().items });
-    }
-    if (p === "/api/suggestions" && req.method === "GET") {
-      if (isGuest) return json(res, 200, { guest: true, memoryCount: 0, suggestions: [
-        { icon: "🚀", title: "Try the 12 Flagship features", detail: "Micro-apps, debate colliders, time-travel search.", action: { type: "link", url: "/flagship" } },
-        { icon: "🪐", title: "Play in the Playground", detail: "Gravity Well and 9 more interactive actions.", action: { type: "link", url: "/playground" } },
-        { icon: "🦋", title: "Bend a timeline", detail: "Reality simulator — what-if butterfly effects.", action: { type: "link", url: "/reality" } },
-        { icon: "🎁", title: "Everything free in the Store", detail: "Feature packs, themes and games. No payment, ever.", action: { type: "link", url: "/store" } },
-        { icon: "❓", title: "Why Nexus?", detail: "See what makes Nexus different.", action: { type: "link", url: "/why" } },
-      ] });
-      return json(res, 200, { suggestions: buildSuggestions(), memoryCount: memoryStore().items.length });
-    }
-    if (p === "/api/keys" && req.method === "GET") return json(res, 200, { keys: keysStore().keys.map(publicKeyView), tiers: API_TIERS });
-    if (p === "/api/keys" && req.method === "POST") {
-      if (rateLimited(req, "keys", 300, 60000)) return abuse429(res, 60, "🛡️ Burst guard on key creation (300/min). Keys themselves are unlimited and free.");
-      const body = await readJson(req, 10000);
-      const d = keysStore();
-      /* unlimited keys — no cap */
-      const secret = "nxk_" + crypto.randomBytes(24).toString("base64url");
-      const salt = crypto.randomBytes(12).toString("hex");
-      const rec = { id: id(), name: clip(body.name || "My key", 60), prefix: secret.slice(0, 12) + "…", salt, hash: hashKey(salt, secret), tier: "unlimited", createdAt: new Date().toISOString(), lastUsedAt: null, usage: { day: "", count: 0, total: 0, tokens: 0 } };
-      d.keys.unshift(rec); saveKeys(d);
-      audit("apikey_create", rec.name);
-      return json(res, 200, { key: secret, record: publicKeyView(rec), warning: "Copy this key now — it is shown once and stored hashed." });
-    }
-    if (p === "/api/keys/restock" && req.method === "POST") {
-      /* 🔄 Restock: one click mints a fresh batch of 5 keys (free Standard
-         tier), e.g. after free-host storage reset wiped the old ones. */
-      if (rateLimited(req, "keys-restock", 60, 60000)) return abuse429(res, 60, "🛡️ Restock burst guard — wait a minute. Keys are unlimited.");
-      await readJson(req, 10000).catch(() => ({}));
-      const d = keysStore();
-      const n = 5; /* unlimited keys — restock always mints 5 */
-      const dateStr = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      const made = [];
-      for (let i = 0; i < n; i++) {
-        const secret = "nxk_" + crypto.randomBytes(24).toString("base64url");
-        const salt = crypto.randomBytes(12).toString("hex");
-        const rec = { id: id(), name: clip(`Restock ${i + 1} · ${dateStr}`, 60), prefix: secret.slice(0, 12) + "…", salt, hash: hashKey(salt, secret), tier: "unlimited", createdAt: new Date().toISOString(), lastUsedAt: null, usage: { day: "", count: 0, total: 0, tokens: 0 } };
-        d.keys.unshift(rec);
-        made.push({ name: rec.name, key: secret, record: publicKeyView(rec) });
-      }
-      saveKeys(d);
-      audit("apikey_restock", String(n));
-      return json(res, 200, {
-        keys: made, created: n, capReached: false, unlimited: true,
-        note: "5 fresh unlimited keys restocked — unlimited keys, unlimited usage, free forever.",
-        warning: "Copy these keys now — shown once, stored hashed.",
-      });
-    }
-    if (p === "/api/keys/revoke" && req.method === "POST") {
-      const body = await readJson(req, 10000);
-      const d = keysStore(); const before = d.keys.length;
-      d.keys = d.keys.filter((k) => k.id !== body.id); saveKeys(d);
-      audit("apikey_revoke");
-      return json(res, 200, { ok: true, removed: before - d.keys.length, keys: d.keys.map(publicKeyView) });
-    }
-
-    /* ---- admin gate ---- */
-    if (p === "/api/admin/unlock" && req.method === "POST") {
-      if (!adminOk()) return json(res, 503, { error: "Admin not configured on server: set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy, then unlock with that exact password.", code: "not_configured", adminConfigured: false });
-      const failKey = "adminfail:" + clientIp(req);
-      const fb = buckets.get(failKey);
-      if (fb && Date.now() < fb.reset && fb.count >= 10) {
-        const wait = Math.max(1, Math.ceil((fb.reset - Date.now()) / 1000));
-        res.setHeader("Retry-After", String(wait));
-        return json(res, 429, { error: `Too many wrong admin tries. Wait ${wait} seconds, then try again with the exact password from Render Environment.`, code: "rate_limited", retryAfterSeconds: wait, adminConfigured: true });
-      }
-      const body = await readJson(req, 10000);
-      if (!secretEquals(body.password, env("NEXUS_ADMIN_PASSWORD"))) {
-        audit("admin_unlock_failed");
-        if (!fb || Date.now() > fb.reset) buckets.set(failKey, { count: 1, reset: Date.now() + 5 * 60000 });
-        else fb.count++;
-        if (buckets.get(failKey).count >= 10) noteAbuse(req, "admin_failed_limit");
-        await new Promise((r) => setTimeout(r, 1200)); /* brute-force backoff */
-        return json(res, 401, { error: "Wrong admin password. Type the exact NEXUS_ADMIN_PASSWORD value set in Render Environment (no extra spaces).", code: "wrong_password", adminConfigured: true });
-      }
-      buckets.delete(failKey);
-      setCookie(req, res, "nexus2_admin", sign({ admin: true, exp: Date.now() + 12 * 3600e3 }, env("NEXUS_ADMIN_PASSWORD")), 12 * 3600);
-      audit("admin_unlock");
-      return json(res, 200, { ok: true, admin: true, adminConfigured: true });
-    }
-    if (p === "/api/admin/status") {
-      if (isGuest) return json(res, 200, { adminConfigured: adminOk(), admin: false, guest: true, guestMode: true });
-      return json(res, 200, { adminConfigured: adminOk(), admin: !!adminOf(req), guest: false, guestMode: guestMode.enabled, guestModeSource: guestMode.source, hint: adminOk() ? "Admin password is set on the server. Unlock with that exact password." : "Admin not configured on server: set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.", geminiSetup: { variable: "GEMINI_API_KEY", fallbackVariable: "GOOGLE_GENERATIVE_AI_API_KEY", configured: geminiConfigured() }, openaiSetup: { variable: "OPENAI_API_KEY", configured: openaiConfigured() }, features: features() });
-    }
-
-    const adminPaths = ["/api/write", "/api/research", "/api/code", "/api/image", "/api/transcribe", "/api/vision", "/api/planning", "/api/files", "/api/computer", "/api/audit", "/api/companion-download", "/api/life", "/api/backup", "/api/watch", "/api/status", "/api/admin/keys", "/api/admin/abuse", "/api/admin/analytics", "/api/admin/feedback", "/api/admin/guest-mode", "/api/admin/gemini/models", "/api/admin/openai/models"];
-    if (adminPaths.some((a) => p.startsWith(a))) {
-      if (!adminOk()) return json(res, 503, { error: "Tools setup required: set NEXUS_ADMIN_PASSWORD (12+ characters) in the host environment, then redeploy." });
-      if (!adminOf(req)) return json(res, 403, { error: "Admin unlock required." });
-    } else if (p.startsWith("/api/")) return json(res, 404, { error: "Not found." });
-    else return json(res, 404, { error: "Not found." });
-
-    if (p === "/api/admin/gemini/models" && req.method === "GET") {
-      if (!geminiConfigured()) return json(res, 503, { error: "Gemini is not configured. Add GEMINI_API_KEY in Render Environment.", variable: "GEMINI_API_KEY", geminiConfigured: false, models: [] });
-      try {
-        const models = await geminiListModels(u.searchParams.get("refresh") === "1");
-        return json(res, 200, { geminiConfigured: true, variable: "GEMINI_API_KEY", count: models.length, models });
-      } catch (e) { return json(res, e.status || 502, { error: e.message, geminiConfigured: true, variable: "GEMINI_API_KEY", models: [] }); }
-    }
-
-    if (p === "/api/admin/openai/models" && req.method === "GET") {
-      if (!openaiConfigured()) return json(res, 503, { error: "OpenAI is not configured. Add OPENAI_API_KEY in Render Environment.", variable: "OPENAI_API_KEY", openaiConfigured: false, models: [] });
-      try {
-        const models = await openaiListModels(u.searchParams.get("refresh") === "1");
-        return json(res, 200, { openaiConfigured: true, variable: "OPENAI_API_KEY", count: models.length, models });
-      } catch (e) { return json(res, e.status || 502, { error: e.message, openaiConfigured: true, variable: "OPENAI_API_KEY", models: [] }); }
-    }
-
-    /* ---- Edge OS admin: free tier assignment ---- */
-    if (p === "/api/admin/abuse" && req.method === "GET") return json(res, 200, { antiAbuse: true, counts: abuseLog.counts, recent: abuseLog.recent.slice(0, 50), blockedNow: [...abuseStrikes.values()].filter((a) => Date.now() < a.blockedUntil).length, note: "Counts only. No secrets, IPs hashed. Unlimited free API keys/usage for normal use." });
-    if (p === "/api/admin/keys" && req.method === "GET") return json(res, 200, { keys: keysStore().keys.map(publicKeyView), tiers: API_TIERS });
-    if (p === "/api/admin/keys/tier" && req.method === "POST") {
-      const body = await readJson(req, 10000);
-      if (!API_TIERS[body.tier]) return json(res, 400, { error: "Tier must be standard or power (both free)." });
-      const d = keysStore(); const k = d.keys.find((x) => x.id === body.id);
-      if (!k) return json(res, 404, { error: "Key not found." });
-      k.tier = body.tier; saveKeys(d);
-      audit("apikey_tier", `${k.name}:${body.tier}`);
-      return json(res, 200, { record: publicKeyView(k), keys: d.keys.map(publicKeyView) });
-    }
-    if (p === "/api/admin/keys/restock-quotas" && req.method === "POST") {
-      /* Admin free refill: reset today's usage counters for every key
-         (totals/tokens history kept), clear per-minute buckets too. */
-      await readJson(req, 10000).catch(() => ({}));
-      const d = keysStore();
-      const today = new Date().toISOString().slice(0, 10);
-      for (const k of d.keys) {
-        if (!k.usage) k.usage = { day: today, count: 0, total: 0, tokens: 0 };
-        k.usage.day = today; k.usage.count = 0;
-      }
-      keyMinuteBuckets.clear();
-      saveKeys(d);
-      audit("apikey_quota_restock", String(d.keys.length));
-      return json(res, 200, { ok: true, refilled: d.keys.length, keys: d.keys.map(publicKeyView), note: `All ${d.keys.length} key(s) are unlimited — no quota to restock, free forever.` });
-    }
-
-    /* ---- writing ---- */
-    if (p === "/api/write" && req.method === "POST") {
-      if (rateLimited(req, "ai", 40, 60000)) return json(res, 429, { error: "AI rate limit. Wait a minute." });
-      const body = await readJson(req, 200000);
-      const modes = { write: "Write the requested text well.", edit: "Edit and improve the text. Keep its meaning. Return only the edited text.", summarize: "Summarize clearly with the key points.", expand: "Expand the text with useful detail.", shorten: "Make the text shorter and clearer. Return only the result." };
-      const mode = modes[body.mode] ? body.mode : "write";
-      const text = clip(body.text || "", 30000);
-      if (!text.trim()) return json(res, 400, { error: "Add some text first." });
-      const out = await aiOnce([{ role: "system", content: `You are Nexus 2.0 writing assistant. ${modes[mode]}` }, { role: "user", content: `${clip(body.instruction || "", 1000)}\n\n${text}` }], { maxTokens: 1400 });
-      audit("write", mode);
-      return json(res, 200, { result: out });
-    }
-
-    /* ---- research ---- */
-    if (p === "/api/research" && req.method === "POST") {
-      if (rateLimited(req, "research", 20, 60000)) return json(res, 429, { error: "Research rate limit. Wait a minute." });
-      const body = await readJson(req, 20000);
-      const q = clip(body.q || "", 300).trim();
-      if (!q) return json(res, 400, { error: "Type a research question." });
-      const results = (await search(q, "web", 1)).slice(0, 6);
-      const sources = [];
-      for (const r of results.slice(0, 4)) {
-        try {
-          const url = await assertPublicUrl(r.url);
-          const { text } = await fetchText(url.toString(), { timeout: 10000, limit: 600000 });
-          sources.push({ ...r, text: clip(stripTags(text), 3500) });
-        } catch { sources.push({ ...r, text: r.snippet || "" }); }
-      }
-      let answer = "";
-      try {
-        answer = await aiOnce([
-          { role: "system", content: "Answer the research question using only the sources. Cite like [1], [2]. Say if sources disagree or are thin." },
-          { role: "user", content: `Question: ${q}\n\n` + sources.map((s, i) => `[${i + 1}] ${s.title} (${s.url})\n${s.text}`).join("\n\n") },
-        ], { maxTokens: 1200 });
-      } catch (e) { answer = e.status === 503 ? "AI is not configured, so here are the sources only. Add GEMINI_API_KEY or GROQ_API_KEY for a written answer." : "AI summary failed; sources are below."; }
-      audit("research", q);
-      return json(res, 200, { answer, sources: sources.map(({ title, url, domain, snippet }) => ({ title, url, domain, snippet })) });
-    }
-
-    /* ---- code workspace ---- */
-    if (p.startsWith("/api/code")) {
-      if (p === "/api/code/list") {
-        const files = fs.readdirSync(CODE_DIR).filter((f) => !f.startsWith(".")).map((f) => { const s = fs.statSync(path.join(CODE_DIR, f)); return { name: f, bytes: s.size, modified: s.mtime.toISOString() }; });
-        return json(res, 200, { files });
-      }
-      if (p === "/api/code/read" && req.method === "POST") {
-        const body = await readJson(req, 20000); const name = safeCodeName(body.name);
-        const file = path.join(CODE_DIR, name);
-        if (!fs.existsSync(file)) return json(res, 404, { error: "File not found." });
-        return json(res, 200, { name, content: clip(fs.readFileSync(file, "utf8"), 200000) });
-      }
-      if (p === "/api/code/save" && req.method === "POST") {
-        const body = await readJson(req, 300000); const name = safeCodeName(body.name);
-        fs.writeFileSync(path.join(CODE_DIR, name), clip(body.content || "", 200000));
-        audit("code_save", name);
-        return json(res, 200, { ok: true, name });
-      }
-      if (p === "/api/code/delete" && req.method === "POST") {
-        const body = await readJson(req, 20000); const name = safeCodeName(body.name);
-        fs.rmSync(path.join(CODE_DIR, name), { force: true });
-        audit("code_delete", name);
-        return json(res, 200, { ok: true });
-      }
-      if (p === "/api/code/download") {
-        const name = safeCodeName(u.searchParams.get("name"));
-        const file = path.join(CODE_DIR, name);
-        if (!fs.existsSync(file)) return json(res, 404, { error: "File not found." });
-        headers(res, "application/octet-stream", { headers: { "Content-Disposition": `attachment; filename="${name}"` } });
-        return res.end(fs.readFileSync(file));
-      }
-      if (p === "/api/code/run" && req.method === "POST") {
-        if (rateLimited(req, "coderun", 30, 60000)) return json(res, 429, { error: "Run rate limit. Wait a minute." });
-        const body = await readJson(req, 200000);
-        if (!String(body.code || "").trim()) return json(res, 400, { error: "Write some JavaScript first." });
-        audit("code_run", `${String(body.code).length} chars`);
-        return json(res, 200, await runJs(body.code));
-      }
-      return json(res, 404, { error: "Not found." });
-    }
-
-    /* ---- image generation ---- */
-    if (p === "/api/image" && req.method === "POST") {
-      if (rateLimited(req, "image", 20, 60000)) return json(res, 429, { error: "Image rate limit. Wait a minute." });
-      const body = await readJson(req, 20000);
-      const prompt = clip(body.prompt || "", 500).trim();
-      if (!prompt) return json(res, 400, { error: "Describe the image." });
-      const w = Math.min(1536, Math.max(256, +body.width || 1024)), h = Math.min(1536, Math.max(256, +body.height || 1024));
-      try {
-        const r = await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${w}&height=${h}&nologo=true`, { signal: AbortSignal.timeout(90000) });
-        if (!r.ok) throw new Error(`Image service HTTP ${r.status}`);
-        const buf = Buffer.from(await r.arrayBuffer());
-        if (buf.length > 6 * 1024 * 1024) throw new Error("Image too large.");
-        audit("image", prompt);
-        return json(res, 200, { image: `data:${r.headers.get("content-type") || "image/jpeg"};base64,${buf.toString("base64")}` });
-      } catch (e) { return json(res, 502, { error: "Free image service failed right now. Try again in a minute. (" + e.message + ")" }); }
-    }
-
-    /* ---- transcription (Groq Whisper) ---- */
-    if (p === "/api/transcribe" && req.method === "POST") {
-      if (!env("GROQ_API_KEY") && !openaiConfigured()) return json(res, 503, { error: "Transcription needs OPENAI_API_KEY or GROQ_API_KEY in Render Environment." });
-      const body = await readJson(req, 8 * 1024 * 1024);
-      const b64 = String(body.audio || "").split(",").pop() || "";
-      if (!b64) return json(res, 400, { error: "Record or upload audio first." });
-      const buf = Buffer.from(b64, "base64");
-      if (buf.length > 5 * 1024 * 1024) return json(res, 413, { error: "Audio too large (5 MB max)." });
-      if (openaiConfigured()) {
-        try { const out = await openaiTranscribe({ audio: body.audio, mime: body.mime || "audio/webm" }); audit("transcribe", `${buf.length} bytes openai`); return json(res, 200, out); }
-        catch (e) { if (!env("GROQ_API_KEY")) return json(res, e.status || 502, { error: e.message }); }
-      }
-      const form = new FormData();
-      form.append("file", new Blob([buf], { type: body.mime || "audio/webm" }), "audio.webm");
-      form.append("model", env("GROQ_WHISPER_MODEL") || "whisper-large-v3-turbo");
-      const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${env("GROQ_API_KEY")}` }, body: form, signal: AbortSignal.timeout(90000) });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) return json(res, 502, { error: data.error?.message || "Transcription failed." });
-      audit("transcribe", `${buf.length} bytes`);
-      return json(res, 200, { text: data.text || "" });
-    }
-
-    /* ---- vision ---- */
-    if (p === "/api/vision" && req.method === "POST") {
-      const body = await readJson(req, 8 * 1024 * 1024);
-      if (!String(body.image || "").startsWith("data:image/")) return json(res, 400, { error: "Capture or upload an image first." });
-      let out;
-      if (geminiConfigured()) {
-        const modelId = await geminiResolveModel(undefined, "chat", "standard");
-        const inline = parseInlineImage(clip(body.image, 8 * 1024 * 1024));
-        if (!inline) return json(res, 400, { error: "Use a PNG, JPEG, WebP, HEIC or HEIF image." });
-        const data = await geminiJson(`/models/${encodeURIComponent(modelId)}:generateContent`, { method: "POST", timeout: 120000, body: { contents: [{ role: "user", parts: [{ text: clip(body.prompt || "Describe this image clearly.", 1000) }, { inlineData: inline }] }], generationConfig: { maxOutputTokens: 800 } } });
-        out = geminiText(data);
-      } else if (openaiConfigured()) {
-        const modelId = await openaiResolveModel(undefined, "chat", "standard");
-        const data = await openaiJson("/chat/completions", { method: "POST", timeout: 120000, body: { model: modelId, max_completion_tokens: 800, messages: [{ role: "user", content: [
-          { type: "text", text: clip(body.prompt || "Describe this image clearly.", 1000) },
-          { type: "image_url", image_url: { url: clip(body.image, 8 * 1024 * 1024) } },
-        ] }] } });
-        out = data.choices?.[0]?.message?.content || "";
-      } else if (env("GROQ_API_KEY") && env("GROQ_VISION_MODEL")) {
-        out = await groqChat([{ role: "user", content: [
-          { type: "text", text: clip(body.prompt || "Describe this image clearly.", 1000) },
-          { type: "image_url", image_url: { url: clip(body.image, 6 * 1024 * 1024) } },
-        ] }], { modelOverride: env("GROQ_VISION_MODEL"), maxTokens: 800 });
-      } else {
-        return json(res, 200, { result: "Image received. AI vision is not configured: add GEMINI_API_KEY or OPENAI_API_KEY in Render Environment to enable descriptions. Basic size/color info is shown in the page." });
-      }
-      audit("vision");
-      return json(res, 200, { result: out });
-    }
-
-    /* ---- planning ---- */
-    if (p.startsWith("/api/planning")) {
-      const store = readStore("planning.json", { tasks: [], reminders: [], notes: [] });
-      const kind = ["tasks", "reminders", "notes"].includes(u.searchParams.get("kind")) ? u.searchParams.get("kind") : "tasks";
-      if (req.method === "GET") return json(res, 200, store);
-      const body = await readJson(req, 50000);
-      if (p === "/api/planning/add" && req.method === "POST") {
-        const item = { id: id(), title: clip(body.title || "", 300), detail: clip(body.detail || "", 4000), due: clip(body.due || "", 40), done: false, createdAt: new Date().toISOString() };
-        if (!item.title.trim()) return json(res, 400, { error: "Add a title." });
-        store[kind].unshift(item); writeStore("planning.json", store); audit("planning_add", kind);
-        return json(res, 200, { item, store });
-      }
-      if (p === "/api/planning/update" && req.method === "POST") {
-        const item = store[kind].find((x) => x.id === body.id);
-        if (!item) return json(res, 404, { error: "Not found." });
-        if (typeof body.done === "boolean") item.done = body.done;
-        if (body.title) item.title = clip(body.title, 300);
-        if (body.detail !== undefined) item.detail = clip(body.detail, 4000);
-        if (body.due !== undefined) item.due = clip(body.due, 40);
-        writeStore("planning.json", store);
-        return json(res, 200, { item, store });
-      }
-      if (p === "/api/planning/delete" && req.method === "POST") {
-        store[kind] = store[kind].filter((x) => x.id !== body.id);
-        writeStore("planning.json", store); audit("planning_delete", kind);
-        return json(res, 200, { store });
-      }
-      return json(res, 404, { error: "Not found." });
-    }
-
-    /* ---- files/data ---- */
-    if (p === "/api/files/analyze" && req.method === "POST") {
-      const body = await readJson(req, 3 * 1024 * 1024);
-      const name = clip(body.name || "file.txt", 120);
-      const content = clip(body.content || "", 2 * 1024 * 1024);
-      if (!/\.(txt|md|csv|json)$/i.test(name)) return json(res, 400, { error: "Supported: .txt .md .csv .json" });
-      if (!content) return json(res, 400, { error: "File is empty." });
-      audit("file_analyze", name);
-      return json(res, 200, { analysis: analyzeFile(name, content) });
-    }
-
-    /* ---- computer control (admin side) ---- */
-    if (p === "/api/computer/command" && req.method === "POST") {
-      if (rateLimited(req, "computer", 60, 60000)) return json(res, 429, { error: "Computer-control rate limit. Wait a minute." });
-      const body = await readJson(req, 50000);
-      if (!COMPANION_ACTIONS.includes(body.action)) return json(res, 400, { error: "Unknown or disallowed action. Allowed: " + COMPANION_ACTIONS.join(", ") });
-      if (!companionOk()) return json(res, 503, { error: "Set NEXUS_COMPANION_TOKEN (16+ characters) in the host environment first." });
-      if (DANGER_ACTIONS.includes(body.action) && body.confirm !== true)
-        return json(res, 400, { error: "Dangerous action: extra confirmation required.", code: "confirm_required", danger: true });
-      const cmd = queueCommand(body.action, body.params || {}, "manual");
-      return json(res, 200, { command: cmd, companionOnline: Date.now() - companionSeen < 30000 });
-    }
-    if (p === "/api/computer/ai-propose" && req.method === "POST") {
-      if (rateLimited(req, "computer-ai", 20, 60000)) return json(res, 429, { error: "AI computer-control rate limit. Wait a minute." });
-      const body = await readJson(req, 20000);
-      const goal = clip(body.goal || "", 1000).trim();
-      if (!goal) return json(res, 400, { error: "Tell Nexus AI what to do on your PC." });
-      if (!companionOk()) return json(res, 503, { error: "Set NEXUS_COMPANION_TOKEN (16+ characters) in the host environment first." });
-      let steps;
-      if (aiMock()) {
-        steps = /screenshot|screen/i.test(goal) ? [{ action: "screenshot", params: {}, why: "See the screen" }]
-          : /open\s+(https?:\/\/\S+)/i.test(goal) ? [{ action: "open_url", params: { url: goal.match(/https?:\/\/\S+/i)[0] }, why: "Open the requested site" }]
-          : [{ action: "system_info", params: {}, why: "Check the PC" }, { action: "screenshot", params: {}, why: "See the screen" }];
-      } else {
-        const out = await aiRouted([
-          { role: "system", content: "You plan Windows PC actions for Nexus AI. Reply ONLY with a JSON array of 1-6 steps: [{\"action\":\"...\",\"params\":{...},\"why\":\"short reason\"}]. Allowed actions: " + COMPANION_ACTIONS.join(", ") + ". Params: open_url{url}, open_app{app}, mouse_move/mouse_click{x,y}, type_text{text}, key_press{key}, list_files/read_file/write_file/delete_file{path,content}, run_safe{command: whoami|hostname|ipconfig|ping_gateway|disk_free|uptime}, volume{delta}, brightness{level}. Prefer safe read-only steps first (screenshot/system_info). Never propose delete_file/sleep/shutdown unless explicitly asked." },
-          { role: "user", content: goal },
-        ], { task: "smart", maxTokens: 800 });
-        const m = out.text.match(/\[[\s\S]*\]/);
-        try { steps = JSON.parse(m ? m[0] : "[]"); } catch { steps = []; }
-      }
-      steps = (Array.isArray(steps) ? steps : []).filter((st) => st && COMPANION_ACTIONS.includes(st.action)).slice(0, 6);
-      if (!steps.length) return json(res, 422, { error: "Nexus AI could not turn that into safe PC steps. Try wording it as a concrete action." });
-      const batchId = id();
-      const cmds = steps.map((st) => ({ ...queueCommand(st.action, st.params || {}, "ai", batchId), why: clip(st.why || "", 160) }));
-      for (const c of commands) { const match = cmds.find((x) => x.id === c.id); if (match) c.why = match.why; }
-      return json(res, 200, { batchId, goal, steps: cmds, status: "pending_approval",
-        note: "Nothing runs until you approve in Tools. Approvals expire in 5 minutes.", companionOnline: Date.now() - companionSeen < 30000 });
-    }
-    if ((p === "/api/computer/approve" || p === "/api/computer/deny") && req.method === "POST") {
-      const body = await readJson(req, 10000);
-      expireCommands();
-      const targets = commands.filter((c) => c.status === "pending_approval" && (body.batchId ? c.batchId === body.batchId : c.id === body.id));
-      if (!targets.length) return json(res, 404, { error: "No pending approval found (it may have expired)." });
-      if (p.endsWith("/approve") && targets.some((c) => c.danger) && body.confirm !== true)
-        return json(res, 400, { error: "This batch contains a dangerous action (delete/sleep/shutdown). Extra confirmation required.", code: "confirm_required", danger: true });
-      for (const c of targets) {
-        if (p.endsWith("/approve")) { c.status = "queued"; c.expiresAt = Date.now() + QUEUE_TTL_MS; }
-        else { c.status = "denied"; c.result = "Denied by admin — never ran."; c.finishedAt = new Date().toISOString(); }
-      }
-      audit(p.endsWith("/approve") ? "computer_approved" : "computer_denied", targets.map((c) => c.action).join(","));
-      return json(res, 200, { ok: true, updated: targets.length, companionOnline: Date.now() - companionSeen < 30000 });
-    }
-    if (p === "/api/computer/clear" && req.method === "POST") {
-      await readJson(req, 10000).catch(() => ({}));
-      let cleared = 0;
-      for (const c of commands) if (c.status === "queued" || c.status === "pending_approval") { c.status = "expired"; c.result = "Cleared by admin — never ran."; cleared++; }
-      audit("computer_cleared", String(cleared));
-      return json(res, 200, { ok: true, cleared });
-    }
-    if (p === "/api/computer/status") {
-      expireCommands();
-      return json(res, 200, { companionOnline: Date.now() - companionSeen < 30000, companion: companionInfo,
-        lastSeen: companionSeen ? new Date(companionSeen).toISOString() : null,
-        pendingApprovals: commands.filter((c) => c.status === "pending_approval"),
-        commands: commands.slice(0, 30), screenshot: latestScreenshot,
-        actions: COMPANION_ACTIONS, dangerActions: DANGER_ACTIONS });
-    }
-    if (p === "/api/companion-download") {
-      const files = { companion: "nexus-companion.js", setup: "nexus-companion-setup.bat", doc: "COMPANION-SETUP.md" };
-      const name = files[u.searchParams.get("file")] || files.companion;
-      const file = path.join(ROOT, name);
-      if (!fs.existsSync(file)) return json(res, 404, { error: "Companion file missing." });
-      headers(res, "application/octet-stream", { headers: { "Content-Disposition": `attachment; filename="${name}"` } });
-      return res.end(fs.readFileSync(file));
-    }
-    if (p.startsWith("/api/life")) {
-      const store = lifeStore();
-      const kind = LIFE_KINDS.includes(u.searchParams.get("kind")) ? u.searchParams.get("kind") : "events";
-      if (req.method === "GET") return json(res, 200, store);
-      const body = await readJson(req, 100000);
-      if (p === "/api/life/add" && req.method === "POST") {
-        const item = { id: id(), createdAt: new Date().toISOString() };
-        for (const [k, v] of Object.entries(body)) item[k] = typeof v === "string" ? clip(v, 4000) : v;
-        if (!String(item.title || item.name || item.front || item.url || "").trim()) return json(res, 400, { error: "Add a title/name first." });
-        store[kind].unshift(item); store[kind] = store[kind].slice(0, 500);
-        writeStore("life.json", store); audit("life_add", kind);
-        return json(res, 200, { item, store });
-      }
-      if (p === "/api/life/update" && req.method === "POST") {
-        const item = store[kind].find((x) => x.id === body.id);
-        if (!item) return json(res, 404, { error: "Not found." });
-        for (const [k, v] of Object.entries(body)) if (k !== "id") item[k] = typeof v === "string" ? clip(v, 4000) : v;
-        writeStore("life.json", store);
-        return json(res, 200, { item, store });
-      }
-      if (p === "/api/life/delete" && req.method === "POST") {
-        store[kind] = store[kind].filter((x) => x.id !== body.id);
-        writeStore("life.json", store); audit("life_delete", kind);
-        return json(res, 200, { store });
-      }
-      return json(res, 404, { error: "Not found." });
-    }
-    if (p === "/api/backup" && req.method === "GET") {
-      return json(res, 200, { app: "Nexus 2.0", exportedAt: new Date().toISOString(), planning: readStore("planning.json", { tasks: [], reminders: [], notes: [] }), life: lifeStore() });
-    }
-    if (p === "/api/backup/import" && req.method === "POST") {
-      const body = await readJson(req, 3 * 1024 * 1024);
-      if (body.planning && typeof body.planning === "object") writeStore("planning.json", body.planning);
-      if (body.life && typeof body.life === "object") { const d = lifeStore(); for (const k of LIFE_KINDS) if (Array.isArray(body.life[k])) d[k] = body.life[k].slice(0, 500); writeStore("life.json", d); }
-      audit("backup_import");
-      return json(res, 200, { ok: true });
-    }
-    if (p === "/api/watch/check" && req.method === "POST") {
-      if (rateLimited(req, "watch", 30, 60000)) return json(res, 429, { error: "Checker rate limit." });
-      const body = await readJson(req, 20000);
-      const store = lifeStore();
-      let w = store.watchers.find((x) => x.id === body.id) || store.watchers.find((x) => x.url === body.url);
-      if (!w) { w = { id: id(), title: clip(body.title || body.url || "", 200), url: clip(body.url || "", 500), createdAt: new Date().toISOString() }; store.watchers.unshift(w); }
-      try { await checkWatcher(w); } catch (e) { return json(res, 400, { error: "Check failed: " + e.message }); }
-      writeStore("life.json", store); audit("watch_check", w.url);
-      return json(res, 200, { watcher: w, store });
-    }
-    if (p === "/api/status") {
-      return json(res, 200, { app: "Nexus 2.0", uptimeSeconds: Math.floor((Date.now() - STARTED) / 1000),
-        host: process.env.RENDER ? "Render" : (process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_PROJECT_ID) ? "Railway" : "Local/other",
-        features: features(), node: process.version });
-    }
-    if (p === "/api/audit") return json(res, 200, { log: readStore("audit.json", []), features: features(), uptimeSeconds: Math.floor((Date.now() - STARTED) / 1000) });
-
-    return json(res, 404, { error: "Not found." });
-  } catch (e) {
-    /* crash elimination: malformed/huge/error-spike attacks are counted,
-       repeat offenders auto-blocked, Nexus keeps serving everyone else */
-    crashGuard.errorResponses++;
-    if (e.status === 413 || e.status === 400) noteAbuse(req, e.status === 413 ? "huge_payload" : "malformed");
-    console.error(p, e.message);
-    if (!res.headersSent) json(res, e.status || 500, { error: e.status ? e.message : "Something went wrong. Try again." });
+      audit(req, "developer-ai", p.replace("/api/v1/", ""));
+      sendJson(res, 200, out); return true;
+    }
+    sendJson(res, 404, { error: "Not found. Endpoints: GET /api/v1/models, POST /api/v1/chat, POST /api/v1/embeddings, POST /api/v1/images, POST /api/v1/audio/speech, POST /api/v1/audio/transcriptions, POST /api/v1/videos." });
+    return true;
+  } catch (error) {
+    if (!res.headersSent) sendJson(res, error.status || error.statusCode || 502, { error: error.message || "Nexus AI request failed." });
     else if (!res.writableEnded) res.end();
+    return true;
   }
+}
+const NexusEmbed = require("./public/embed.js");
+const net = require("net");
+function isPrivateIp2(ip){return isPrivateIp(ip)||/^(0\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|192\.0\.|198\.51\.100\.|203\.0\.113\.|2(2[4-9]|3\d|4\d|5[0-5])\.)/.test(ip)||/::ffff:(10\.|127\.|192\.168\.)/i.test(ip);}
+const dnsCache = new Map();
+async function assertPublicUrl(raw) {
+  const normalized = NexusEmbed.normalize(raw);
+  if (!normalized) throw new Error("That does not look like a complete website address. Try something like youtube.com.");
+  const u = new URL(normalized);
+  if (!/^https?:$/.test(u.protocol)) throw new Error("Only http/https URLs.");
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) throw new Error("Blocked local address.");
+  if (net.isIP(host)) { if (isPrivateIp2(host)) throw new Error("Blocked private address."); return u; }
+  const cached = dnsCache.get(host);
+  if (cached && Date.now() - cached.at < 5 * 60 * 1000) return u;
+  const records = await Promise.race([dns.lookup(host, { all: true }),
+    new Promise((_, rej) => setTimeout(() => rej(new Error("That site took too long to answer.")), 2500))]);
+  dnsCache.set(host, { at: Date.now() });
+  if (dnsCache.size > 500) dnsCache.delete(dnsCache.keys().next().value);
+  if (!records.length || records.some((r) => isPrivateIp2(r.address))) throw new Error("Blocked private address.");
+  return u;
+}
+
+const readerCache = new Map();
+async function fetchPublicPage(rawUrl, { timeout = 6000, limit = 800 * 1024 } = {}) {
+  const deadline = Date.now() + timeout;
+  let current = NexusEmbed.normalize(rawUrl);
+  if (!current) throw new Error("That does not look like a complete website address. Try something like youtube.com.");
+  for (let hop = 0; hop <= 5; hop++) {
+    const u = await assertPublicUrl(current); // throws on private/local/non-http
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new Error("That site took too long to answer.");
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), remaining);
+    let r;
+    try {
+      r = await fetch(u.toString(), {
+        signal: ctrl.signal, redirect: "manual",
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36 NexusViewer/2.0", "Accept": "text/html,application/xhtml+xml,text/plain;q=0.8", "Accept-Language": "en-US,en;q=0.9", "Accept-Encoding": "gzip, deflate, br" },
+      });
+    } catch (e) { clearTimeout(t); throw e; }
+    if ([301, 302, 303, 307, 308].includes(r.status)) {
+      clearTimeout(t); try { await r.body?.cancel(); } catch {}
+      const loc = r.headers.get("location");
+      if (!loc) throw new Error("Redirect without a destination.");
+      current = new URL(loc, u).toString();
+      continue;
+    }
+    const ctype = String(r.headers.get("content-type") || "");
+    if (ctype && !/text\/html|application\/xhtml|text\/plain|xml/i.test(ctype)) {
+      clearTimeout(t); try { await r.body?.cancel(); } catch {}
+      return { status: r.status, finalUrl: u.toString(), contentType: ctype,
+        xFrameOptions: String(r.headers.get("x-frame-options") || ""),
+        csp: String(r.headers.get("content-security-policy") || ""), text: "", truncated: false };
+    }
+    const chunks = []; let total = 0, truncated = false;
+    try {
+    if (r.body) {
+      const reader = r.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.length;
+        if (total > limit) { chunks.push(value.slice(0, value.length - (total - limit))); truncated = true; try { await reader.cancel(); } catch {} break; }
+        chunks.push(value);
+      }
+    }
+    } finally { clearTimeout(t); }
+    const buf = Buffer.concat(chunks.map((c) => Buffer.from(c)));
+    return {
+      status: r.status, finalUrl: u.toString(),
+      contentType: String(r.headers.get("content-type") || ""),
+      xFrameOptions: String(r.headers.get("x-frame-options") || ""),
+      csp: String(r.headers.get("content-security-policy") || ""),
+      text: buf.toString("utf8"),
+      truncated,
+    };
+  }
+  throw new Error("Too many redirects.");
+}
+function framingAllowed(page) {
+  const xfo = page.xFrameOptions.toLowerCase();
+  if (xfo.includes("deny") || xfo.includes("sameorigin")) return false;
+  const fa = page.csp.toLowerCase().match(/frame-ancestors([^;]*)/);
+  if (fa && !fa[1].includes("*")) return false; // 'self'/'none'/specific hosts block Nexus
+  return true;
+}
+const READER_SPAM = /^(terms( of service| & conditions)?|privacy( policy)?|about( us)?|press|copyright|contact( us)?|creators?|advertise|developers?|policy & safety|how \w+ works|test new features|sign in|sign up|log in|subscribe|search settings|advanced search|history|preferences|cookie(s| policy| settings)?|settings|help( center)?|faq|sitemap|accessibility|do not sell.*|your privacy choices|©.*|all rights reserved.*)$/i;
+function metaContent(clean, names) {
+  for (const name of names) {
+    const re1 = new RegExp("<meta[^>]+(?:name|property)=[\"']" + name + "[\"'][^>]+content=[\"']([^\"']*)[\"']", "i");
+    const re2 = new RegExp("<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+(?:name|property)=[\"']" + name + "[\"']", "i");
+    const m = clean.match(re1) || clean.match(re2);
+    if (m && decodeHtml(m[1]).trim()) return decodeHtml(m[1]).trim();
+  }
+  return "";
+}
+function extractReader(html, baseUrl) {
+  const clean = String(html || "")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ").replace(/<svg[\s\S]*?<\/svg>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ");
+  const title = stripTags((clean.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || "")
+    .replace(/\s*[-|–—]\s*(YouTube|Google|Facebook|Instagram|X|Twitter)\s*$/i, "").trim();
+  const description = metaContent(clean, ["description", "og:description", "twitter:description"]);
+  const siteName = metaContent(clean, ["og:site_name", "application-name"]);
+  const heroRaw = metaContent(clean, ["og:image", "twitter:image", "twitter:image:src"]);
+  let heroImage = "";
+  try { const h = heroRaw ? new URL(heroRaw, baseUrl) : null; if (!h) throw 0; if (/^https?:$/.test(h.protocol)) heroImage = h.toString(); } catch {}
+  const videoRaw = metaContent(clean, ["og:video:url", "og:video:secure_url", "twitter:player"]);
+  let videoEmbed = null;
+  try { if (videoRaw) videoEmbed = NexusEmbed.resolve(new URL(videoRaw, baseUrl).toString()); } catch {}
+  // Drop page chrome (nav/header/footer/aside/forms) so footer link spam
+  // like Terms/Privacy/About never reaches the reader.
+  const body = clean
+    .replace(/<(header|footer|nav|aside|form|button|select|textarea)[\s\S]*?<\/\1>/gi, " ");
+  const main = (body.match(/<(?:article|main)[^>]*>([\s\S]*?)<\/(?:article|main)>/i) || [])[1] || body;
+  const blocks = [];
+  const seenText = new Set([title.toLowerCase(), description.toLowerCase()].filter(Boolean));
+  for (const m of main.matchAll(/<(h1|h2|h3|p|li|blockquote)[^>]*>([\s\S]*?)<\/\1>/gi)) {
+    const kind = m[1].toLowerCase();
+    const text = stripTags(m[2]);
+    if (text.length < (kind.startsWith("h") ? 3 : kind === "li" ? 60 : 40)) continue;
+    if (READER_SPAM.test(text)) continue;
+    if (/^(cookie|we use cookies|accept all|subscribe to|sign in to|log in to|enable javascript|please enable|advertisement)\b/i.test(text)) continue;
+    const key = text.toLowerCase();
+    if (seenText.has(key)) continue;
+    seenText.add(key);
+    blocks.push({ kind, text: clip(text, 1200) });
+    if (blocks.length >= 60) break;
+  }
+  const images = [];
+  for (const m of main.matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi)) {
+    try {
+      const src = new URL(decodeHtml(m[1]), baseUrl);
+      if (!/^https?:$/.test(src.protocol)) continue;
+      if (src.toString() === heroImage) continue;
+      if (/(sprite|icon|logo|pixel|tracking|avatar|badge|button)/i.test(src.pathname)) continue;
+      const alt = decodeHtml((m[0].match(/alt=["']([^"']*)["']/i) || [])[1] || "");
+      if (!images.some((i) => i.src === src.toString())) images.push({ src: src.toString(), alt: clip(alt, 160) });
+      if (images.length >= 8) break;
+    } catch {}
+  }
+  const links = [];
+  for (const m of main.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    try {
+      const href = new URL(decodeHtml(m[1]), baseUrl);
+      if (!/^https?:$/.test(href.protocol)) continue;
+      const text = stripTags(m[2]);
+      if (text.length < 12 || READER_SPAM.test(text)) continue;
+      if (/\/(terms|privacy|cookies?|about|press|copyright|contact|advertis\w*|developers?|login|signin|signup|subscribe|preferences|advanced_search|history|settings|intl)(\/|$|\?)/i.test(href.pathname)) continue;
+      if (href.pathname === "/" && href.hostname === new URL(baseUrl).hostname) continue;
+      if (/footer|housepromo/i.test(href.search)) continue;
+      if (links.some((l) => l.url === href.toString())) continue;
+      links.push({ url: href.toString(), text: clip(text, 120) });
+      if (links.length >= 12) break;
+    } catch {}
+  }
+  return { title, description, siteName, heroImage, videoEmbed, blocks, images, links };
+}
+const readerInflight = new Map();
+async function readerFor(rawUrl) {
+  const key = NexusEmbed.normalize(rawUrl);
+  if (!key) throw new Error("That does not look like a complete website address. Try something like youtube.com.");
+  const hit = readerCache.get(key);
+  if (hit && Date.now() - hit.at < (hit.error ? 60 * 1000 : 30 * 60 * 1000)) {
+    if (hit.error) throw hit.error;
+    return hit.data;
+  }
+  if (readerInflight.has(key)) return readerInflight.get(key);
+  const job = (async () => {
+    const embed = NexusEmbed.resolve(key);
+    if (embed) {
+      // Official embed is instant: never wait on fetching the watch page.
+      const data = { url: key, finalUrl: key, framable: true, embed,
+        reader: { title: "", description: "", siteName: embed.label, heroImage: embed.thumbnail || "", videoEmbed: embed, blocks: [], images: [], links: [] },
+        note: "" };
+      readerCache.set(key, { at: Date.now(), data });
+      return data;
+    }
+    let page;
+    try { page = await fetchPublicPage(key, { timeout: 6000, limit: 800 * 1024 }); }
+    catch (err) {
+      const friendly = new Error(NexusEmbed.friendlyError(err));
+      readerCache.set(key, { at: Date.now(), error: friendly });
+      throw friendly;
+    }
+    const framable = framingAllowed(page);
+    let data;
+    if (!/text\/html|application\/xhtml|text\/plain/i.test(page.contentType)) {
+      data = { url: key, finalUrl: page.finalUrl, framable, embed: null, reader: null,
+        note: "This link is not a readable web page, so Nexus shows it live if it can." };
+    } else {
+      const reader = extractReader(page.text, page.finalUrl);
+      data = { url: key, finalUrl: page.finalUrl, framable, embed: reader.videoEmbed || null, reader, note: "" };
+    }
+    readerCache.set(key, { at: Date.now(), data });
+    if (readerCache.size > 200) readerCache.delete(readerCache.keys().next().value);
+    return data;
+  })();
+  readerInflight.set(key, job);
+  try { return await job; } finally { readerInflight.delete(key); }
+}
+
+function safeWorkspaceName(name) { const base = path.basename(String(name || "").trim()); if (!/^[A-Za-z0-9._-]{1,80}$/.test(base) || base.startsWith(".")) throw Object.assign(new Error("Use a simple filename with letters, numbers, dot, dash, or underscore."), { statusCode: 400 }); if (!/\.(js|mjs|json|txt|md|html|css|csv|py|ps1)$/i.test(base)) throw Object.assign(new Error("Allowed extensions: js, mjs, json, txt, md, html, css, csv, py, ps1."), { statusCode: 400 }); return base; }
+function parseCsv(text) { const rows = []; let row = [], cell = "", quoted = false; for (let i = 0; i < text.length && rows.length < 1000; i++) { const c = text[i]; if (quoted) { if (c === '"' && text[i+1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c; } else if (c === '"') quoted = true; else if (c === ",") { row.push(cell); cell = ""; } else if (c === "\n") { row.push(cell.replace(/\r$/, "")); rows.push(row); row = []; cell = ""; } else cell += c; } if (cell || row.length) { row.push(cell); rows.push(row); } return rows; }
+function analyzeFile(name, content) { const ext = path.extname(name).toLowerCase(); const lines = content.split(/\r?\n/); const base = { name, bytes: Buffer.byteLength(content), characters: content.length, lines: lines.length, words: (content.match(/\S+/g) || []).length }; if (ext === ".csv") { const rows = parseCsv(content); const headers = rows[0] || []; const numeric = {}; headers.forEach((h, i) => { const nums = rows.slice(1).map(r => Number(r[i])).filter(Number.isFinite); if (nums.length) numeric[h] = { count: nums.length, min: Math.min(...nums), max: Math.max(...nums), average: nums.reduce((a,b)=>a+b,0)/nums.length }; }); return { ...base, type: "csv", rows: rows.length, columns: headers, numeric, preview: rows.slice(0, 11) }; } if (ext === ".json") { const parsed = JSON.parse(content); return { ...base, type: "json", topLevel: Array.isArray(parsed) ? "array" : typeof parsed, items: Array.isArray(parsed) ? parsed.length : Object.keys(parsed || {}).length, keys: parsed && typeof parsed === "object" ? Object.keys(parsed).slice(0, 50) : [], preview: [] }; } return { ...base, type: ext === ".md" ? "markdown" : "text", headings: lines.filter(l => /^#{1,6}\s/.test(l)).slice(0, 50), preview: lines.slice(0, 20).map(l => [l]) }; }
+async function handleTools(req, res, requestUrl, session) {
+  const p = requestUrl.pathname;
+  if (p === "/api/tools/status") { sendJson(res, 200, { signedIn: !!session, admin: isAdmin(req), ...featureStatus() }); return true; }
+  if (p === "/api/admin/login") { if (req.method !== "POST") { sendJson(res, 405, { error: "Use POST." }); return true; } if (!rateLimit(req, res, "admin-login", 10, 15*60*1000)) return true; if (!adminConfigured) { sendJson(res, 503, { error: "Admin tools are disabled. Set NEXUS_ADMIN_PASSWORD (12+ characters) in the host environment and redeploy." }); return true; } const body = await readAuthBody(req).catch(() => ({})); if (!secretMatches(body.password, adminPassword)) { audit(req, "admin-login-failed"); sendJson(res, 401, { error: "Admin password is incorrect." }); return true; } setAdminCookie(req, res, signPayload({ role: "admin", expiresAt: Date.now() + 8*60*60*1000 }), 8*60*60); audit(req, "admin-login"); sendJson(res, 200, { ok: true }); return true; }
+  if (p.startsWith("/api/companion/")) {
+    if (!companionConfigured) { sendJson(res, 503, { error: "Companion is disabled. Set NEXUS_COMPANION_TOKEN (16+ characters) on the host." }); return true; }
+    if (!secretMatches(req.headers["x-nexus-companion-token"], companionToken)) { sendJson(res, 401, { error: "Companion token is incorrect." }); return true; }
+    companionLastSeen = Date.now();
+    if (p === "/api/companion/poll" && req.method === "GET") { const ready = companionCommands.filter(c => c.status === "queued"); ready.forEach(c => { c.status = "delivered"; c.deliveredAt = new Date().toISOString(); }); sendJson(res, 200, { commands: ready }); return true; }
+    if (p === "/api/companion/result" && req.method === "POST") { const body = await readJson(req, 12*1024*1024); const cmd = companionCommands.find(c => c.id === body.id); if (!cmd) { sendJson(res, 404, { error: "Command not found." }); return true; } cmd.status = body.status === "error" ? "error" : "done"; cmd.output = String(body.output || "").slice(0, 20000); if (typeof body.screenshot === "string" && body.screenshot.startsWith("data:image/") && body.screenshot.length < 10*1024*1024) cmd.screenshot = body.screenshot; cmd.finishedAt = new Date().toISOString(); audit(req, "companion-result", cmd.type + ":" + cmd.status); sendJson(res, 200, { ok: true }); return true; }
+    sendJson(res, 404, { error: "Not found" }); return true;
+  }
+  if (p === "/api/admin/gemini/models" || p === "/api/admin/openai/models" || p === "/api/admin/muse/models") {
+    if (req.method !== "GET") { sendJson(res, 405, { error: "Use GET." }); return true; }
+    if (!requireAdmin(req, res)) return true;
+    const provider = p.includes("/gemini/") ? "gemini" : p.includes("/muse/") ? "muse" : "openai";
+    if (provider === "gemini" && !geminiConfigured()) { sendJson(res, 503, { error: "Gemini is not configured. Add GEMINI_API_KEY in the Nexus 1 Render Environment.", variable: "GEMINI_API_KEY", fallbackVariable: "GOOGLE_GENERATIVE_AI_API_KEY", geminiConfigured: false, models: [] }); return true; }
+    if (provider === "openai" && !openaiConfigured()) { sendJson(res, 503, { error: "OpenAI is not configured. Add OPENAI_API_KEY in the Nexus 1 Render Environment.", variable: "OPENAI_API_KEY", openaiConfigured: false, models: [] }); return true; }
+    if (provider === "muse" && !museConfigured()) { sendJson(res, 503, { error: "Muse is not configured. Add MODEL_API_KEY in the Nexus 1 Render Environment.", variable: "MODEL_API_KEY", aliasVariable: "MUSE_API_KEY", museConfigured: false, models: [] }); return true; }
+    try {
+      const refresh = requestUrl.searchParams.get("refresh") === "1";
+      const models = provider === "gemini" ? await geminiListModels(refresh) : provider === "muse" ? await museListModels(refresh) : await openaiListModels(refresh);
+      sendJson(res, 200, provider === "gemini"
+        ? { geminiConfigured: true, variable: "GEMINI_API_KEY", fallbackVariable: "GOOGLE_GENERATIVE_AI_API_KEY", count: models.length, models }
+        : provider === "muse"
+          ? { museConfigured: true, variable: "MODEL_API_KEY", aliasVariable: "MUSE_API_KEY", count: models.length, models }
+          : { openaiConfigured: true, variable: "OPENAI_API_KEY", count: models.length, models });
+    } catch (e) {
+      sendJson(res, e.status || e.statusCode || 502, provider === "gemini"
+        ? { error: e.message, geminiConfigured: true, variable: "GEMINI_API_KEY", models: [] }
+        : provider === "muse"
+          ? { error: e.message, museConfigured: true, variable: "MODEL_API_KEY", models: [] }
+          : { error: e.message, openaiConfigured: true, variable: "OPENAI_API_KEY", models: [] });
+    }
+    return true;
+  }
+  if (!p.startsWith("/api/tools/")) return false;
+  if (!requireAdmin(req, res)) return true;
+  if (!rateLimit(req, res, "tools", 240, 60*1000)) return true;
+  try {
+    if (p === "/api/tools/research" && req.method === "POST") { const { query } = await readJson(req, 8192); const q = String(query || "").trim().slice(0, 300); if (!q) throw Object.assign(new Error("Enter a research question."), { statusCode: 400 }); const results = (await search(q, 1, "web")).slice(0, 6); const sources = []; for (const r of results.slice(0, 4)) { let text = ""; try { text = await fetchPageText(r.url); } catch {} sources.push({ ...r, text }); } let answer; try { answer = await aiChatText([{ role: "user", content: `Answer this research question using only these sources. Cite source numbers like [1]. Question: ${q}\n\n` + sources.map((s,i)=>`[${i+1}] ${s.title} ${s.url}\n${s.snippet}\n${s.text.slice(0,2500)}`).join("\n\n") }]); } catch (e) { answer = "AI synthesis unavailable: " + e.message + "\n\nSources are listed below."; } audit(req, "research", q); sendJson(res, 200, { answer, sources: sources.map(({text, ...s}) => s) }); return true; }
+    if (p === "/api/tools/code/list") { ensureDataDirs(); sendJson(res, 200, { files: fs.readdirSync(workspaceDir).filter(f => !f.startsWith(".")).slice(0, 200), ephemeral: true }); return true; }
+    if (p.startsWith("/api/tools/code/") && req.method === "POST") { const body = await readJson(req, 600000); const name = safeWorkspaceName(body.name || "main.js"); const file = path.join(workspaceDir, name); ensureDataDirs();
+      if (p.endsWith("/read")) { sendJson(res, 200, { name, content: fs.readFileSync(file, "utf8").slice(0, 512000) }); return true; }
+      if (p.endsWith("/save")) { const content = String(body.content || ""); if (Buffer.byteLength(content) > 512000) throw Object.assign(new Error("File too large. Limit is 512 KB."), { statusCode: 413 }); fs.writeFileSync(file, content); audit(req, "code-save", name); sendJson(res, 200, { ok: true, name }); return true; }
+      if (p.endsWith("/delete")) { fs.rmSync(file, { force: true }); audit(req, "code-delete", name); sendJson(res, 200, { ok: true }); return true; }
+      if (p.endsWith("/run")) { if (!/\.(js|mjs)$/i.test(name)) throw Object.assign(new Error("Only JavaScript files can be run."), { statusCode: 400 }); const content = String(body.content || ""); if (Buffer.byteLength(content) > 262144) throw Object.assign(new Error("Code too large."), { statusCode: 413 }); fs.writeFileSync(file, content); const started = Date.now(); const result = await new Promise(resolve => { const child = spawn(process.execPath, [file], { cwd: workspaceDir, env: { PATH: process.env.PATH || "" }, timeout: 5000 }); let stdout = "", stderr = ""; child.stdout.on("data", d => { stdout = (stdout + d).slice(0, 20000); }); child.stderr.on("data", d => { stderr = (stderr + d).slice(0, 20000); }); child.on("error", e => resolve({ exitCode: -1, stdout, stderr: stderr + e.message })); child.on("close", code => resolve({ exitCode: code, stdout, stderr })); }); audit(req, "code-run", name); sendJson(res, 200, { ...result, elapsedMs: Date.now() - started }); return true; }
+    }
+    if (p === "/api/tools/image" && req.method === "POST") { const { prompt } = await readJson(req, 8192); const text = String(prompt || "").trim().slice(0, 500); if (!text) throw Object.assign(new Error("Describe the image."), { statusCode: 400 });
+      if (geminiConfigured() || openaiConfigured()) {
+        let providerErr;
+        if (geminiConfigured()) { try { const out = await geminiImage({ prompt: text }); audit(req, "image-generate", "gemini"); sendJson(res, 200, { dataUrl: out.images[0].dataUrl, model: out.model, provider: "gemini" }); return true; } catch (e) { providerErr = e; console.error("Gemini image fallback:", e.message); } }
+        if (openaiConfigured()) { try { const out = await openaiImage({ prompt: text }); audit(req, "image-generate", "openai"); sendJson(res, 200, { dataUrl: out.images[0].dataUrl, model: out.model, provider: "openai" }); return true; } catch (e) { providerErr = e; console.error("OpenAI image fallback:", e.message); } }
+        console.error("Image provider fallback to free provider:", providerErr?.message || "unavailable");
+      }
+      const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 90000); try { const r = await fetch("https://image.pollinations.ai/prompt/" + encodeURIComponent(text) + "?width=1024&height=1024&nologo=true", { signal: controller.signal }); if (!r.ok) throw new Error("provider " + r.status); const type = r.headers.get("content-type") || ""; if (!type.startsWith("image/")) throw new Error("provider did not return an image"); const buf = Buffer.from(await r.arrayBuffer()); if (buf.length > 8*1024*1024) throw new Error("image too large"); audit(req, "image-generate"); sendJson(res, 200, { dataUrl: `data:${type.split(";")[0]};base64,${buf.toString("base64")}` }); } catch (e) { sendJson(res, 502, { error: "Free image provider is unavailable or slow right now. Try again later. (" + e.message + ")" }); } finally { clearTimeout(timer); } return true; }
+    if (p === "/api/tools/transcribe" && req.method === "POST") { if (!openaiConfigured() && !process.env.GROQ_API_KEY) { sendJson(res, 503, { error: "Transcription needs OPENAI_API_KEY or GROQ_API_KEY in the Nexus 1 Render Environment." }); return true; } const { dataUrl } = await readJson(req, 12*1024*1024); const m = String(dataUrl || "").match(/^data:([^;]+);base64,(.+)$/); if (!m) throw Object.assign(new Error("Invalid audio data."), { statusCode: 400 }); const buf = Buffer.from(m[2], "base64"); if (buf.length > 8*1024*1024) throw Object.assign(new Error("Audio too large. Limit is 8 MB."), { statusCode: 413 });
+      if (openaiConfigured()) { try { const out = await openaiTranscribe({ audio: dataUrl, mime: m[1] }); audit(req, "transcribe", "openai"); sendJson(res, 200, { text: out.text || "", model: out.model, provider: "openai" }); return true; } catch (e) { console.error("OpenAI transcription fallback:", e.message); if (!process.env.GROQ_API_KEY) { sendJson(res, e.status || e.statusCode || 502, { error: e.message }); return true; } } }
+      const form = new FormData(); form.append("file", new Blob([buf], { type: m[1] }), "recording.webm"); form.append("model", process.env.GROQ_WHISPER_MODEL || "whisper-large-v3-turbo"); const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` }, body: form }); const d = await r.json().catch(() => ({})); if (!r.ok) { sendJson(res, 502, { error: "Transcription provider is temporarily unavailable." }); return true; } audit(req, "transcribe"); sendJson(res, 200, { text: d.text || "" }); return true; }
+    if (p === "/api/tools/vision" && req.method === "POST") { const body = await readJson(req, 12*1024*1024); if (!geminiConfigured() && !openaiConfigured() && !museConfigured() && !process.env.GROQ_VISION_MODEL) { sendJson(res, 200, { answer: "Vision AI is not configured. Add GEMINI_API_KEY, OPENAI_API_KEY or MODEL_API_KEY in the Nexus 1 Render Environment (or set GROQ_VISION_MODEL) to enable AI image analysis. Basic size/color analysis above still works." }); return true; } const dataUrl = String(body.dataUrl || ""); if (!dataUrl.startsWith("data:image/") || dataUrl.length > 10*1024*1024) throw Object.assign(new Error("Invalid or too-large image."), { statusCode: 400 }); const visionMessages = [{ role: "user", content: [{ type: "text", text: String(body.question || "Describe this image.").slice(0, 1000) }, { type: "image_url", image_url: { url: dataUrl } }] }]; const answer = (geminiConfigured() || openaiConfigured() || museConfigured()) ? await aiChatText(visionMessages, { maxTokens: 900 }) : await groqChat(visionMessages, process.env.GROQ_VISION_MODEL, 900); audit(req, "vision"); sendJson(res, 200, { answer }); return true; }
+    if (p === "/api/tools/planning" && req.method === "GET") { sendJson(res, 200, planning); return true; }
+    if (p === "/api/tools/planning/task" && req.method === "POST") { const b = await readJson(req, 8192); if (b.action === "delete") planning.tasks = planning.tasks.filter(t => t.id !== b.id); else if (b.action === "toggle") { const t = planning.tasks.find(t => t.id === b.id); if (t) t.done = !t.done; } else { const title = String(b.title || "").trim().slice(0, 300); if (!title) throw Object.assign(new Error("Enter a task."), { statusCode: 400 }); planning.tasks.push({ id: crypto.randomUUID(), title, due: b.due || null, done: false, createdAt: new Date().toISOString() }); } planning.tasks = planning.tasks.slice(-500); saveJson(planningFile, planning); audit(req, "planning-task"); sendJson(res, 200, planning); return true; }
+    if (p === "/api/tools/planning/note" && req.method === "POST") { const b = await readJson(req, 65536); if (b.action === "delete") planning.notes = planning.notes.filter(n => n.id !== b.id); else planning.notes.push({ id: crypto.randomUUID(), title: String(b.title || "Note").slice(0, 200), text: String(b.text || "").slice(0, 20000), createdAt: new Date().toISOString() }); planning.notes = planning.notes.slice(-200); saveJson(planningFile, planning); audit(req, "planning-note"); sendJson(res, 200, planning); return true; }
+    if (p === "/api/tools/file/analyze" && req.method === "POST") { const b = await readJson(req, 700000); const name = path.basename(String(b.name || "file.txt")); const content = String(b.content || ""); if (Buffer.byteLength(content) > 524288) throw Object.assign(new Error("File too large. Limit is 512 KB."), { statusCode: 413 }); if (!/\.(txt|md|csv|json)$/i.test(name)) throw Object.assign(new Error("Only txt, md, csv, and json files are supported."), { statusCode: 400 }); audit(req, "file-analyze", name); sendJson(res, 200, analyzeFile(name, content)); return true; }
+    if (p === "/api/tools/companion/download" && req.method === "GET") { const file = path.join(__dirname, "nexus-companion.ps1"); res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Content-Disposition": "attachment; filename=nexus-companion.ps1", "Cache-Control": "no-store" }); res.end(fs.readFileSync(file)); audit(req, "companion-download"); return true; }
+    if (p === "/api/tools/companion/status") { sendJson(res, 200, { configured: companionConfigured, online: Date.now() - companionLastSeen < 15000, lastSeen: companionLastSeen || null, commands: companionCommands.slice(-30) }); return true; }
+    if (p === "/api/tools/companion/command" && req.method === "POST") { if (!companionConfigured) { sendJson(res, 503, { error: "Companion is disabled. Set NEXUS_COMPANION_TOKEN (16+ characters) on the host and the same token on your PC." }); return true; } const b = await readJson(req, 32768); const allowed = ["screenshot","open","mouseMove","mouseClick","type","key","powershell","stop"]; if (!allowed.includes(b.type)) throw Object.assign(new Error("Unknown companion command."), { statusCode: 400 }); const cmd = { id: crypto.randomUUID(), type: b.type, status: "queued", createdAt: new Date().toISOString() }; if (b.type === "open") cmd.target = String(b.target || "").slice(0, 500); if (b.type === "mouseMove" || b.type === "mouseClick") { cmd.x = Math.max(0, Math.min(10000, Number(b.x) || 0)); cmd.y = Math.max(0, Math.min(10000, Number(b.y) || 0)); } if (b.type === "type") cmd.text = String(b.text || "").slice(0, 2000); if (b.type === "key") cmd.key = String(b.key || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 20); if (b.type === "powershell") { if (b.approved !== true) throw Object.assign(new Error("PowerShell requires explicit approval."), { statusCode: 400 }); cmd.command = String(b.command || "").slice(0, 4000); cmd.approved = true; if (!cmd.command.trim()) throw Object.assign(new Error("Enter a PowerShell command."), { statusCode: 400 }); } if (b.type === "stop") companionCommands.forEach(c => { if (c.status === "queued") c.status = "cancelled"; }); companionCommands.push(cmd); companionCommands = companionCommands.slice(-100); audit(req, "companion-command", b.type); sendJson(res, 200, { ok: true, command: cmd }); return true; }
+    if (p === "/api/tools/security") { sendJson(res, 200, { status: "ok", uptimeSeconds: Math.round(process.uptime()), features: featureStatus(), companionOnline: Date.now() - companionLastSeen < 15000, audit: auditLog.slice(-100) }); return true; }
+    sendJson(res, 404, { error: "Tool endpoint not found." }); return true;
+  } catch (error) { sendJson(res, error.statusCode || 500, { error: error.message || "Tool request failed." }); return true; }
+}
+
+const server = http.createServer(async (req, res) => {
+  const requestUrl = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' https://widgets.tradingview-widget.com https://s3.tradingview.com; style-src 'self' 'unsafe-inline' https://widgets.tradingview-widget.com; img-src 'self' data: https:; media-src 'self' data: https:; connect-src 'self' https:; frame-src 'self' data: blob: https:; font-src 'self' data: https://widgets.tradingview-widget.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'");
+  if (req.socket.encrypted || String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim() === "https") res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  // Deliberately no X-Frame-Options / CSP frame-ancestors: Google Sites embed must keep working.
+
+  if (requestUrl.pathname === "/health" || requestUrl.pathname === "/healthz") {
+    sendJson(res, 200, { status: "ok", app: "Nexus Public Archive", uptimeSeconds: Math.round(process.uptime()), passwordConfigured, geminiConfigured: geminiConfigured(), openaiConfigured: openaiConfigured(), museConfigured: museConfigured(), groqConfigured: !!process.env.GROQ_API_KEY, features: featureStatus() });
+    return;
+  }
+
+  if (requestUrl.pathname === "/google6feb555b5189910d.html" || requestUrl.pathname === "/google76e884337cf53be9.html") {
+    sendFile(res, path.join(publicDir, requestUrl.pathname.slice(1)), "text/html; charset=utf-8");
+    return;
+  }
+
+  if (["/promo.mp4", "/promo-poster.jpg", "/messi-celebration.gif", "/favicon.ico", "/favicon.png", "/favicon-144.png", "/favicon-192.png", "/favicon-512.png", "/apple-touch-icon.png", "/manifest.webmanifest"].includes(requestUrl.pathname)) {
+    const types = { ".mp4": "video/mp4", ".jpg": "image/jpeg", ".gif": "image/gif", ".ico": "image/x-icon", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
+    sendFile(res, path.join(publicDir, requestUrl.pathname.slice(1)), types[path.extname(requestUrl.pathname)] || "application/octet-stream");
+    return;
+  }
+
+  if (requestUrl.pathname === "/signin" || requestUrl.pathname === "/signin.html") {
+    if (!passwordConfigured) {
+      sendPasswordSetupError(res);
+      return;
+    }
+    if (getSession(req)) {
+      res.writeHead(302, {
+        Location: safeReturnTo(requestUrl.searchParams.get("returnTo")),
+        "Cache-Control": "no-store",
+      });
+      res.end();
+      return;
+    }
+    sendFile(res, path.join(publicDir, "signin.html"), "text/html; charset=utf-8");
+    return;
+  }
+
+  if (requestUrl.pathname === "/api/login") {
+    if (req.method !== "POST") {
+      sendJson(res, 405, { error: "Use POST to sign in." });
+      return;
+    }
+    if (!passwordConfigured) {
+      sendJson(res, 503, { error: "The site owner has not configured the sign-in password." });
+      return;
+    }
+    if (!rateLimit(req, res, "login", 30, 15*60*1000)) return;
+    let values;
+    try {
+      values = await readAuthBody(req);
+    } catch (error) {
+      sendJson(res, error.statusCode || 400, { error: "Could not read the sign-in request. Try again." });
+      return;
+    }
+    const name = String(values.name || "").trim();
+    const password = String(values.password || "");
+    if (!name || name.length > 80 || password.length > 256) {
+      sendJson(res, 400, { error: "Enter a display name and password." });
+      return;
+    }
+    if (!passwordMatches(password)) {
+      sendJson(res, 401, { error: "The password is incorrect." });
+      return;
+    }
+    const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+    setSessionCookie(req, res, signSession(name, expiresAt), 24 * 60 * 60);
+    sendJson(res, 200, {
+      redirectTo: safeReturnTo(requestUrl.searchParams.get("returnTo")),
+    });
+    return;
+  }
+
+  if (requestUrl.pathname === "/auth/logout") {
+    setSessionCookie(req, res, "", 0);
+    res.writeHead(302, {
+      Location: "/signin",
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+    });
+    res.end();
+    return;
+  }
+
+  const protectedRoute = requestUrl.pathname === "/" ||
+    requestUrl.pathname === "/embed" ||
+    requestUrl.pathname === "/embed/" ||
+    requestUrl.pathname === "/standalone" ||
+    requestUrl.pathname === "/standalone.html" ||
+    requestUrl.pathname === "/api/search" ||
+    requestUrl.pathname === "/view" ||
+    requestUrl.pathname === "/api/reader" ||
+    requestUrl.pathname === "/api/ai" ||
+    requestUrl.pathname === "/api/ai/models" ||
+    requestUrl.pathname === "/game" ||
+    requestUrl.pathname === "/game.html" ||
+    requestUrl.pathname === "/tools" ||
+    requestUrl.pathname === "/tools.html" ||
+    requestUrl.pathname === "/stocks" ||
+    requestUrl.pathname === "/stocks.html" ||
+    requestUrl.pathname === "/why" ||
+    requestUrl.pathname === "/why.html" ||
+    ["/flagship", "/flagship.html", "/playground", "/playground.html", "/reality", "/reality.html", "/store", "/store.html", "/drift", "/drift.html", "/thoughtmap", "/thoughtmap.html", "/builder", "/builder.html", "/developers", "/developers.html", "/facility", "/facility.html", "/api/weather", "/api/ticker", "/api/stocks", "/api/thoughtmap", "/api/flagship/ai-json"].includes(requestUrl.pathname) ||
+    requestUrl.pathname.startsWith("/api/tools/") ||
+    requestUrl.pathname.startsWith("/api/v1/") ||
+    requestUrl.pathname === "/api/admin/gemini/models" ||
+    requestUrl.pathname === "/api/admin/openai/models" ||
+    requestUrl.pathname === "/api/admin/muse/models" ||
+    requestUrl.pathname === "/api/admin/login";
+  if (protectedRoute && !passwordConfigured) {
+    if (requestUrl.pathname.startsWith("/api/")) {
+      sendJson(res, 503, { error: "The site owner has not configured the sign-in password." });
+    } else {
+      sendPasswordSetupError(res);
+    }
+    return;
+  }
+  const session = protectedRoute ? getSession(req) : null;
+  if (protectedRoute && !session) {
+    if (requestUrl.pathname.startsWith("/api/")) {
+      sendJson(res, 401, { error: "Sign in to continue." });
+    } else {
+      const returnTo = `${requestUrl.pathname}${requestUrl.search}`;
+      const query = new URLSearchParams({ returnTo });
+      res.writeHead(302, {
+        Location: `/signin?${query.toString()}`,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      });
+      res.end();
+    }
+    return;
+  }
+
+  if (requestUrl.pathname.startsWith("/api/v1/")) {
+    if (await handleDeveloperAi(req, res, requestUrl)) return;
+  }
+  if (requestUrl.pathname === "/api/ai/models" && req.method === "GET") {
+    if (!rateLimit(req, res, "ai-models", 60, 60 * 1000)) return;
+    sendJson(res, 200, await aiModelCatalogNexus1(requestUrl.searchParams.get("refresh") === "1"));
+    return;
+  }
+  if (requestUrl.pathname.startsWith("/api/tools/") || requestUrl.pathname === "/api/admin/login" || requestUrl.pathname === "/api/admin/gemini/models" || requestUrl.pathname === "/api/admin/openai/models" || requestUrl.pathname === "/api/admin/muse/models" || requestUrl.pathname.startsWith("/api/companion/")) {
+    if (await handleTools(req, res, requestUrl, session || getSession(req))) return;
+  }
+
+  if (requestUrl.pathname === "/api/ai") {
+    if (req.method !== "POST") {
+      sendJson(res, 405, { error: "Use POST to send a message." });
+      return;
+    }
+    let messages; let aiOptions = {};
+    try {
+      const body = JSON.parse(await readRequestBody(req, 8 * 1024 * 1024));
+      messages = body.messages;
+      aiOptions = { model: typeof body.model === "string" && /^(gemini|openai|muse|groq):/.test(body.model) ? body.model.slice(0, 160) : undefined, task: String(body.task || "").slice(0, 20), maxTokens: body.maxTokens || body.max_tokens, tools: body.tools, toolChoice: body.tool_choice ?? body.toolChoice, temperature: body.temperature };
+      const rich = (Array.isArray(body.tools) && body.tools.length) || /^muse:/.test(String(body.model || ""));
+      if (rich) messages = cleanRichAiMessages(messages);
+      if (!Array.isArray(messages) || messages.length < 1 || messages.length > (rich ? 32 : 12) ||
+          messages.some((message) =>
+            !message ||
+            !(rich ? ["user", "assistant", "system", "developer", "tool"] : ["user", "assistant"]).includes(message.role) ||
+            (!rich && (typeof message.content !== "string" || !message.content.trim() || message.content.length > 4000))
+          ) ||
+          !messages.some((message) => message.role === "user" || message.role === "tool")) {
+        sendJson(res, 400, { error: "Send 1–12 user or assistant messages, each up to 4,000 characters." });
+        return;
+      }
+    } catch (error) {
+      sendJson(res, error.statusCode || 400, { error: error.statusCode === 413 ? error.message : "The AI request must contain valid JSON." });
+      return;
+    }
+
+    if (!rateLimit(req, res, "ai", 60, 60*1000)) return;
+    await streamRoutedNexus1(messages, res, Date.now(), aiOptions);
+    return;
+  }
+
+
+  /* Stocks + sports ticker (sign-in gated). Real delayed data only:
+     Yahoo Finance quotes + ESPN public scoreboards. No invented numbers — if a
+     provider is down that section is simply empty and labelled. */
+  if (requestUrl.pathname === "/api/ticker" || requestUrl.pathname === "/api/stocks") {
+    if (!rateLimit(req, res, "ticker", 60, 60*1000)) return;
+    const now = Date.now();
+    if (!global.__nxTickerCache || now - global.__nxTickerCache.at > 120000) {
+      const stocks = [];
+      const syms = ["NVDA","KLAC","AAPL","TSLA","SPY","QQQ","MSFT","AMZN","GOOG","META"];
+      await Promise.all(syms.map(async (sym) => {
+        try {
+          const d = await (await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${sym}?range=1d&interval=5m`,
+            { signal: AbortSignal.timeout(8000), headers: { "User-Agent": "Mozilla/5.0 (Nexus Archive ticker)" } })).json();
+          const meta = d && d.chart && d.chart.result && d.chart.result[0] && d.chart.result[0].meta;
+          if (!meta || !(meta.regularMarketPrice > 0)) return;
+          const prev = meta.chartPreviousClose || meta.previousClose;
+          stocks.push({ symbol: sym, price: meta.regularMarketPrice,
+            changePct: typeof meta.regularMarketChangePercent === "number" ? meta.regularMarketChangePercent
+              : (prev > 0 ? ((meta.regularMarketPrice - prev) / prev) * 100 : null) });
+        } catch {}
+      }));
+      stocks.sort((a, b) => syms.indexOf(a.symbol) - syms.indexOf(b.symbol));
+      const sports = [];
+      const leagues = [["🏀 NBA","basketball/nba"],["🏈 NFL","football/nfl"],["⚾ MLB","baseball/mlb"],["🏒 NHL","hockey/nhl"],["⚽ Soccer","soccer/eng.1"]];
+      await Promise.all(leagues.map(async ([label, pathPart]) => {
+        try {
+          const d = await (await fetch(`https://site.api.espn.com/apis/site/v2/sports/${pathPart}/scoreboard`, { signal: AbortSignal.timeout(8000) })).json();
+          (d.events || []).slice(0, 4).forEach((ev) => {
+            const comp = ev.competitions && ev.competitions[0];
+            const teams = comp && comp.competitors;
+            if (!teams || teams.length < 2) return;
+            const fmt = (x) => `${(x.team && (x.team.abbreviation || x.team.shortDisplayName)) || "?"} ${x.score != null ? x.score : ""}`.trim();
+            sports.push({ league: label, text: `${fmt(teams[1])} @ ${fmt(teams[0])}`,
+              detail: (ev.status && ev.status.type && (ev.status.type.shortDetail || ev.status.type.description)) || "" });
+          });
+        } catch {}
+      }));
+      global.__nxTickerCache = { at: now, data: { stocks, sports,
+        note: "Stocks: Yahoo Finance delayed quotes. Sports: ESPN scoreboards. Information only — not financial advice." } };
+    }
+    const data = global.__nxTickerCache.data;
+    if (requestUrl.pathname === "/api/stocks") {
+      const want = (requestUrl.searchParams.get("symbols") || "").toUpperCase().split(",").map((s) => s.trim()).filter(Boolean);
+      const list = want.length ? data.stocks.filter((s) => want.includes(s.symbol)) : data.stocks;
+      sendJson(res, 200, { stocks: list, quotes: list, note: data.note });
+    } else {
+      sendJson(res, 200, data);
+    }
+    return;
+  }
+
+  if (requestUrl.pathname === "/api/weather") {
+    const place = (requestUrl.searchParams.get("q") || "").trim().slice(0, 120);
+    if (!place) { sendJson(res, 400, { error: "Enter a city." }); return; }
+    if (!rateLimit(req, res, "weather", 60, 60*1000)) return;
+    try {
+      const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(place)}&count=1`, { signal: AbortSignal.timeout(12000) })).json();
+      const hit = g.results && g.results[0];
+      if (!hit) { sendJson(res, 404, { error: "City not found. Try another spelling." }); return; }
+      const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${hit.latitude}&longitude=${hit.longitude}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=5`, { signal: AbortSignal.timeout(12000) })).json();
+      if (w.error || !w.current) { sendJson(res, 502, { error: "Weather provider limit reached — try again later." }); return; }
+      sendJson(res, 200, { place: [hit.name, hit.admin1, hit.country].filter(Boolean).join(", "), current: w.current, daily: w.daily || {} });
+    } catch (error) {
+      sendJson(res, 502, { error: "Weather is temporarily unavailable." });
+    }
+    return;
+  }
+
+  if (requestUrl.pathname === "/api/thoughtmap") {
+    if (req.method !== "POST") { sendJson(res, 405, { error: "Use POST." }); return; }
+    if (!rateLimit(req, res, "thoughtmap", 30, 60*1000)) return;
+    let topic = "";
+    try { topic = String((JSON.parse(await readRequestBody(req, 8192))).topic || "").trim().slice(0, 120); } catch {}
+    if (!topic) { sendJson(res, 400, { error: "Enter a topic." }); return; }
+    try {
+      const results = (await search(topic, 1, "web")).slice(0, 14);
+      const cats = ["Present", "Science", "Technology", "Culture", "Business", "History", "Future", "Concept"];
+      const nodes = [{ id: "center", label: topic, desc: "Thought-Map built from live search results for this topic.", category: "Topic", time: 0, year: null }];
+      const edges = [];
+      results.forEach((r, i) => {
+        const id = "n" + i;
+        nodes.push({ id, label: r.title.slice(0, 60), desc: (r.snippet || "").slice(0, 240), category: cats[i % cats.length], time: (i % 5) - 2, year: null, url: r.url });
+        edges.push(["center", id]);
+        if (i > 0 && i % 3 === 0) edges.push(["n" + (i - 1), id]);
+      });
+      sendJson(res, 200, { topic, nodes, edges, source: "Live search results" });
+    } catch (error) {
+      sendJson(res, 502, { error: "Thought-Map search is temporarily unavailable." });
+    }
+    return;
+  }
+
+  if (requestUrl.pathname === "/api/flagship/ai-json") {
+    if (req.method !== "POST") { sendJson(res, 405, { error: "Use POST." }); return; }
+    if (!rateLimit(req, res, "flagship-ai", 40, 60*1000)) return;
+    let body = {};
+    try { body = JSON.parse(await readRequestBody(req, 32768)); } catch {}
+    const user = String(body.user || "").slice(0, 8000);
+    if (!user.trim()) { sendJson(res, 400, { error: "Nothing to ask." }); return; }
+    try {
+      const messages = [];
+      if (body.system) messages.push({ role: "system", content: String(body.system).slice(0, 4000) });
+      messages.push({ role: "user", content: user });
+      const text = await aiChatText(messages, { maxTokens: Math.min(2000, Number(body.maxTokens) || 900) });
+      sendJson(res, 200, { text, sources: [] });
+    } catch (error) {
+      sendJson(res, error.status || error.statusCode || 502, { error: error.message || "Nexus AI is temporarily unavailable." });
+    }
+    return;
+  }
+
+  if (requestUrl.pathname === "/view") { sendPrivatePage(res, path.join(publicDir, "viewer.html"), session); return; }
+  if (requestUrl.pathname === "/embed.js") { sendFile(res, path.join(publicDir, "embed.js"), "application/javascript; charset=utf-8"); return; }
+  if (requestUrl.pathname === "/api/reader" && req.method === "GET") {
+    if (!rateLimit(req, res, "reader", 90, 60000)) return;
+    try { sendJson(res, 200, await readerFor(requestUrl.searchParams.get("url") || "")); }
+    catch (err) { sendJson(res, err.status || 502, { error: NexusEmbed.friendlyError(err), framable: false, reader: null }); }
+    return;
+  }
+  if (requestUrl.pathname === "/api/search" && req.method === "POST") {
+    let body = {};
+    try { body = JSON.parse(await readRequestBody(req, 8192)); } catch {}
+    const q = String(body.q || "").trim().slice(0, 300);
+    if (!q) { sendJson(res, 400, { error: "Enter a search term." }); return; }
+    if (!rateLimit(req, res, "search", 120, 60*1000)) return;
+    try {
+      const results = await search(q, 1, body.type === "images" ? "images" : "web");
+      sendJson(res, 200, { query: q, count: results.length, results });
+    } catch (error) {
+      sendJson(res, 502, { error: "The search provider is temporarily unavailable.", results: [] });
+    }
+    return;
+  }
+
+  if (requestUrl.pathname === "/api/search") {
+    const q = (requestUrl.searchParams.get("q") || "").trim();
+    if (!q) {
+      sendJson(res, 400, { error: "Enter a search term." });
+      return;
+    }
+    if (q.length > 300) {
+      sendJson(res, 400, { error: "Search term is too long." });
+      return;
+    }
+    const page = Math.max(1, Math.min(20, Number(requestUrl.searchParams.get("page")) || 1));
+    const type = requestUrl.searchParams.get("type") === "images" ? "images" : "web";
+    if (!rateLimit(req, res, "search", 120, 60*1000)) return;
+    const started = Date.now();
+    try {
+      const results = await search(q, page, type);
+      let imageResults = [];
+      let imageError = null;
+      if (type === "web") {
+        const imagePromise = search(q, 1, "images").catch((error) => {
+          console.error("Image search provider request failed:", error.message);
+          imageError = "Image previews are temporarily unavailable.";
+          return [];
+        });
+        imageResults = (await imagePromise).slice(0, 4);
+      }
+      sendJson(res, 200, {
+        query: q,
+        page,
+        type,
+        count: results.length,
+        elapsedMs: Date.now() - started,
+        results,
+        imageResults,
+        imageError,
+      });
+    } catch (error) {
+      console.error("Search provider request failed:", error.message);
+      sendJson(res, 502, { error: "The search provider is temporarily unavailable.", results: [] });
+    }
+    return;
+  }
+
+  if (requestUrl.pathname === "/" ||
+      requestUrl.pathname === "/embed" ||
+      requestUrl.pathname === "/embed/") {
+    sendPrivatePage(res, path.join(publicDir, "index.html"), session);
+    return;
+  }
+  if (requestUrl.pathname === "/styles.css") {
+    sendFile(res, path.join(publicDir, "styles.css"), "text/css; charset=utf-8");
+    return;
+  }
+  if (requestUrl.pathname === "/app.js") {
+    sendFile(res, path.join(publicDir, "app.js"), "application/javascript; charset=utf-8");
+    return;
+  }
+  if (requestUrl.pathname === "/ai-chat.js") {
+    sendFile(res, path.join(publicDir, "ai-chat.js"), "application/javascript; charset=utf-8");
+    return;
+  }
+  if (requestUrl.pathname === "/game" || requestUrl.pathname === "/game.html") {
+    sendPrivatePage(res, path.join(publicDir, "game.html"), session);
+    return;
+  }
+  if (requestUrl.pathname === "/game.js") {
+    sendFile(res, path.join(publicDir, "game.js"), "application/javascript; charset=utf-8");
+    return;
+  }
+  if (requestUrl.pathname === "/tools" || requestUrl.pathname === "/tools.html") {
+    sendPrivatePage(res, path.join(publicDir, "tools.html"), session);
+    return;
+  }
+  if (requestUrl.pathname === "/tools.css") { sendFile(res, path.join(publicDir, "tools.css"), "text/css; charset=utf-8"); return; }
+  if (requestUrl.pathname === "/tools.js") { sendFile(res, path.join(publicDir, "tools.js"), "application/javascript; charset=utf-8"); return; }
+  if (requestUrl.pathname === "/standalone" || requestUrl.pathname === "/standalone.html") {
+    sendPrivatePage(res, path.join(publicDir, "standalone.html"), session);
+    return;
+  }
+  const privatePages = { "/stocks": "stocks.html", "/why": "why.html", "/flagship": "flagship.html", "/playground": "playground.html", "/reality": "reality.html", "/store": "store.html", "/drift": "drift.html", "/thoughtmap": "thoughtmap.html", "/builder": "builder.html", "/developers": "developers.html", "/facility": "facility.html" };
+  const pageFile = privatePages[requestUrl.pathname] || privatePages[requestUrl.pathname.replace(/\.html$/, "")];
+  if (pageFile) {
+    sendPrivatePage(res, path.join(publicDir, pageFile), session);
+    return;
+  }
+  /* Nexus 2-style feature assets + Quantum catalogue packs (static, no secrets) */
+  if (/^\/(fun\.css|fun\.js|tilt\.css|tilt\.js|nexus2-features\.js|quantum\.css|quantum\.js|quantum-[a-z0-9-]+\.js|promo\.css|promo\.js|flagship[a-z-]*\.(css|js)|playground-[a-c]\.(css|js)|reality[a-z-]*\.(css|js)|store\.(css|js)|thoughtmap\.(css|js)|drift\.js)$/.test(requestUrl.pathname)) {
+    const type = requestUrl.pathname.endsWith(".css") ? "text/css; charset=utf-8" : "application/javascript; charset=utf-8";
+    sendFile(res, path.join(publicDir, requestUrl.pathname.slice(1)), type);
+    return;
+  }
+  res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+  res.end("Not found");
 });
-/* slowloris / hung-connection elimination */
-server.headersTimeout = 15000;
-server.requestTimeout = 120000;
-server.keepAliveTimeout = 5000;
-server.maxConnections = 1000;
-server.on("clientError", (e, socket) => { crashGuard.errors++; try { socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); } catch {} });
-server.listen(PORT, "0.0.0.0", () => console.log(`Nexus 2.0 listening on ${PORT} — 🛡️ Nexus Anti-Abuse active`));
+
+server.listen(port, "0.0.0.0", () => {
+  console.log(`messi.web running at http://localhost:${port}`);
+});
