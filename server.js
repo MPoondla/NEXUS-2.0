@@ -188,7 +188,7 @@ function guestModeState() {
 const GUEST_PAGES = new Set(["/", "/embed", "/embed/", "/standalone", "/game", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/story", "/developers", "/stocks", "/view"]);
 function guestPageAllowed(p) { return GUEST_PAGES.has(p) || p.startsWith("/flagship/") || p.startsWith("/playground/") || p.startsWith("/reality/") || p.startsWith("/store/"); }
 function guestApiAllowed(p) {
-  if (["/api/me", "/api/search", "/api/search-index/status", "/api/reader", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon"].includes(p)) return true;
+  if (["/api/me", "/api/search", "/api/search-index/status", "/api/reader", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon", "/api/geocode"].includes(p)) return true;
   return p.startsWith("/api/flagship/");
 }
 /* Aggregate-only analytics: counts + hashed-IP-per-day uniques. No tracking
@@ -323,7 +323,8 @@ function parseDdgLite(html) {
   }
   return out;
 }
-const webSearchCache = new Map(); // key -> {at, results, source}
+const webSearchCache = new Map();
+const geocodeCache = new Map(); // key -> {at, results, source}
 const SEARCH_TYPES = {
   web: { suffix: "" },
   images: { suffix: "" },
@@ -331,20 +332,63 @@ const SEARCH_TYPES = {
   news: { suffix: " latest news today", prefer: /(news|bbc\.|cnn\.|reuters\.|apnews\.|nytimes\.|theverge\.|techcrunch\.)/i },
   shopping: { suffix: " buy online price amazon ebay walmart", prefer: /(amazon\.|ebay\.|walmart\.com|target\.com|bestbuy\.com|etsy\.com|shopify\.com)/i },
   shortvideos: { suffix: " youtube shorts tiktok reels", prefer: /(youtube\.com\/shorts|tiktok\.com|instagram\.com\/reel)/i },
+  maps: { suffix: " map directions address", prefer: /(openstreetmap\.org|google\.[a-z.]+\/maps|maps\.google|bing\.com\/maps|mapquest\.)/i },
 };
+
+/* News tab: real headlines from Google News RSS (no key), Bing/DDG fallback.
+   Images tab: Bing images first, Openverse (openly licensed) fallback. */
+function parseNewsRss(xml) {
+  const out = []; const seen = new Set();
+  for (const m of String(xml || "").matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+    const block = m[1];
+    const pick = (tag) => { const x = block.match(new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">", "i")); return x ? stripTags(x[1].replace(/<!\[CDATA\[|\]\]>/g, "")) : ""; };
+    let url = pick("link"); const title = pick("title");
+    if (!/^https?:\/\//i.test(url) || !title || seen.has(url)) continue;
+    seen.add(url);
+    const source = pick("source");
+    let domain = ""; try { domain = new URL(url).hostname.replace(/^www\./, ""); } catch {}
+    const pub = pick("pubDate");
+    out.push({ title, url, domain, siteName: source || siteNameFor(domain),
+      date: pub ? new Date(pub).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "",
+      snippet: stripTags(pick("description")).slice(0, 280), source: "News RSS" });
+    if (out.length >= 14) break;
+  }
+  return out;
+}
+async function newsSearch(q) {
+  try {
+    const u = "https://news.google.com/rss/search?q=" + encodeURIComponent(q) + "&hl=en-US&gl=US&ceid=US:en";
+    const { text } = await fetchText(u, { timeout: 10000, limit: 1000000 });
+    return parseNewsRss(text);
+  } catch { return []; }
+}
+async function openverseImages(q) {
+  try {
+    const u = "https://api.openverse.org/v1/images/?q=" + encodeURIComponent(q) + "&page_size=24&license_type=all";
+    const { text } = await fetchText(u, { timeout: 10000, limit: 1000000 });
+    const data = JSON.parse(text);
+    return (data.results || []).filter((r) => /^https?:\/\//i.test(r.url || "")).map((r) => ({
+      title: r.title || "Image", url: r.foreign_landing_url || r.url, image: r.thumbnail || r.url,
+      domain: (() => { try { return new URL(r.foreign_landing_url || r.url).hostname.replace(/^www\./, ""); } catch { return ""; } })(),
+      source: "Openverse",
+    })).slice(0, 24);
+  } catch { return []; }
+}
 async function search(q, type = "web", page = 1) {
   if (!SEARCH_TYPES[type]) type = "web";
   const key = type + "|" + page + "|" + q.toLowerCase();
   const hit = webSearchCache.get(key);
   if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.results;
   let results = [];
-  try {
+  if (type === "news") results = await newsSearch(q);
+  if (!results.length) try {
     const u = new URL(type === "images" ? "https://www.bing.com/images/search" : "https://www.bing.com/search");
     u.searchParams.set("q", q + SEARCH_TYPES[type].suffix); u.searchParams.set("count", "20");
     u.searchParams.set("first", String((Math.max(1, page) - 1) * 20 + 1));
     const { text } = await fetchText(u.toString(), { timeout: 12000 });
     results = type === "images" ? parseImages(text) : parseWeb(text);
   } catch {}
+  if (!results.length && type === "images") results = await openverseImages(q);
   if (!results.length && type !== "images") {
     // Bing blocked/empty (common from cloud IPs) -> DuckDuckGo Lite fallback
     try {
@@ -395,11 +439,17 @@ async function searchSuggestions(q) {
    SSRF-safe, capped) into data/search-index.json and merges ranked index
    hits with the multi-source web results. This is not a Google-scale index;
    free-host storage can reset, and a bundled seed keeps it useful at once. */
-const INDEX_MAX_DOCS = 500;
+const INDEX_MAX_DOCS = 5000;
 const INDEX_DEFAULT_SEEDS = [
   "https://en.wikipedia.org/wiki/Search_engine",
   "https://en.wikipedia.org/wiki/Nvidia",
   "https://en.wikipedia.org/wiki/KLA_Corporation",
+  "https://www.nasa.gov/",
+  "https://developer.mozilla.org/en-US/docs/Web",
+  "https://www.openstreetmap.org/",
+  "https://www.bbc.com/news",
+  "https://www.khanacademy.org/",
+  "https://archive.org/",
   "https://example.com/",
 ];
 let indexCrawlRunning = null;
@@ -422,23 +472,80 @@ function normalizeIndexDoc(doc) {
     date: clip(doc.date || "", 40), source: clip(doc.source || "seed", 40),
     crawledAt: doc.crawledAt || null };
 }
+function canonicalIndexKey(rawUrl) {
+  const url = String(rawUrl || "").trim();
+  if (url.startsWith("/")) return url.replace(/\/$/, "") || "/";
+  try {
+    const u = new URL(url);
+    u.hash = "";
+    for (const k of [...u.searchParams.keys()]) if (/^(utm_|fbclid|gclid|ref$)/i.test(k)) u.searchParams.delete(k);
+    u.hostname = u.hostname.replace(/^www\./, "");
+    return (u.origin + u.pathname.replace(/\/$/, "") + (u.search || "")).toLowerCase();
+  } catch { return url.toLowerCase(); }
+}
+let searchIndexCache = null;
 function loadSearchIndex() {
+  if (searchIndexCache) return searchIndexCache;
   const stored = readStore("search-index.json", null);
   const docs = new Map();
-  for (const doc of indexSeedDocs()) { const d = normalizeIndexDoc(doc); if (d) docs.set(d.url, d); }
+  for (const doc of indexSeedDocs()) { const d = normalizeIndexDoc(doc); if (d) docs.set(canonicalIndexKey(d.url), d); }
   if (stored && Array.isArray(stored.documents)) {
-    for (const doc of stored.documents) { const d = normalizeIndexDoc(doc); if (d) docs.set(d.url, d); }
+    for (const doc of stored.documents) { const d = normalizeIndexDoc(doc); if (d) docs.set(canonicalIndexKey(d.url), d); }
   }
-  return { documents: [...docs.values()].slice(-INDEX_MAX_DOCS),
+  searchIndexCache = { documents: [...docs.values()].slice(-INDEX_MAX_DOCS),
     lastCrawledAt: stored?.lastCrawledAt || null, lastCrawl: stored?.lastCrawl || null };
+  return searchIndexCache;
 }
 function saveSearchIndex(index) {
+  searchIndexCache = index;
   writeStore("search-index.json", { documents: index.documents.slice(-INDEX_MAX_DOCS),
     lastCrawledAt: index.lastCrawledAt || null, lastCrawl: index.lastCrawl || null });
 }
 function indexTokens(text) {
   return String(text || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .split(/[^a-z0-9]+/).filter((t) => t.length > 1 && !["the","and","for","with","that","this","from","are","was","were","you","your"].includes(t));
+}
+
+/* Ranking quality: trusted-domain boost, freshness, and a spam/low-quality
+   demotion (never a hard hide) for keyword stuffing, parked/thin pages,
+   shouty titles and suspicious hosts. Applied to index + merged results. */
+const TRUSTED_DOMAINS = /(^|\.)(wikipedia\.org|nasa\.gov|who\.int|un\.org|bbc\.(com|co\.uk)|reuters\.com|apnews\.com|nytimes\.com|theguardian\.com|mozilla\.org|github\.com|stackoverflow\.com|khanacademy\.org|archive\.org|openstreetmap\.org|weather\.gov|usgs\.gov|cdc\.gov|nih\.gov|esa\.int|britannica\.com|nationalgeographic\.com|loc\.gov|data\.gov|worldbank\.org|arxiv\.org|pubmed\.ncbi\.nlm\.nih\.gov|mayoclinic\.org|healthline\.com|investopedia\.com|tradingview\.com|espn\.com|imdb\.com|youtube\.com|reddit\.com)$/i;
+const SUSPICIOUS_TLD = /\.(xyz|top|click|loan|work|party|review|zip|mov|country|kim|men|date|faith|racing|win|bid|stream|download|gq|cf|tk|ml|ga)$/i;
+function spamScore(r) {
+  let score = 0;
+  const title = String(r.title || ""), snippet = String(r.snippet || r.description || ""), url = String(r.url || "");
+  let domain = String(r.domain || "");
+  try { if (!domain && /^https?:/.test(url)) domain = new URL(url).hostname; } catch {}
+  if (SUSPICIOUS_TLD.test(domain)) score += 14;
+  if ((domain.match(/\./g) || []).length >= 3) score += 6;
+  if (url.length > 180) score += 5;
+  if (/domain (is )?for sale|parked (domain|page)|buy this domain|this domain may be for sale/i.test(title + " " + snippet)) score += 30;
+  if (snippet.length < 40 && !url.startsWith("/")) score += 7;
+  const words = (title + " " + snippet).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+  if (words.length > 18) {
+    const freq = {};
+    for (const w of words) freq[w] = (freq[w] || 0) + 1;
+    const top = Math.max(...Object.values(freq));
+    if (top / words.length > 0.16) score += 12; // keyword stuffing
+  }
+  const letters = title.replace(/[^A-Za-z]/g, "");
+  if (letters.length > 12 && letters.replace(/[^A-Z]/g, "").length / letters.length > 0.75) score += 8;
+  if ((title.match(/!/g) || []).length >= 3) score += 6;
+  if (/\b(free money|casino bonus|crypto giveaway|miracle cure|you won|claim your prize)\b/i.test(title + " " + snippet)) score += 16;
+  return score;
+}
+function qualityBoost(r) {
+  let boost = 0;
+  const domain = String(r.domain || "");
+  if (TRUSTED_DOMAINS.test(domain) || /\.gov$|\.edu$|\.int$/.test(domain)) boost += 10;
+  if (String(r.url || "").startsWith("/")) boost += 6;
+  const when = Date.parse(r.crawledAt || r.date || "");
+  if (when) {
+    const days = (Date.now() - when) / 86400000;
+    if (days < 2) boost += 7; else if (days < 14) boost += 4; else if (days < 90) boost += 2;
+  }
+  if (/\b(today|latest|breaking)\b/i.test(String(r.date || ""))) boost += 3;
+  return boost - spamScore(r);
 }
 function searchNexusIndex(q, limit = 8) {
   const terms = [...new Set(indexTokens(q))];
@@ -468,18 +575,19 @@ function searchNexusIndex(q, limit = 8) {
     if (phrase.length > 2 && (doc.title + " " + doc.description).toLowerCase().includes(phrase)) score += 18;
     score *= 0.55 + 0.45 * (matched / terms.length);
     if (doc.url.startsWith("/")) score += 2; // Nexus pages are first-party answers
+    score += qualityBoost(doc);
     scored.push({ ...doc, text: undefined, source: "Nexus index", indexed: true, indexScore: +score.toFixed(2) });
   }
   return scored.sort((a, b) => b.indexScore - a.indexScore).slice(0, limit);
 }
 function mergeIndexedResults(q, results, type) {
-  if (type === "images") return results;
+  if (type !== "web") return results;
   const indexed = searchNexusIndex(q, 8);
   if (!indexed.length) return results;
   const byUrl = new Map();
-  results.forEach((r, i) => byUrl.set(r.url.replace(/\/$/, ""), { ...r, _rank: 100 - i * 5 }));
+  results.forEach((r, i) => byUrl.set(canonicalIndexKey(r.url), { ...r, _rank: 100 - i * 5 + qualityBoost(r) }));
   for (const doc of indexed) {
-    const key = doc.url.replace(/\/$/, "");
+    const key = canonicalIndexKey(doc.url);
     const scaled = Math.min(96, 34 + doc.indexScore * 2.2);
     if (byUrl.has(key)) {
       const hit = byUrl.get(key);
@@ -527,7 +635,7 @@ function extractCrawlLinks(html, baseUrl) {
   }
   return links;
 }
-async function crawlNexusIndex({ seeds, maxPages = 24 } = {}) {
+async function crawlNexusIndex({ seeds, maxPages = 60 } = {}) {
   if (indexCrawlRunning) return indexCrawlRunning;
   const run = (async () => {
     const startedAt = new Date().toISOString();
@@ -539,34 +647,49 @@ async function crawlNexusIndex({ seeds, maxPages = 24 } = {}) {
     const index = loadSearchIndex();
     const docs = new Map(index.documents.map((d) => [d.url, d]));
     let fetched = 0, skippedRobots = 0, failed = 0;
-    // Sitemap discovery for each seed origin (bounded, robots-aware).
-    for (const seed of [...queue]) {
-      if (queue.length >= maxPages * 2) break;
-      try {
-        const origin = new URL(seed).origin;
-        const sitemapUrl = origin + "/sitemap.xml";
-        if (!(await crawlAllowed(sitemapUrl))) continue;
-        const page = await fetchPublicPage(sitemapUrl, { timeout: 8000, limit: 1000000 });
-        for (const m of page.text.matchAll(/<loc>\s*([^<]+)\s*<\/loc>/gi)) {
-          const loc = NexusEmbed.normalize(decodeHtml(m[1].trim()));
-          if (loc && seedHosts.has(new URL(loc).hostname) && !queued.has(loc)) { queued.add(loc); queue.push(loc); }
-          if (queue.length >= maxPages * 2) break;
-        }
-      } catch {}
+    // Sitemap discovery for each seed origin (bounded, robots-aware,
+    // follows one level of sitemap-index files, keeps <lastmod> freshness).
+    const lastmodByUrl = new Map();
+    async function harvestSitemap(sitemapUrl, depth) {
+      if (queue.length >= maxPages * 3 || depth > 1) return;
+      if (!(await crawlAllowed(sitemapUrl))) return;
+      const page = await fetchPublicPage(sitemapUrl, { timeout: 8000, limit: 1500000 });
+      const entries = [...page.text.matchAll(/<(?:url|sitemap)>[\s\S]*?<loc>\s*([^<]+)\s*<\/loc>(?:[\s\S]*?<lastmod>\s*([^<]+)\s*<\/lastmod>)?[\s\S]*?<\/(?:url|sitemap)>/gi)];
+      const locs = entries.length ? entries.map((m) => [m[1], m[2]]) :
+        [...page.text.matchAll(/<loc>\s*([^<]+)\s*<\/loc>/gi)].map((m) => [m[1], null]);
+      for (const [rawLoc, lastmod] of locs) {
+        const loc = NexusEmbed.normalize(decodeHtml(String(rawLoc).trim()));
+        if (!loc) continue;
+        try { if (!seedHosts.has(new URL(loc).hostname)) continue; } catch { continue; }
+        if (/sitemap[^/]*\.xml(\.gz)?$/i.test(new URL(loc).pathname) && depth < 1) { await harvestSitemap(loc, depth + 1); continue; }
+        if (lastmod) lastmodByUrl.set(canonicalIndexKey(loc), String(lastmod).trim().slice(0, 40));
+        if (!queued.has(loc)) { queued.add(loc); queue.push(loc); }
+        if (queue.length >= maxPages * 3) break;
+      }
     }
-    while (queue.length && fetched < Math.min(40, Math.max(1, maxPages))) {
+    for (const seed of [...queue]) {
+      if (queue.length >= maxPages * 3) break;
+      try { await harvestSitemap(new URL(seed).origin + "/sitemap.xml", 0); } catch {}
+    }
+    const hostLastFetch = new Map();
+    while (queue.length && fetched < Math.min(120, Math.max(1, maxPages))) {
       const url = queue.shift();
       if (!url || visited.has(url)) continue;
       visited.add(url);
       try {
         if (!(await crawlAllowed(url))) { skippedRobots++; continue; }
+        const host = new URL(url).hostname;
+        const waitMs = 250 - (Date.now() - (hostLastFetch.get(host) || 0));
+        if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+        hostLastFetch.set(host, Date.now());
         const page = await fetchPublicPage(url, { timeout: 9000, limit: 1200 * 1024 });
         if (!/text\/html|application\/xhtml/i.test(page.contentType)) continue;
         const reader = extractReader(page.text, page.finalUrl);
         const text = clip([reader.description, ...reader.blocks.map((b) => b.text)].join(" "), 5000);
         const doc = normalizeIndexDoc({ url: page.finalUrl, title: reader.title || page.finalUrl,
           description: reader.description || text, text, siteName: reader.siteName,
-          source: "crawler", crawledAt: new Date().toISOString() });
+          source: "crawler", date: lastmodByUrl.get(canonicalIndexKey(url)) || "",
+          crawledAt: new Date().toISOString() });
         if (doc && doc.title) { docs.set(doc.url, doc); fetched++; }
         for (const link of extractCrawlLinks(page.text, page.finalUrl)) {
           try {
@@ -580,7 +703,7 @@ async function crawlNexusIndex({ seeds, maxPages = 24 } = {}) {
       lastCrawl: { startedAt, fetched, skippedRobots, failed, seeds: seedHosts.size } };
     saveSearchIndex(next);
     return { ok: true, documents: next.documents.length, lastCrawledAt: next.lastCrawledAt, ...next.lastCrawl,
-      note: "Small Nexus index: seed/sitemap crawl, robots-aware and capped. Web results still come from multiple sources." };
+      note: "Nexus index: 412-doc bundled seed + robots-aware sitemap/link crawl, capped at 5000 docs. Web results still come from multiple sources. Not Google-scale." };
   })();
   indexCrawlRunning = run;
   try { return await run; } finally { if (indexCrawlRunning === run) indexCrawlRunning = null; }
@@ -589,14 +712,14 @@ function ensureIndexWarm() {
   try {
     const index = loadSearchIndex();
     const stale = !index.lastCrawledAt || Date.now() - Date.parse(index.lastCrawledAt) > 6 * 60 * 60 * 1000;
-    if (stale && env("NEXUS_INDEX_CRAWL") !== "off") crawlNexusIndex({ maxPages: 18 }).catch(() => {});
+    if (stale && env("NEXUS_INDEX_CRAWL") !== "off") crawlNexusIndex({ maxPages: 60 }).catch(() => {});
   } catch {}
 }
 function searchIndexStatus() {
   const index = loadSearchIndex();
-  return { documents: index.documents.length, lastCrawledAt: index.lastCrawledAt,
+  return { documents: index.documents.length, cap: INDEX_MAX_DOCS, lastCrawledAt: index.lastCrawledAt,
     lastCrawl: index.lastCrawl, crawling: !!indexCrawlRunning,
-    note: "Small stored Nexus index from seed/sitemap crawling; merged and ranked with multi-source web results." };
+    note: "Stored Nexus index (412-doc seed + crawler, cap 5000) merged and ranked with multi-source web results. Not Google-scale.", cap: INDEX_MAX_DOCS };
 }
 
 /* SSRF guard for research fetching */
@@ -1744,13 +1867,35 @@ clean(a);
 try{var x=new URL(a.href,location.href);if(/^https?:$/.test(x.protocol)&&x.origin!==location.origin){e.preventDefault();location.href=x.href}}catch(err){}},true);
 window.open=function(u){try{var x=new URL(u||"",location.href);if(/^https?:$/.test(x.protocol)){location.href=x.href;return window}}catch(e){}
 return window};})();</script>`;
+const compressedCache = new Map();
 function serveFile(res, file, req) {
   fs.readFile(file, (e, data) => {
     if (e) return json(res, 404, { error: "Not found." });
     const type = MIME[path.extname(file)] || "application/octet-stream";
     let body = data;
     if (path.extname(file) === ".html" && !file.endsWith("google76e884337cf53be9.html") && !file.endsWith("google6feb555b5189910d.html")) {
-      const html = data.toString("utf8");
+      let html = data.toString("utf8");
+      /* Guest banner rendered server-side on the homepage so it is part of
+         the first paint (no layout shift when launch.js used to insert it
+         after /api/me). Inline check removes it pre-paint if dismissed. */
+      try {
+        const isGuestReq = req && !sessionOf(req) && guestModeState().enabled;
+        if (isGuestReq && ["index.html","why.html","story.html","stocks.html","flagship.html","playground.html","reality.html","store.html","game.html","thoughtmap.html"].includes(path.basename(file)) && !html.includes("nx-launch-banner")) {
+          const invited = /[?&]ref=invite\b/.test(String(req.url || ""));
+          const banner = '<div class="nx-launch-banner" id="nxLaunchBanner"><span>' +
+            (invited ? "🎉 <b>You were invited!</b> " : "👋 <b>Guest mode:</b> ") +
+            'search, Nexus AI®, Flagship, Store &amp; games are free — no password needed. Owner tools stay locked.</span>' +
+            '<a href="/why">Why Nexus?</a><a href="/signin">Sign in</a>' +
+            '<button type="button" class="nx-launch-x" aria-label="Dismiss">×</button></div>' +
+            '<script>try{if(sessionStorage.getItem("nx-launch-banner-dismissed")){var b=document.getElementById("nxLaunchBanner");if(b)b.remove();}}catch(e){}</' + 'script>';
+          const ownerHrefs = ["/tools", "/agent", "/memory", "/developers", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"];
+          const hideCss = "<style id=\"nx-guest-hide\">" +
+            ownerHrefs.map((h) => 'a[href="' + h + '"],a[href^="' + h + '?"],a[href^="' + h + '#"]').join(",") +
+            ",#logout,[data-owner-only]{display:none!important}</style>";
+          html = html.replace(/<\/head>/i, hideCss + "</head>");
+          html = html.replace(/<body([^>]*)>/i, "<body$1>" + banner);
+        }
+      } catch {}
       body = Buffer.from(html.includes("__nexusLinkGuard") ? html : html.replace(/<\/body>/i, LINK_GUARD + "</body>"));
     }
     const etag = '"' + crypto.createHash("sha256").update(body).digest("base64url").slice(0, 24) + '"';
@@ -1759,13 +1904,31 @@ function serveFile(res, file, req) {
       headers(res, type, { status: 304, cache: "no-cache", frameAncestors, headers: { ETag: etag, Vary: "Accept-Encoding" } });
       return res.end();
     }
+    const isHtml = path.extname(file) === ".html";
+    /* CDN-ready: HTML revalidates (guest banner/session differ), static
+       assets are shared-cacheable with stale-while-revalidate so a free
+       CDN (e.g. Cloudflare) in front can serve them worldwide. */
+    const cache = isHtml ? "no-cache" : "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400";
+    const cdnHeaders = { ETag: etag, Vary: "Accept-Encoding",
+      "CDN-Cache-Control": isHtml ? "no-store" : "public, s-maxage=3600, stale-while-revalidate=86400",
+      "Surrogate-Control": isHtml ? "no-store" : "max-age=3600, stale-while-revalidate=86400" };
     const compressible = /text\/|javascript|json|xml|svg|manifest/.test(type);
-    if (req && compressible && body.length > 1024 && /\bgzip\b/.test(String(req.headers["accept-encoding"] || ""))) {
-      const gz = zlib.gzipSync(body, { level: 6 });
-      headers(res, type, { cache: "no-cache", frameAncestors, headers: { ETag: etag, Vary: "Accept-Encoding", "Content-Encoding": "gzip", "Content-Length": gz.length } });
-      return res.end(req.method === "HEAD" ? undefined : gz);
+    const acceptEnc = String((req && req.headers["accept-encoding"]) || "");
+    if (req && compressible && body.length > 1024 && /\b(br|gzip)\b/.test(acceptEnc)) {
+      const enc = /\bbr\b/.test(acceptEnc) ? "br" : "gzip";
+      const cacheKey = etag + ":" + enc;
+      let packed = compressedCache.get(cacheKey);
+      if (!packed) {
+        packed = enc === "br"
+          ? zlib.brotliCompressSync(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 } })
+          : zlib.gzipSync(body, { level: 9 });
+        if (compressedCache.size > 120) compressedCache.clear();
+        compressedCache.set(cacheKey, packed);
+      }
+      headers(res, type, { cache, frameAncestors, headers: { ...cdnHeaders, "Content-Encoding": enc, "Content-Length": packed.length } });
+      return res.end(req.method === "HEAD" ? undefined : packed);
     }
-    headers(res, type, { cache: "no-cache", frameAncestors, headers: { ETag: etag, Vary: "Accept-Encoding", "Content-Length": body.length } });
+    headers(res, type, { cache, frameAncestors, headers: { ...cdnHeaders, "Content-Length": body.length } });
     res.end(req && req.method === "HEAD" ? undefined : body);
   });
 }
@@ -1830,7 +1993,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/signin" && req.method === "GET") return serveFile(res, path.join(PUBLIC, "signin.html"), req);
     if (p === "/promo.mp4" && (req.method === "GET" || req.method === "HEAD")) return servePromo(req, res);
     /* Google Search site-name/favicon SEO: crawlable without login */
-    if (["/manifest.webmanifest", "/sw.js", "/icon.svg", "/favicon.png", "/favicon-144.png", "/favicon-192.png", "/favicon-512.png", "/favicon.ico", "/apple-touch-icon.png", "/robots.txt", "/sitemap.xml", "/google76e884337cf53be9.html", "/google6feb555b5189910d.html", "/promo-poster.jpg"].includes(p) && (req.method === "GET" || req.method === "HEAD")) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
+    if (["/manifest.webmanifest", "/sw.js", "/icon.svg", "/favicon.png", "/favicon-144.png", "/favicon-192.png", "/favicon-512.png", "/favicon.ico", "/apple-touch-icon.png", "/robots.txt", "/sitemap.xml", "/sitemap-index.xml", "/sitemap-pages.xml", "/sitemap-images.xml", "/sitemap-videos.xml", "/sitemap-tools.xml", "/sitemap-apps.xml", "/sitemap-stocks.xml", "/sitemap-video.xml", "/feed.xml", "/google76e884337cf53be9.html", "/google6feb555b5189910d.html", "/promo-poster.jpg"].includes(p) && (req.method === "GET" || req.method === "HEAD")) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
     if (p === "/opensearch.xml" && req.method === "GET") {
       const origin = `${req.headers["x-forwarded-proto"] || "http"}://${req.headers.host || "localhost"}`;
       const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">\n<ShortName>Nexus</ShortName>\n<Description>Search with Nexus 2.0</Description>\n<InputEncoding>UTF-8</InputEncoding>\n<Image width="16" height="16" type="image/svg+xml">${origin}/icon.svg</Image>\n<Url type="text/html" template="${origin}/?q={searchTerms}"/>\n<Url type="application/x-suggestions+json" template="${origin}/api/suggest-opensearch?q={searchTerms}"/>\n</OpenSearchDescription>`;
@@ -1996,6 +2159,27 @@ const server = http.createServer(async (req, res) => {
     }
 
 
+    if (p === "/api/geocode" && req.method === "GET") {
+      if (rateLimited(req, isGuest ? "guest-geocode" : "geocode", isGuest ? 30 : 90, 60000)) return json(res, 429, { error: "Slow down a little." });
+      const q = clip(u.searchParams.get("q") || "", 160).trim();
+      if (!q) return json(res, 400, { error: "Missing q." });
+      const hit = geocodeCache.get(q.toLowerCase());
+      if (hit && Date.now() - hit.at < 24 * 60 * 60 * 1000) return json(res, 200, hit.data);
+      try {
+        const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(q);
+        const r = await fetch(url, { headers: { "User-Agent": "NexusSearch/2.0 (guest maps tab; contact via site)", "Accept-Language": "en" },
+          signal: AbortSignal.timeout(8000) });
+        const rows = await r.json().catch(() => []);
+        const row = Array.isArray(rows) ? rows[0] : null;
+        const data = row ? { found: true, name: clip(row.display_name || q, 240),
+          lat: Number(row.lat), lon: Number(row.lon),
+          osmUrl: "https://www.openstreetmap.org/search?query=" + encodeURIComponent(q) }
+          : { found: false, osmUrl: "https://www.openstreetmap.org/search?query=" + encodeURIComponent(q) };
+        if (geocodeCache.size > 300) geocodeCache.clear();
+        geocodeCache.set(q.toLowerCase(), { at: Date.now(), data });
+        return json(res, 200, data);
+      } catch { return json(res, 200, { found: false, osmUrl: "https://www.openstreetmap.org/search?query=" + encodeURIComponent(q) }); }
+    }
     if (p === "/api/search" && req.method === "POST") {
       if (rateLimited(req, isGuest ? "guest-search" : "search", isGuest ? 20 : 60, 60000)) return json(res, 429, { error: "Slow down a little." });
       const body = await readJson(req, 20000);
@@ -2010,7 +2194,7 @@ const server = http.createServer(async (req, res) => {
       if (!requireAdmin()) return;
       const body = await readJson(req, 20000).catch(() => ({}));
       const seeds = Array.isArray(body.seeds) ? body.seeds.slice(0, 12) : undefined;
-      try { return json(res, 200, await crawlNexusIndex({ seeds, maxPages: Math.min(40, Math.max(1, Number(body.maxPages) || 24)) })); }
+      try { return json(res, 200, await crawlNexusIndex({ seeds, maxPages: Math.min(120, Math.max(1, Number(body.maxPages) || 60)) })); }
       catch (err) { return json(res, 502, { error: NexusEmbed.friendlyError(err) }); }
     }
     if (p === "/api/reader" && req.method === "GET") {
