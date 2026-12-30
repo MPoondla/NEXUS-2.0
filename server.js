@@ -1000,6 +1000,448 @@ async function groqChatFull(messages, { model, maxTokens = 900 } = {}) {
 async function groqChat(messages, { modelOverride, maxTokens = 900 } = {}) {
   return (await groqChatFull(messages, { model: modelOverride, maxTokens })).text;
 }
+
+/* ---------- Gemini provider (key only in host env) ----------
+   Set GEMINI_API_KEY in Render Environment (GOOGLE_GENERATIVE_AI_API_KEY is
+   also accepted). The key is sent only in x-goog-api-key to Google, never
+   logged, returned, or stored. Models are discovered from the API for the
+   configured key, so newly available models appear without a code change. */
+const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
+const geminiKey = () => env("GEMINI_API_KEY") || env("GOOGLE_GENERATIVE_AI_API_KEY");
+const geminiConfigured = () => !!geminiKey();
+let geminiModelsCache = { at: 0, models: null };
+let geminiModelsInflight = null;
+function geminiError(status, upstreamMessage) {
+  const clean = clip(String(upstreamMessage || "").replace(/key=[^&\s]+/gi, "key=[redacted]"), 300);
+  const msg = status === 400 || status === 401 || status === 403
+    ? "Gemini rejected the request. Check that GEMINI_API_KEY in Render Environment is valid and has access to this model."
+    : status === 404 ? "That Gemini model is not available for this API key."
+    : status === 429 ? "Gemini rate limit or quota reached. Try again later or use another Nexus AI model."
+    : `Gemini is temporarily unavailable (HTTP ${status || 502}).`;
+  return Object.assign(new Error(msg), { status: status === 429 ? 429 : 502, geminiStatus: status || 502, upstream: clean });
+}
+async function geminiFetch(pathname, { method = "GET", body, timeout = 45000 } = {}) {
+  if (!geminiConfigured()) throw Object.assign(new Error("Gemini is not configured. Add GEMINI_API_KEY in Render Environment."), { status: 503 });
+  let r;
+  try {
+    r = await fetch(GEMINI_BASE + pathname, {
+      method,
+      headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey() },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeout),
+    });
+  } catch (e) { throw geminiError(502, e.message); }
+  return r;
+}
+async function geminiJson(pathname, opts = {}) {
+  const r = await geminiFetch(pathname, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw geminiError(r.status, data.error?.message || data.message || "");
+  return data;
+}
+const geminiModelId = (name) => String(name || "").replace(/^models\//, "").trim();
+function geminiCapability(model) {
+  const id = geminiModelId(model.name || model.id).toLowerCase();
+  const methods = model.supportedGenerationMethods || model.methods || [];
+  const caps = [];
+  if (methods.includes("generateContent") || methods.includes("streamGenerateContent")) caps.push("chat");
+  if (methods.includes("embedContent") || methods.includes("batchEmbedContents")) caps.push("embeddings");
+  if (methods.includes("predictLongRunning") || /veo|video/.test(id)) caps.push("video");
+  if (/image|imagen|nano-banana/.test(id)) caps.push("image");
+  if (/tts|speech|audio/.test(id)) caps.push("audio");
+  if (/embedding/.test(id) && !caps.includes("embeddings")) caps.push("embeddings");
+  return [...new Set(caps)];
+}
+async function geminiListModels(force = false) {
+  if (!geminiConfigured()) return [];
+  if (!force && geminiModelsCache.models && Date.now() - geminiModelsCache.at < 10 * 60000) return geminiModelsCache.models;
+  if (geminiModelsInflight) return geminiModelsInflight;
+  geminiModelsInflight = (async () => {
+    const models = [];
+    let pageToken = "";
+    for (let page = 0; page < 10; page++) {
+      const q = new URLSearchParams({ pageSize: "1000" });
+      if (pageToken) q.set("pageToken", pageToken);
+      const data = await geminiJson(`/models?${q}`, { timeout: 20000 });
+      for (const m of data.models || []) {
+        const id = geminiModelId(m.name);
+        if (!id) continue;
+        models.push({
+          id, name: m.name, displayName: m.displayName || id, description: m.description || "",
+          inputTokenLimit: m.inputTokenLimit || null, outputTokenLimit: m.outputTokenLimit || null,
+          methods: m.supportedGenerationMethods || [], capabilities: geminiCapability(m),
+        });
+      }
+      pageToken = data.nextPageToken || "";
+      if (!pageToken) break;
+    }
+    geminiModelsCache = { at: Date.now(), models };
+    return models;
+  })();
+  try { return await geminiModelsInflight; } finally { geminiModelsInflight = null; }
+}
+function geminiPick(models, capability, preferences) {
+  const usable = models.filter((m) => m.capabilities.includes(capability));
+  for (const pref of preferences) {
+    const hit = usable.find((m) => pref.test(m.id.toLowerCase()));
+    if (hit) return hit.id;
+  }
+  return usable[0]?.id || null;
+}
+async function geminiResolveModel(requested, capability, task = "standard") {
+  const models = await geminiListModels();
+  const wanted = geminiModelId(requested || "");
+  if (wanted) {
+    const hit = models.find((m) => m.id === wanted);
+    if (!hit) throw Object.assign(new Error(`Gemini model "${wanted}" is not available for this API key. List models in Nexus Developers/Admin.`), { status: 404 });
+    if (!hit.capabilities.includes(capability)) throw Object.assign(new Error(`Gemini model "${wanted}" does not support ${capability}. Supported: ${hit.capabilities.join(", ") || "none listed"}.`), { status: 400 });
+    return wanted;
+  }
+  const envName = capability === "chat"
+    ? (task === "fast" ? "GEMINI_MODEL_FAST" : task === "smart" ? "GEMINI_MODEL_SMART" : "GEMINI_MODEL")
+    : capability === "embeddings" ? "GEMINI_EMBEDDING_MODEL"
+    : capability === "image" ? "GEMINI_IMAGE_MODEL"
+    : capability === "audio" ? "GEMINI_TTS_MODEL" : "GEMINI_VIDEO_MODEL";
+  const override = geminiModelId(env(envName) || (capability === "chat" ? env("GEMINI_MODEL") : ""));
+  if (override) return geminiResolveModel(override, capability, task);
+  const prefs = capability === "chat"
+    ? task === "fast" ? [/flash-lite/, /flash/, /pro/]
+      : task === "smart" ? [/pro/, /flash/, /flash-lite/]
+      : [/flash(?!-lite)/, /pro/, /flash-lite/]
+    : capability === "embeddings" ? [/gemini-embedding/, /embedding/]
+    : capability === "image" ? [/flash-image/, /image/, /imagen/]
+    : capability === "audio" ? [/flash.*tts/, /tts/, /speech/]
+    : [/veo.*fast/, /veo/, /video/];
+  // Chat must not accidentally pick image/TTS-only generateContent models.
+  const pool = capability === "chat" ? models.filter((m) => !m.capabilities.includes("image") && !m.capabilities.includes("audio") && !m.capabilities.includes("video")) : models;
+  const picked = geminiPick(pool, capability, prefs);
+  if (!picked) throw Object.assign(new Error(`No Gemini ${capability} model is available for this API key.`), { status: 404 });
+  return picked;
+}
+function geminiContents(messages) {
+  const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+  const contents = messages.filter((m) => m.role !== "system").map((m) => ({
+    role: m.role === "assistant" ? "model" : "user",
+    parts: [{ text: String(m.content || "") }],
+  })).filter((m) => m.parts[0].text);
+  return { system, contents: contents.length ? contents : [{ role: "user", parts: [{ text: "Hello" }] }] };
+}
+function geminiText(data) {
+  return (data.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("");
+}
+async function geminiChatFull(messages, { model, task = "standard", maxTokens = 900 } = {}) {
+  const modelId = await geminiResolveModel(model, "chat", task);
+  const { system, contents } = geminiContents(messages);
+  const data = await geminiJson(`/models/${encodeURIComponent(modelId)}:generateContent`, {
+    method: "POST", timeout: 90000,
+    body: {
+      ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+      contents,
+      generationConfig: { temperature: 0.6, maxOutputTokens: Math.max(64, Math.min(8192, Number(maxTokens) || 900)) },
+    },
+  });
+  const text = geminiText(data);
+  if (!text) throw geminiError(502, data.candidates?.[0]?.finishReason || "empty response");
+  return { text, model: "gemini:" + modelId, provider: "gemini", usage: data.usageMetadata || null, finishReason: data.candidates?.[0]?.finishReason || null };
+}
+async function geminiStream(messages, { model, task = "standard", maxTokens = 900, onToken, onModel } = {}) {
+  const modelId = await geminiResolveModel(model, "chat", task);
+  const { system, contents } = geminiContents(messages);
+  const r = await geminiFetch(`/models/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse`, {
+    method: "POST", timeout: 120000,
+    body: {
+      ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+      contents,
+      generationConfig: { temperature: 0.6, maxOutputTokens: Math.max(64, Math.min(8192, Number(maxTokens) || 900)) },
+    },
+  });
+  if (!r.ok || !r.body) { const d = await r.json().catch(() => ({})); throw geminiError(r.status, d.error?.message || ""); }
+  if (onModel) onModel("gemini:" + modelId, task);
+  const dec = new TextDecoder(); let buf = "", sent = 0;
+  const handle = (line) => {
+    const s = line.trim(); if (!s.startsWith("data:")) return;
+    const raw = s.slice(5).trim(); if (!raw || raw === "[DONE]") return;
+    try { const c = geminiText(JSON.parse(raw)); if (c) { sent += c.length; onToken(c); } } catch {}
+  };
+  for await (const chunk of r.body) {
+    buf += dec.decode(chunk, { stream: true });
+    const lines = buf.split("\n"); buf = lines.pop() || "";
+    for (const line of lines) handle(line);
+  }
+  if (buf) handle(buf);
+  if (!sent) throw geminiError(502, "empty streaming response");
+  return { model: "gemini:" + modelId, provider: "gemini", task };
+}
+async function geminiEmbeddings(inputs, { model, taskType, dimensions } = {}) {
+  const modelId = await geminiResolveModel(model, "embeddings");
+  const texts = (Array.isArray(inputs) ? inputs : [inputs]).map((x) => clip(String(x || ""), 20000)).filter(Boolean).slice(0, 100);
+  if (!texts.length) throw Object.assign(new Error("Send input text for embeddings."), { status: 400 });
+  const config = {};
+  if (taskType) config.taskType = clip(taskType, 60);
+  if (Number(dimensions) > 0) config.outputDimensionality = Math.min(8192, Math.max(1, Math.floor(Number(dimensions))));
+  const data = texts.length === 1
+    ? await geminiJson(`/models/${encodeURIComponent(modelId)}:embedContent`, { method: "POST", body: { model: "models/" + modelId, content: { parts: [{ text: texts[0] }] }, ...(Object.keys(config).length ? { embedContentConfig: config } : {}) } })
+    : await geminiJson(`/models/${encodeURIComponent(modelId)}:batchEmbedContents`, { method: "POST", body: { requests: texts.map((text) => ({ model: "models/" + modelId, content: { parts: [{ text }] }, ...(Object.keys(config).length ? { embedContentConfig: config } : {}) })) } });
+  const embeddings = texts.length === 1 ? [data.embedding?.values || []] : (data.embeddings || []).map((e) => e.values || []);
+  if (!embeddings.length || embeddings.some((v) => !v.length)) throw geminiError(502, "empty embedding response");
+  return { model: "gemini:" + modelId, embeddings, usage: data.usageMetadata || null };
+}
+function parseInlineImage(value) {
+  const raw = String(value || "");
+  const m = raw.match(/^data:(image\/(?:png|jpeg|webp|heic|heif));base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return null;
+  if (m[2].length > 8 * 1024 * 1024) throw Object.assign(new Error("Input image too large (about 6 MB max)."), { status: 413 });
+  return { mimeType: m[1], data: m[2] };
+}
+async function geminiImage({ prompt, image, images, model, aspectRatio, imageSize } = {}) {
+  const modelId = await geminiResolveModel(model, "image");
+  const inputs = [...(Array.isArray(images) ? images : []), ...(image ? [image] : [])].slice(0, 14).map(parseInlineImage).filter(Boolean);
+  const imageConfig = {};
+  if (/^\d+:\d+$/.test(String(aspectRatio || ""))) imageConfig.aspectRatio = aspectRatio;
+  if (["0.5K", "1K", "2K", "4K"].includes(String(imageSize || ""))) imageConfig.imageSize = imageSize;
+  const data = await geminiJson(`/models/${encodeURIComponent(modelId)}:generateContent`, {
+    method: "POST", timeout: 180000,
+    body: {
+      contents: [{ role: "user", parts: [{ text: clip(prompt || "Create an image.", 8000) }, ...inputs.map((inlineData) => ({ inlineData }))] }],
+      generationConfig: { responseModalities: ["TEXT", "IMAGE"], ...(Object.keys(imageConfig).length ? { imageConfig } : {}) },
+    },
+  });
+  const parts = data.candidates?.[0]?.content?.parts || [];
+  const outImages = parts.filter((part) => part.inlineData?.data).map((part) => ({ mimeType: part.inlineData.mimeType || "image/png", data: part.inlineData.data, dataUrl: `data:${part.inlineData.mimeType || "image/png"};base64,${part.inlineData.data}` }));
+  if (!outImages.length) throw geminiError(502, data.candidates?.[0]?.finishReason || "no image returned");
+  return { model: "gemini:" + modelId, text: parts.map((part) => part.text || "").join(""), images: outImages, usage: data.usageMetadata || null };
+}
+function pcmToWav(pcm, sampleRate = 24000) {
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0); header.writeUInt32LE(36 + pcm.length, 4); header.write("WAVE", 8);
+  header.write("fmt ", 12); header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(sampleRate, 24); header.writeUInt32LE(sampleRate * 2, 28); header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34);
+  header.write("data", 36); header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+async function geminiSpeech({ input, voice = "Kore", model } = {}) {
+  const modelId = await geminiResolveModel(model, "audio");
+  const data = await geminiJson(`/models/${encodeURIComponent(modelId)}:generateContent`, {
+    method: "POST", timeout: 180000,
+    body: {
+      contents: [{ role: "user", parts: [{ text: clip(input || "", 8000) }] }],
+      generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: clip(voice || "Kore", 40) } } } },
+    },
+  });
+  const parts = (data.candidates?.[0]?.content?.parts || []).filter((part) => part.inlineData?.data);
+  if (!parts.length) throw geminiError(502, data.candidates?.[0]?.finishReason || "no audio returned");
+  const mime = parts[0].inlineData.mimeType || "audio/L16;codec=pcm;rate=24000";
+  const raw = Buffer.concat(parts.map((part) => Buffer.from(part.inlineData.data, "base64")));
+  const rate = Number((mime.match(/rate=(\d+)/i) || [])[1]) || 24000;
+  const isPcm = /pcm|l16/i.test(mime);
+  const audio = isPcm ? pcmToWav(raw, rate) : raw;
+  const outMime = isPcm ? "audio/wav" : mime;
+  return { model: "gemini:" + modelId, mimeType: outMime, audio: audio.toString("base64"), dataUrl: `data:${outMime};base64,${audio.toString("base64")}`, usage: data.usageMetadata || null };
+}
+async function geminiVideoStart({ prompt, image, model, aspectRatio, durationSeconds, resolution } = {}) {
+  const modelId = await geminiResolveModel(model, "video");
+  const instance = { prompt: clip(prompt || "", 8000) };
+  const inline = parseInlineImage(image);
+  if (inline) instance.image = { bytesBase64Encoded: inline.data, mimeType: inline.mimeType };
+  const parameters = {};
+  if (["16:9", "9:16"].includes(aspectRatio)) parameters.aspectRatio = aspectRatio;
+  if ([4, 6, 8].includes(Number(durationSeconds))) parameters.durationSeconds = Number(durationSeconds);
+  if (["720p", "1080p", "4k"].includes(String(resolution || "").toLowerCase())) parameters.resolution = String(resolution).toLowerCase();
+  const data = await geminiJson(`/models/${encodeURIComponent(modelId)}:predictLongRunning`, { method: "POST", timeout: 90000, body: { instances: [instance], parameters } });
+  if (!data.name) throw geminiError(502, "video operation was not created");
+  return { model: "gemini:" + modelId, operation: data.name, done: !!data.done, status: data.done ? "done" : "processing" };
+}
+async function geminiVideoStatus(operation) {
+  const op = String(operation || "").trim();
+  if (!/^(models\/[A-Za-z0-9._-]+\/operations\/[A-Za-z0-9._-]+|operations\/[A-Za-z0-9._-]+)$/.test(op)) throw Object.assign(new Error("Invalid Gemini video operation name."), { status: 400 });
+  const data = await geminiJson("/" + op.split("/").map(encodeURIComponent).join("/"), { timeout: 60000 });
+  const sample = data.response?.generateVideoResponse?.generatedSamples?.[0];
+  return {
+    operation: data.name || op, done: !!data.done, status: data.error ? "failed" : data.done ? "done" : "processing",
+    error: data.error ? clip(data.error.message || "Video generation failed.", 300) : null,
+    // Never expose a Google file URI that needs the server key; download via Nexus instead.
+    downloadPath: sample?.video?.uri ? "/api/v1/videos/download?operation=" + encodeURIComponent(op) : null,
+    _uri: sample?.video?.uri || null,
+  };
+}
+
+
+/* ---------- OpenAI provider (key only in host env) ----------
+   Set OPENAI_API_KEY in Render Environment. Models are discovered from
+   GET /v1/models for that key; capability is inferred from model id because
+   OpenAI's list endpoint does not return supported methods. */
+const OPENAI_BASE = "https://api.openai.com/v1";
+const openaiKey = () => env("OPENAI_API_KEY");
+const openaiConfigured = () => !!openaiKey();
+let openaiModelsCache = { at: 0, models: null };
+let openaiModelsInflight = null;
+function openaiError(status, upstreamMessage) {
+  const msg = status === 401 || status === 403
+    ? "OpenAI rejected the request. Check that OPENAI_API_KEY in Render Environment is valid and has access to this model."
+    : status === 404 ? "That OpenAI model is not available for this API key."
+    : status === 429 ? "OpenAI rate limit or quota reached. Try again later or use another Nexus AI model."
+    : status === 400 ? "OpenAI rejected the request parameters for this model."
+    : `OpenAI is temporarily unavailable (HTTP ${status || 502}).`;
+  return Object.assign(new Error(msg), { status: status === 429 ? 429 : 502, openaiStatus: status || 502, upstream: clip(String(upstreamMessage || ""), 300) });
+}
+async function openaiFetch(pathname, { method = "GET", body, form, timeout = 90000 } = {}) {
+  if (!openaiConfigured()) throw Object.assign(new Error("OpenAI is not configured. Add OPENAI_API_KEY in Render Environment."), { status: 503 });
+  let r;
+  try {
+    r = await fetch(OPENAI_BASE + pathname, {
+      method,
+      headers: { Authorization: `Bearer ${openaiKey()}`, ...(form ? {} : { "Content-Type": "application/json" }) },
+      body: form || (body === undefined ? undefined : JSON.stringify(body)),
+      signal: AbortSignal.timeout(timeout),
+    });
+  } catch (e) { throw openaiError(502, e.message); }
+  return r;
+}
+async function openaiJson(pathname, opts = {}) {
+  const r = await openaiFetch(pathname, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw openaiError(r.status, data.error?.message || data.message || "");
+  return data;
+}
+function openaiCapability(idRaw) {
+  const id = String(idRaw || "").toLowerCase(), caps = [];
+  if (/embedding/.test(id)) caps.push("embeddings");
+  if (/gpt-image|dall-e|chatgpt-image/.test(id)) caps.push("image");
+  if (/tts|speech/.test(id)) caps.push("audio");
+  if (/whisper|transcribe/.test(id)) caps.push("transcription");
+  if (/sora|video/.test(id)) caps.push("video");
+  if (/^(gpt-|o\d|chatgpt-)/.test(id) && !caps.includes("image") && !/audio|realtime|transcribe|tts/.test(id)) caps.push("chat");
+  if (/audio/.test(id) && !caps.includes("audio")) caps.push("audio");
+  return caps;
+}
+async function openaiListModels(force = false) {
+  if (!openaiConfigured()) return [];
+  if (!force && openaiModelsCache.models && Date.now() - openaiModelsCache.at < 10 * 60000) return openaiModelsCache.models;
+  if (openaiModelsInflight) return openaiModelsInflight;
+  openaiModelsInflight = (async () => {
+    const data = await openaiJson("/models", { timeout: 20000 });
+    const models = (data.data || []).map((m) => ({ id: m.id, displayName: m.id, ownedBy: m.owned_by || null, created: m.created || null, capabilities: openaiCapability(m.id) })).filter((m) => m.id);
+    openaiModelsCache = { at: Date.now(), models };
+    return models;
+  })();
+  try { return await openaiModelsInflight; } finally { openaiModelsInflight = null; }
+}
+async function openaiResolveModel(requested, capability, task = "standard") {
+  const models = await openaiListModels();
+  const wanted = String(requested || "").replace(/^openai:/, "").trim();
+  if (wanted) {
+    const hit = models.find((m) => m.id === wanted);
+    if (!hit) throw Object.assign(new Error(`OpenAI model "${wanted}" is not available for this API key. List models in Nexus Developers/Admin.`), { status: 404 });
+    if (!hit.capabilities.includes(capability)) throw Object.assign(new Error(`OpenAI model "${wanted}" does not support ${capability} in Nexus routing. Supported: ${hit.capabilities.join(", ") || "none inferred"}.`), { status: 400 });
+    return wanted;
+  }
+  const envName = capability === "chat" ? (task === "fast" ? "OPENAI_MODEL_FAST" : task === "smart" ? "OPENAI_MODEL_SMART" : "OPENAI_MODEL")
+    : capability === "embeddings" ? "OPENAI_EMBEDDING_MODEL" : capability === "image" ? "OPENAI_IMAGE_MODEL"
+    : capability === "audio" ? "OPENAI_TTS_MODEL" : capability === "transcription" ? "OPENAI_TRANSCRIBE_MODEL" : "OPENAI_VIDEO_MODEL";
+  const override = env(envName) || (capability === "chat" ? env("OPENAI_MODEL") : "");
+  if (override) return openaiResolveModel(override, capability, task);
+  const usable = models.filter((m) => m.capabilities.includes(capability));
+  const prefs = capability === "chat"
+    ? task === "fast" ? [/mini/, /nano/, /gpt-/] : task === "smart" ? [/^o\d/, /pro/, /gpt-.*(?!mini|nano)/, /gpt-/] : [/gpt-.*(?!mini|nano)/, /mini/, /^o\d/]
+    : capability === "embeddings" ? [/embedding-3-large/, /embedding-3-small/, /embedding/]
+    : capability === "image" ? [/gpt-image/, /dall-e/]
+    : capability === "audio" ? [/tts/, /audio/]
+    : capability === "transcription" ? [/transcribe/, /whisper/] : [/sora/, /video/];
+  for (const pref of prefs) { const hit = usable.find((m) => pref.test(m.id.toLowerCase())); if (hit) return hit.id; }
+  if (usable[0]) return usable[0].id;
+  throw Object.assign(new Error(`No OpenAI ${capability} model is available for this API key.`), { status: 404 });
+}
+async function openaiChatFull(messages, { model, task = "standard", maxTokens = 900 } = {}) {
+  const modelId = await openaiResolveModel(model, "chat", task);
+  const data = await openaiJson("/chat/completions", { method: "POST", timeout: 90000, body: { model: modelId, messages, max_completion_tokens: Math.max(64, Math.min(8192, Number(maxTokens) || 900)) } });
+  const text = data.choices?.[0]?.message?.content || "";
+  if (!text) throw openaiError(502, "empty response");
+  return { text, model: "openai:" + (data.model || modelId), provider: "openai", usage: data.usage || null, finishReason: data.choices?.[0]?.finish_reason || null };
+}
+async function openaiStream(messages, { model, task = "standard", maxTokens = 900, onToken, onModel } = {}) {
+  const modelId = await openaiResolveModel(model, "chat", task);
+  const r = await openaiFetch("/chat/completions", { method: "POST", timeout: 120000, body: { model: modelId, messages, stream: true, max_completion_tokens: Math.max(64, Math.min(8192, Number(maxTokens) || 900)) } });
+  if (!r.ok || !r.body) { const d = await r.json().catch(() => ({})); throw openaiError(r.status, d.error?.message || ""); }
+  if (onModel) onModel("openai:" + modelId, task);
+  const dec = new TextDecoder(); let buf = "", sent = 0;
+  for await (const chunk of r.body) {
+    buf += dec.decode(chunk, { stream: true });
+    const lines = buf.split("\n"); buf = lines.pop() || "";
+    for (const line of lines) {
+      const s = line.trim(); if (!s.startsWith("data:")) continue;
+      const d = s.slice(5).trim(); if (!d || d === "[DONE]") continue;
+      try { const c = JSON.parse(d).choices?.[0]?.delta?.content || ""; if (c) { sent += c.length; onToken(c); } } catch {}
+    }
+  }
+  if (!sent) throw openaiError(502, "empty streaming response");
+  return { model: "openai:" + modelId, provider: "openai", task };
+}
+async function openaiEmbeddings(inputs, { model, dimensions } = {}) {
+  const modelId = await openaiResolveModel(model, "embeddings");
+  const texts = (Array.isArray(inputs) ? inputs : [inputs]).map((x) => clip(String(x || ""), 20000)).filter(Boolean).slice(0, 100);
+  if (!texts.length) throw Object.assign(new Error("Send input text for embeddings."), { status: 400 });
+  const data = await openaiJson("/embeddings", { method: "POST", body: { model: modelId, input: texts, ...(Number(dimensions) > 0 ? { dimensions: Math.min(8192, Math.floor(Number(dimensions))) } : {}) } });
+  const embeddings = (data.data || []).sort((a, b) => a.index - b.index).map((d) => d.embedding || []);
+  if (!embeddings.length || embeddings.some((v) => !v.length)) throw openaiError(502, "empty embedding response");
+  return { model: "openai:" + modelId, embeddings, usage: data.usage || null };
+}
+async function openaiImage({ prompt, image, images, model, size } = {}) {
+  const modelId = await openaiResolveModel(model, "image");
+  const inputs = [...(Array.isArray(images) ? images : []), ...(image ? [image] : [])].slice(0, 16).map(parseInlineImage).filter(Boolean);
+  let data;
+  if (inputs.length) {
+    const form = new FormData();
+    form.append("model", modelId); form.append("prompt", clip(prompt || "Edit this image.", 8000));
+    if (/^\d+x\d+$/.test(String(size || ""))) form.append("size", size);
+    inputs.forEach((img, i) => form.append(inputs.length > 1 ? "image[]" : "image", new Blob([Buffer.from(img.data, "base64")], { type: img.mimeType }), `image-${i + 1}.${img.mimeType.split("/")[1] || "png"}`));
+    data = await openaiJson("/images/edits", { method: "POST", form, timeout: 240000 });
+  } else {
+    data = await openaiJson("/images/generations", { method: "POST", timeout: 240000, body: { model: modelId, prompt: clip(prompt || "Create an image.", 8000), n: 1, ...(/^\d+x\d+$/.test(String(size || "")) ? { size } : {}), response_format: "b64_json" } });
+  }
+  const outImages = (data.data || []).filter((d) => d.b64_json || d.url).map((d) => d.b64_json
+    ? { mimeType: "image/png", data: d.b64_json, dataUrl: "data:image/png;base64," + d.b64_json }
+    : { mimeType: "image/png", url: d.url, dataUrl: d.url });
+  if (!outImages.length) throw openaiError(502, "no image returned");
+  return { model: "openai:" + modelId, text: data.data?.[0]?.revised_prompt || "", images: outImages, usage: data.usage || null };
+}
+async function openaiSpeech({ input, voice = "alloy", model } = {}) {
+  const modelId = await openaiResolveModel(model, "audio");
+  const r = await openaiFetch("/audio/speech", { method: "POST", timeout: 180000, body: { model: modelId, input: clip(input || "", 8000), voice: clip(voice || "alloy", 40), response_format: "mp3" } });
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw openaiError(r.status, d.error?.message || ""); }
+  const audio = Buffer.from(await r.arrayBuffer());
+  if (!audio.length) throw openaiError(502, "no audio returned");
+  return { model: "openai:" + modelId, mimeType: "audio/mpeg", audio: audio.toString("base64"), dataUrl: "data:audio/mpeg;base64," + audio.toString("base64") };
+}
+async function openaiTranscribe({ audio, mime = "audio/webm", model } = {}) {
+  const modelId = await openaiResolveModel(model, "transcription");
+  const b64 = String(audio || "").split(",").pop() || "";
+  const buf = Buffer.from(b64, "base64");
+  if (!buf.length || buf.length > 25 * 1024 * 1024) throw Object.assign(new Error("Audio missing or too large (25 MB max)."), { status: 400 });
+  const ext = mime.includes("mp4") ? "mp4" : mime.includes("mpeg") ? "mp3" : mime.includes("wav") ? "wav" : "webm";
+  const form = new FormData();
+  form.append("model", modelId);
+  form.append("file", new Blob([buf], { type: mime }), "audio." + ext);
+  const data = await openaiJson("/audio/transcriptions", { method: "POST", form, timeout: 180000 });
+  return { model: "openai:" + modelId, text: data.text || "" };
+}
+async function openaiVideoStart({ prompt, model, size, seconds } = {}) {
+  const modelId = await openaiResolveModel(model, "video");
+  const form = new FormData();
+  form.append("model", modelId); form.append("prompt", clip(prompt || "", 8000));
+  if (/^\d+x\d+$/.test(String(size || ""))) form.append("size", size);
+  if ([4, 8, 12].includes(Number(seconds))) form.append("seconds", String(Number(seconds)));
+  const data = await openaiJson("/videos", { method: "POST", form, timeout: 90000 });
+  if (!data.id) throw openaiError(502, "video job was not created");
+  return { model: "openai:" + modelId, operation: "openai:" + data.id, done: data.status === "completed", status: data.status || "processing" };
+}
+async function openaiVideoStatus(operation) {
+  const idv = String(operation || "").replace(/^openai:/, "");
+  if (!/^[A-Za-z0-9_-]+$/.test(idv)) throw Object.assign(new Error("Invalid OpenAI video id."), { status: 400 });
+  const data = await openaiJson("/videos/" + encodeURIComponent(idv), { timeout: 60000 });
+  return { operation: "openai:" + idv, done: data.status === "completed", status: data.status || "processing", error: data.error ? clip(data.error.message || "Video generation failed.", 300) : null,
+    downloadPath: data.status === "completed" ? "/api/v1/videos/download?operation=" + encodeURIComponent("openai:" + idv) : null, _openaiId: idv };
+}
+
 async function ollamaChat(messages) {
   const base = env("OLLAMA_URL").replace(/\/$/, "");
   const r = await fetch(`${base}/api/chat`, {
@@ -1011,18 +1453,29 @@ async function ollamaChat(messages) {
   if (!r.ok) throw Object.assign(new Error(`Ollama HTTP ${r.status}`), { status: 502 });
   return data.message?.content || "";
 }
-const aiNotConfigured = () => Object.assign(new Error("Nexus AI is not configured yet. Add GROQ_API_KEY in the host environment. Search and the rest of Nexus still work."), { status: 503 });
+const aiNotConfigured = () => Object.assign(new Error("Nexus AI is not configured yet. Add GEMINI_API_KEY, OPENAI_API_KEY or GROQ_API_KEY in Render Environment. Search and the rest of Nexus still work."), { status: 503 });
 async function aiRouted(messages, opts = {}) {
   const task = classifyTask(messages, opts.task);
   if (aiMock()) return { text: `[mock ${task}] Nexus AI test reply to: ${clip([...messages].reverse().find((m) => m.role === "user")?.content || "", 120)}`, model: "mock-" + task, task, usage: null, finishReason: "stop" };
-  if (!env("GROQ_API_KEY")) {
-    if (env("OLLAMA_URL")) return { text: await ollamaChat(messages), model: env("OLLAMA_MODEL") || "llama3.2:3b", task, usage: null, finishReason: null };
-    throw aiNotConfigured();
-  }
   let lastErr;
-  for (const model of modelChain(task)) {
-    try { const out = await groqChatFull(messages, { model, maxTokens: opts.maxTokens }); return { ...out, task }; }
-    catch (e) { lastErr = e; console.error("AI router fallback:", model, e.message); }
+  const requested = String(opts.model || "");
+  if (geminiConfigured() && (!requested || requested.startsWith("gemini:"))) {
+    try { const out = await geminiChatFull(messages, { model: requested.replace(/^gemini:/, "") || undefined, task, maxTokens: opts.maxTokens }); return { ...out, task }; }
+    catch (e) { lastErr = e; console.error("Gemini fallback:", e.message); if (requested.startsWith("gemini:")) throw e; }
+  }
+  if (openaiConfigured() && (!requested || requested.startsWith("openai:"))) {
+    try { const out = await openaiChatFull(messages, { model: requested.replace(/^openai:/, "") || undefined, task, maxTokens: opts.maxTokens }); return { ...out, task }; }
+    catch (e) { lastErr = e; console.error("OpenAI fallback:", e.message); if (requested.startsWith("openai:")) throw e; }
+  }
+  if (env("GROQ_API_KEY") && !requested.startsWith("gemini:") && !requested.startsWith("openai:")) {
+    for (const model of modelChain(task)) {
+      try { const out = await groqChatFull(messages, { model, maxTokens: opts.maxTokens }); return { ...out, provider: "groq", task }; }
+      catch (e) { lastErr = e; console.error("AI router fallback:", model, e.message); }
+    }
+  }
+  if (env("OLLAMA_URL") && !requested) {
+    try { return { text: await ollamaChat(messages), model: env("OLLAMA_MODEL") || "llama3.2:3b", provider: "ollama", task, usage: null, finishReason: null }; }
+    catch (e) { lastErr = e; }
   }
   throw lastErr || aiNotConfigured();
 }
@@ -1030,15 +1483,24 @@ async function aiOnce(messages, opts = {}) {
   return (await aiRouted(messages, opts)).text;
 }
 /* stream tokens from the first model in the chain that answers */
-async function streamRouted(messages, { task, maxTokens = 900, onToken, onModel } = {}) {
+async function streamRouted(messages, { task, model: requestedModel, maxTokens = 900, onToken, onModel } = {}) {
   const t = classifyTask(messages, task);
   if (aiMock()) {
     const model = "mock-" + t; if (onModel) onModel(model, t);
     for (const w of `[mock ${t}] Streaming test reply from Nexus Edge OS. `.repeat(3).split(" ")) { onToken(w + " "); await new Promise((r) => setTimeout(r, 5)); }
     return { model, task: t };
   }
-  if (!env("GROQ_API_KEY") && !env("OLLAMA_URL")) throw aiNotConfigured();
-  if (!env("GROQ_API_KEY")) {
+  if (!geminiConfigured() && !openaiConfigured() && !env("GROQ_API_KEY") && !env("OLLAMA_URL")) throw aiNotConfigured();
+  let geminiErr;
+  if (geminiConfigured() && (!requestedModel || String(requestedModel).startsWith("gemini:"))) {
+    try { return await geminiStream(messages, { model: String(requestedModel || "").replace(/^gemini:/, "") || undefined, task: t, maxTokens, onToken, onModel }); }
+    catch (e) { geminiErr = e; console.error("Gemini stream fallback:", e.message); if (String(requestedModel || "").startsWith("gemini:")) throw e; }
+  }
+  if (openaiConfigured() && (!requestedModel || String(requestedModel).startsWith("openai:"))) {
+    try { return await openaiStream(messages, { model: String(requestedModel || "").replace(/^openai:/, "") || undefined, task: t, maxTokens, onToken, onModel }); }
+    catch (e) { geminiErr = e; console.error("OpenAI stream fallback:", e.message); if (String(requestedModel || "").startsWith("openai:")) throw e; }
+  }
+  if (!env("GROQ_API_KEY") && env("OLLAMA_URL")) {
     const base = env("OLLAMA_URL").replace(/\/$/, "");
     const model = env("OLLAMA_MODEL") || "llama3.2:3b";
     const r = await fetch(`${base}/api/chat`, {
@@ -1056,7 +1518,8 @@ async function streamRouted(messages, { task, maxTokens = 900, onToken, onModel 
     }
     return { model, task: t };
   }
-  let lastErr;
+  if (!env("GROQ_API_KEY")) throw geminiErr || aiNotConfigured();
+  let lastErr = geminiErr;
   for (const model of modelChain(t)) {
     try {
       const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
@@ -1180,8 +1643,8 @@ async function aiStream(req, res, messages, opts = {}) {
   full = memoryContext(full, opts.guest ? [] : opts.memory, !opts.guest); /* guests never see owner memory */
   const live = await withLiveContext(full, !!opts.liveSearch);
   full = live.messages;
-  if (!env("GROQ_API_KEY") && !env("OLLAMA_URL") && !aiMock()) {
-    return json(res, 503, { error: "Nexus AI is not configured yet. Add GROQ_API_KEY in the host environment. Search and the rest of Nexus still work." });
+  if (!geminiConfigured() && !openaiConfigured() && !env("GROQ_API_KEY") && !env("OLLAMA_URL") && !aiMock()) {
+    return json(res, 503, { error: "Nexus AI is not configured yet. Add GEMINI_API_KEY, OPENAI_API_KEY or GROQ_API_KEY in Render Environment. Search and the rest of Nexus still work." });
   }
   headers(res, "application/x-ndjson; charset=utf-8", { headers: { "X-Accel-Buffering": "no" } });
   const send = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + "\n"); };
@@ -1197,7 +1660,7 @@ async function aiStream(req, res, messages, opts = {}) {
       return res.end();
     }
     const out = await streamRouted(full, {
-      task: opts.task, maxTokens: opts.maxTokens || 900,
+      task: opts.task, model: opts.model, maxTokens: opts.maxTokens || 900,
       onModel: (model, task) => send({ model, task }),
       onToken: (c) => send({ content: c }),
     });
@@ -1525,15 +1988,84 @@ async function handlePublicApi(req, res, u, p) {
 
   if (p === "/api/v1/models" && req.method === "GET") {
     meterKey(store, key, 1);
+    let geminiModels = [], geminiError = null;
+    if (geminiConfigured()) {
+      try { geminiModels = (await geminiListModels()).map((m) => ({ id: "gemini:" + m.id, provider: "gemini", displayName: m.displayName, description: m.description, capabilities: m.capabilities, methods: m.methods, inputTokenLimit: m.inputTokenLimit, outputTokenLimit: m.outputTokenLimit })); }
+      catch (e) { geminiError = e.message; }
+    }
+    let openaiModels = [], openaiError = null;
+    if (openaiConfigured()) {
+      try { openaiModels = (await openaiListModels()).map((m) => ({ id: "openai:" + m.id, provider: "openai", displayName: m.displayName, capabilities: m.capabilities, ownedBy: m.ownedBy })); }
+      catch (e) { openaiError = e.message; }
+    }
     return json(res, 200, {
-      object: "list",
+      object: "list", geminiConfigured: geminiConfigured(), openaiConfigured: openaiConfigured(), ...(geminiError ? { geminiError } : {}), ...(openaiError ? { openaiError } : {}),
       models: [
         { id: "auto", description: "Nexus multi-model router picks by task (recommended)" },
-        { id: "fast", description: "Fast small model for quick chat", upstream: AI_MODELS().fast },
-        { id: "standard", description: "Everyday model", upstream: AI_MODELS().standard },
-        { id: "smart", description: "Large model for code, reasoning and writing", upstream: AI_MODELS().smart },
+        { id: "fast", description: "Fast model for quick chat" },
+        { id: "standard", description: "Everyday model" },
+        { id: "smart", description: "Large model for code, reasoning and writing" },
+        ...geminiModels, ...openaiModels,
       ],
     });
+  }
+  if (["/api/v1/embeddings", "/api/v1/images", "/api/v1/audio/speech", "/api/v1/videos", "/api/v1/videos/status", "/api/v1/videos/download", "/api/v1/audio/transcriptions"].includes(p)) {
+    const check = keyRateCheck(key);
+    if (!check.ok) { res.setHeader("Retry-After", String(check.retryAfter)); return json(res, 429, { error: "Burst guard. Wait a few seconds and retry.", retryAfterSeconds: check.retryAfter }); }
+    if (!geminiConfigured() && !openaiConfigured()) return json(res, 503, { error: "No Gemini/OpenAI key configured. Add GEMINI_API_KEY or OPENAI_API_KEY in Render Environment." });
+    try {
+      if (p === "/api/v1/videos/status" && req.method === "GET") {
+        const op = u.searchParams.get("operation") || "";
+        const out = op.startsWith("openai:") ? await openaiVideoStatus(op) : await geminiVideoStatus(op);
+        delete out._uri; delete out._openaiId; meterKey(store, key, 1); return json(res, 200, out);
+      }
+      if (p === "/api/v1/videos/download" && req.method === "GET") {
+        const op = u.searchParams.get("operation") || "";
+        const out = op.startsWith("openai:") ? await openaiVideoStatus(op) : await geminiVideoStatus(op);
+        if (!out.done || (!out._uri && !out._openaiId)) return json(res, 409, { error: out.error || "Video is not ready yet.", status: out.status });
+        const vr = out._openaiId
+          ? await openaiFetch("/videos/" + encodeURIComponent(out._openaiId) + "/content", { timeout: 120000 })
+          : await fetch(out._uri, { headers: { "x-goog-api-key": geminiKey() }, signal: AbortSignal.timeout(120000) });
+        if (!vr.ok || !vr.body) throw geminiError(vr.status, "video download failed");
+        headers(res, vr.headers.get("content-type") || "video/mp4", { headers: { "Access-Control-Allow-Origin": "*", "Content-Disposition": "attachment; filename=nexus-video.mp4" } });
+        for await (const chunk of vr.body) res.write(chunk);
+        meterKey(store, key, 1000); return res.end();
+      }
+      if (req.method !== "POST") return json(res, 405, { error: "Use POST for this endpoint." });
+      const body = await readJson(req, 12 * 1024 * 1024);
+      const rawModel = String(body.model || "");
+      const provider = rawModel.startsWith("openai:") || body.provider === "openai" ? "openai"
+        : rawModel.startsWith("gemini:") || body.provider === "gemini" ? "gemini"
+        : geminiConfigured() ? "gemini" : "openai";
+      const requested = rawModel.replace(/^(gemini|openai):/, "") || undefined;
+      let out;
+      if (p === "/api/v1/embeddings") out = provider === "openai"
+        ? await openaiEmbeddings(body.input ?? body.inputs ?? body.text, { model: requested, dimensions: body.dimensions })
+        : await geminiEmbeddings(body.input ?? body.inputs ?? body.text, { model: requested, taskType: body.task_type || body.taskType, dimensions: body.dimensions });
+      else if (p === "/api/v1/images") {
+        if (!String(body.prompt || "").trim()) return json(res, 400, { error: "Send a prompt." });
+        out = provider === "openai"
+          ? await openaiImage({ prompt: body.prompt, image: body.image, images: body.images, model: requested, size: body.size })
+          : await geminiImage({ prompt: body.prompt, image: body.image, images: body.images, model: requested, aspectRatio: body.aspect_ratio || body.aspectRatio, imageSize: body.image_size || body.imageSize });
+      } else if (p === "/api/v1/audio/speech") {
+        if (!String(body.input || body.text || "").trim()) return json(res, 400, { error: "Send input text." });
+        out = provider === "openai"
+          ? await openaiSpeech({ input: body.input || body.text, voice: body.voice || "alloy", model: requested })
+          : await geminiSpeech({ input: body.input || body.text, voice: body.voice || "Kore", model: requested });
+      } else if (p === "/api/v1/audio/transcriptions") {
+        if (!body.audio) return json(res, 400, { error: "Send audio as a data URL." });
+        if (!openaiConfigured() && provider !== "openai") return json(res, 503, { error: "Transcription needs OPENAI_API_KEY (or GROQ_API_KEY in Tools). Gemini transcription is not routed here." });
+        out = await openaiTranscribe({ audio: body.audio, mime: body.mime || "audio/webm", model: provider === "openai" ? requested : undefined });
+      } else if (p === "/api/v1/videos") {
+        if (!String(body.prompt || "").trim()) return json(res, 400, { error: "Send a prompt." });
+        out = provider === "openai"
+          ? await openaiVideoStart({ prompt: body.prompt, model: requested, size: body.size, seconds: body.seconds || body.duration_seconds })
+          : await geminiVideoStart({ prompt: body.prompt, image: body.image, model: requested, aspectRatio: body.aspect_ratio || body.aspectRatio, durationSeconds: body.duration_seconds || body.durationSeconds, resolution: body.resolution });
+        out.statusPath = "/api/v1/videos/status?operation=" + encodeURIComponent(out.operation);
+      }
+      meterKey(store, key, 1000);
+      return json(res, 200, out);
+    } catch (e) { return json(res, e.status || 502, { error: e.message || "Gemini request failed." }); }
   }
   if (p === "/api/v1/usage" && req.method === "GET") {
     return json(res, 200, { key: publicKeyView(key), note: "♾️ Unlimited keys · Unlimited usage · Free forever. Protected by Nexus Anti-Abuse (burst guard only)." });
@@ -1552,6 +2084,7 @@ async function handlePublicApi(req, res, u, p) {
     if (!messages.length && typeof body.message === "string" && body.message.trim()) messages = [{ role: "user", content: clip(body.message, 12000) }];
     if (!messages.length) return json(res, 400, { error: "Send {\"message\": \"...\"} or {\"messages\": [{\"role\":\"user\",\"content\":\"...\"}]}." });
     const taskHint = ["auto", "fast", "standard", "smart"].includes(body.model) && body.model !== "auto" ? body.model : undefined;
+    const requestedModel = typeof body.model === "string" && /^(gemini|openai):/.test(body.model) ? clip(body.model, 160) : undefined;
     const maxTokens = Math.min(1500, Math.max(50, Number(body.max_tokens) || 900));
     let full = [{ role: "system", content: SYSTEM }, ...messages];
     const live = await withLiveContext(full, !!body.live_search);
@@ -1563,7 +2096,7 @@ async function handlePublicApi(req, res, u, p) {
       let outChars = 0;
       try {
         const out = await streamRouted(full, {
-          task: taskHint, maxTokens,
+          task: taskHint, model: requestedModel, maxTokens,
           onModel: (model, task) => send({ model, task, sources: live.sources }),
           onToken: (c) => { outChars += c.length; send({ content: c }); },
         });
@@ -1574,7 +2107,7 @@ async function handlePublicApi(req, res, u, p) {
       return res.end();
     }
     try {
-      const out = await aiRouted(full, { task: taskHint, maxTokens });
+      const out = await aiRouted(full, { task: taskHint, model: requestedModel, maxTokens });
       meterKey(store, key, (inChars + out.text.length) / 4);
       return json(res, 200, {
         id: "nx_" + id(), model: out.model, task: out.task, answer: out.text,
@@ -1585,7 +2118,7 @@ async function handlePublicApi(req, res, u, p) {
       return json(res, e.status === 503 ? 503 : 502, { error: e.status === 503 ? e.message : "Nexus AI is temporarily unavailable. Please try again." });
     }
   }
-  return json(res, 404, { error: "Not found. Endpoints: POST /api/v1/chat, GET /api/v1/models, GET /api/v1/usage." });
+  return json(res, 404, { error: "Not found. Endpoints: POST /api/v1/chat, GET /api/v1/models, GET /api/v1/usage, POST /api/v1/embeddings, POST /api/v1/images, POST /api/v1/audio/speech, POST /api/v1/videos, POST /api/v1/audio/transcriptions." });
 }
 
 
@@ -1987,8 +2520,8 @@ function servePromo(req, res) {
 function features() {
   return {
     passwordConfigured: passwordOk(), adminConfigured: adminOk(), companionConfigured: companionOk(),
-    groqConfigured: !!env("GROQ_API_KEY"), localAiConfigured: !!env("OLLAMA_URL"),
-    visionConfigured: !!(env("GROQ_API_KEY") && env("GROQ_VISION_MODEL")),
+    groqConfigured: !!env("GROQ_API_KEY"), geminiConfigured: geminiConfigured(), openaiConfigured: openaiConfigured(), localAiConfigured: !!env("OLLAMA_URL"),
+    visionConfigured: !!((env("GROQ_API_KEY") && env("GROQ_VISION_MODEL")) || geminiConfigured() || openaiConfigured()),
     companionOnline: Date.now() - companionSeen < 30000, companion: companionInfo,
     intelligenceModes: ["normal", "mega", "super"], guestMode: guestModeState().enabled,
   };
@@ -2125,7 +2658,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/store" || p.startsWith("/store/")) return serveFile(res, path.join(PUBLIC, "store.html"), req);
     if (["/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"].includes(p)) return serveFile(res, path.join(PUBLIC, "vault.html"), req);
     if (p === "/api/me") {
-      if (isGuest) return json(res, 200, { guest: true, name: "Guest", admin: false, guestMode: true, features: { guestMode: true, groqConfigured: !!env("GROQ_API_KEY"), intelligenceModes: ["normal"] } });
+      if (isGuest) return json(res, 200, { guest: true, name: "Guest", admin: false, guestMode: true, features: { guestMode: true, groqConfigured: !!env("GROQ_API_KEY"), geminiConfigured: geminiConfigured(), openaiConfigured: openaiConfigured(), intelligenceModes: ["normal"] } });
       return json(res, 200, { guest: false, name: session.name, admin: !!adminOf(req), guestMode: guestMode.enabled, features: features() });
     }
     /* ---- 🚀 Launch: feedback, beacon, admin analytics/toggle ---- */
@@ -2287,7 +2820,7 @@ const server = http.createServer(async (req, res) => {
       const messages = cleanMessages(body.messages);
       if (!messages.length) return json(res, 400, { error: "Type a message." });
       noteAnalytics((a, day) => { a.aiCalls++; day.aiCalls++; if (isGuest) a.guestAiCalls++; });
-      return aiStream(req, res, messages, { guest: isGuest, persona: clip(body.persona || "", 30), liveSearch: !!body.live_search, memory: isGuest ? [] : (Array.isArray(body.memory) ? body.memory.slice(0, 40) : []), task: clip(body.task || "", 20), intelligence: isGuest ? "normal" : clip(body.intelligence || "auto", 10) });
+      return aiStream(req, res, messages, { guest: isGuest, persona: clip(body.persona || "", 30), liveSearch: !!body.live_search, memory: isGuest ? [] : (Array.isArray(body.memory) ? body.memory.slice(0, 40) : []), task: clip(body.task || "", 20), intelligence: isGuest ? "normal" : clip(body.intelligence || "auto", 10), model: isGuest ? undefined : clip(body.model || "", 120) || undefined });
     }
 
     if (p === "/api/stocks" && req.method === "GET") {
@@ -2606,15 +3139,31 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/admin/status") {
       if (isGuest) return json(res, 200, { adminConfigured: adminOk(), admin: false, guest: true, guestMode: true });
-      return json(res, 200, { adminConfigured: adminOk(), admin: !!adminOf(req), guest: false, guestMode: guestMode.enabled, guestModeSource: guestMode.source, hint: adminOk() ? "Admin password is set on the server. Unlock with that exact password." : "Admin not configured on server: set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.", features: features() });
+      return json(res, 200, { adminConfigured: adminOk(), admin: !!adminOf(req), guest: false, guestMode: guestMode.enabled, guestModeSource: guestMode.source, hint: adminOk() ? "Admin password is set on the server. Unlock with that exact password." : "Admin not configured on server: set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.", geminiSetup: { variable: "GEMINI_API_KEY", fallbackVariable: "GOOGLE_GENERATIVE_AI_API_KEY", configured: geminiConfigured() }, openaiSetup: { variable: "OPENAI_API_KEY", configured: openaiConfigured() }, features: features() });
     }
 
-    const adminPaths = ["/api/write", "/api/research", "/api/code", "/api/image", "/api/transcribe", "/api/vision", "/api/planning", "/api/files", "/api/computer", "/api/audit", "/api/companion-download", "/api/life", "/api/backup", "/api/watch", "/api/status", "/api/admin/keys", "/api/admin/abuse", "/api/admin/analytics", "/api/admin/feedback", "/api/admin/guest-mode"];
+    const adminPaths = ["/api/write", "/api/research", "/api/code", "/api/image", "/api/transcribe", "/api/vision", "/api/planning", "/api/files", "/api/computer", "/api/audit", "/api/companion-download", "/api/life", "/api/backup", "/api/watch", "/api/status", "/api/admin/keys", "/api/admin/abuse", "/api/admin/analytics", "/api/admin/feedback", "/api/admin/guest-mode", "/api/admin/gemini/models", "/api/admin/openai/models"];
     if (adminPaths.some((a) => p.startsWith(a))) {
       if (!adminOk()) return json(res, 503, { error: "Tools setup required: set NEXUS_ADMIN_PASSWORD (12+ characters) in the host environment, then redeploy." });
       if (!adminOf(req)) return json(res, 403, { error: "Admin unlock required." });
     } else if (p.startsWith("/api/")) return json(res, 404, { error: "Not found." });
     else return json(res, 404, { error: "Not found." });
+
+    if (p === "/api/admin/gemini/models" && req.method === "GET") {
+      if (!geminiConfigured()) return json(res, 503, { error: "Gemini is not configured. Add GEMINI_API_KEY in Render Environment.", variable: "GEMINI_API_KEY", geminiConfigured: false, models: [] });
+      try {
+        const models = await geminiListModels(u.searchParams.get("refresh") === "1");
+        return json(res, 200, { geminiConfigured: true, variable: "GEMINI_API_KEY", count: models.length, models });
+      } catch (e) { return json(res, e.status || 502, { error: e.message, geminiConfigured: true, variable: "GEMINI_API_KEY", models: [] }); }
+    }
+
+    if (p === "/api/admin/openai/models" && req.method === "GET") {
+      if (!openaiConfigured()) return json(res, 503, { error: "OpenAI is not configured. Add OPENAI_API_KEY in Render Environment.", variable: "OPENAI_API_KEY", openaiConfigured: false, models: [] });
+      try {
+        const models = await openaiListModels(u.searchParams.get("refresh") === "1");
+        return json(res, 200, { openaiConfigured: true, variable: "OPENAI_API_KEY", count: models.length, models });
+      } catch (e) { return json(res, e.status || 502, { error: e.message, openaiConfigured: true, variable: "OPENAI_API_KEY", models: [] }); }
+    }
 
     /* ---- Edge OS admin: free tier assignment ---- */
     if (p === "/api/admin/abuse" && req.method === "GET") return json(res, 200, { antiAbuse: true, counts: abuseLog.counts, recent: abuseLog.recent.slice(0, 50), blockedNow: [...abuseStrikes.values()].filter((a) => Date.now() < a.blockedUntil).length, note: "Counts only. No secrets, IPs hashed. Unlimited free API keys/usage for normal use." });
@@ -2678,7 +3227,7 @@ const server = http.createServer(async (req, res) => {
           { role: "system", content: "Answer the research question using only the sources. Cite like [1], [2]. Say if sources disagree or are thin." },
           { role: "user", content: `Question: ${q}\n\n` + sources.map((s, i) => `[${i + 1}] ${s.title} (${s.url})\n${s.text}`).join("\n\n") },
         ], { maxTokens: 1200 });
-      } catch (e) { answer = e.status === 503 ? "AI is not configured, so here are the sources only. Add GROQ_API_KEY for a written answer." : "AI summary failed; sources are below."; }
+      } catch (e) { answer = e.status === 503 ? "AI is not configured, so here are the sources only. Add GEMINI_API_KEY or GROQ_API_KEY for a written answer." : "AI summary failed; sources are below."; }
       audit("research", q);
       return json(res, 200, { answer, sources: sources.map(({ title, url, domain, snippet }) => ({ title, url, domain, snippet })) });
     }
@@ -2743,12 +3292,16 @@ const server = http.createServer(async (req, res) => {
 
     /* ---- transcription (Groq Whisper) ---- */
     if (p === "/api/transcribe" && req.method === "POST") {
-      if (!env("GROQ_API_KEY")) return json(res, 503, { error: "Transcription needs GROQ_API_KEY in the host environment." });
+      if (!env("GROQ_API_KEY") && !openaiConfigured()) return json(res, 503, { error: "Transcription needs OPENAI_API_KEY or GROQ_API_KEY in Render Environment." });
       const body = await readJson(req, 8 * 1024 * 1024);
       const b64 = String(body.audio || "").split(",").pop() || "";
       if (!b64) return json(res, 400, { error: "Record or upload audio first." });
       const buf = Buffer.from(b64, "base64");
       if (buf.length > 5 * 1024 * 1024) return json(res, 413, { error: "Audio too large (5 MB max)." });
+      if (openaiConfigured()) {
+        try { const out = await openaiTranscribe({ audio: body.audio, mime: body.mime || "audio/webm" }); audit("transcribe", `${buf.length} bytes openai`); return json(res, 200, out); }
+        catch (e) { if (!env("GROQ_API_KEY")) return json(res, e.status || 502, { error: e.message }); }
+      }
       const form = new FormData();
       form.append("file", new Blob([buf], { type: body.mime || "audio/webm" }), "audio.webm");
       form.append("model", env("GROQ_WHISPER_MODEL") || "whisper-large-v3-turbo");
@@ -2763,13 +3316,28 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/vision" && req.method === "POST") {
       const body = await readJson(req, 8 * 1024 * 1024);
       if (!String(body.image || "").startsWith("data:image/")) return json(res, 400, { error: "Capture or upload an image first." });
-      if (!env("GROQ_API_KEY") || !env("GROQ_VISION_MODEL")) {
-        return json(res, 200, { result: "Image received. AI vision is not configured: set GROQ_VISION_MODEL (a Groq vision model name) in the host environment to enable descriptions. Basic size/color info is shown in the page." });
+      let out;
+      if (geminiConfigured()) {
+        const modelId = await geminiResolveModel(undefined, "chat", "standard");
+        const inline = parseInlineImage(clip(body.image, 8 * 1024 * 1024));
+        if (!inline) return json(res, 400, { error: "Use a PNG, JPEG, WebP, HEIC or HEIF image." });
+        const data = await geminiJson(`/models/${encodeURIComponent(modelId)}:generateContent`, { method: "POST", timeout: 120000, body: { contents: [{ role: "user", parts: [{ text: clip(body.prompt || "Describe this image clearly.", 1000) }, { inlineData: inline }] }], generationConfig: { maxOutputTokens: 800 } } });
+        out = geminiText(data);
+      } else if (openaiConfigured()) {
+        const modelId = await openaiResolveModel(undefined, "chat", "standard");
+        const data = await openaiJson("/chat/completions", { method: "POST", timeout: 120000, body: { model: modelId, max_completion_tokens: 800, messages: [{ role: "user", content: [
+          { type: "text", text: clip(body.prompt || "Describe this image clearly.", 1000) },
+          { type: "image_url", image_url: { url: clip(body.image, 8 * 1024 * 1024) } },
+        ] }] } });
+        out = data.choices?.[0]?.message?.content || "";
+      } else if (env("GROQ_API_KEY") && env("GROQ_VISION_MODEL")) {
+        out = await groqChat([{ role: "user", content: [
+          { type: "text", text: clip(body.prompt || "Describe this image clearly.", 1000) },
+          { type: "image_url", image_url: { url: clip(body.image, 6 * 1024 * 1024) } },
+        ] }], { modelOverride: env("GROQ_VISION_MODEL"), maxTokens: 800 });
+      } else {
+        return json(res, 200, { result: "Image received. AI vision is not configured: add GEMINI_API_KEY or OPENAI_API_KEY in Render Environment to enable descriptions. Basic size/color info is shown in the page." });
       }
-      const out = await groqChat([{ role: "user", content: [
-        { type: "text", text: clip(body.prompt || "Describe this image clearly.", 1000) },
-        { type: "image_url", image_url: { url: clip(body.image, 6 * 1024 * 1024) } },
-      ] }], { modelOverride: env("GROQ_VISION_MODEL"), maxTokens: 800 });
       audit("vision");
       return json(res, 200, { result: out });
     }

@@ -16,7 +16,9 @@ Health/pinger URL: https://nexus-2-0-xwhb.onrender.com/health
    - `NEXUS_PASSWORD` — 12+ characters, new, never posted in chat
    - `NEXUS_ADMIN_PASSWORD` — different, 12+ characters
    - `NEXUS_COMPANION_TOKEN` — 16+ characters, random
-   - `GROQ_API_KEY` — your Groq key (console.groq.com/keys)
+   - `GEMINI_API_KEY` — your Gemini key from Google AI Studio (type it only in Render Environment; never in GitHub/chat)
+   - `OPENAI_API_KEY` — optional OpenAI key (type it only in Render Environment; never in GitHub/chat)
+   - `GROQ_API_KEY` — optional Groq fallback key (console.groq.com/keys)
 5. **Deploy web service.** The current live link is
    `https://nexus-2-0-xwhb.onrender.com`.
 6. Check `https://nexus-2-0-xwhb.onrender.com/health` shows `"status":"ok"`.
@@ -54,3 +56,26 @@ companion window or press Ctrl+C. Never disable antivirus.
 - Planning, code files and audit log are ephemeral on free hosts — they can reset on redeploy
 - Computer control only works while your PC is on, logged in, and the companion is running
 - Groq/image free tiers have daily limits
+
+## Gemini models
+With `GEMINI_API_KEY` set in Render, Nexus AI automatically discovers the
+Gemini models available to that key and routes chat/streaming, embeddings,
+image generation/editing, text-to-speech, vision, and video generation (when
+the key has a supported video model) to the matching Gemini endpoint.
+`GOOGLE_GENERATIVE_AI_API_KEY` is accepted as a fallback variable name.
+Optional overrides: `GEMINI_MODEL`, `GEMINI_MODEL_FAST`, `GEMINI_MODEL_SMART`,
+`GEMINI_EMBEDDING_MODEL`, `GEMINI_IMAGE_MODEL`, `GEMINI_TTS_MODEL`,
+`GEMINI_VIDEO_MODEL`. Check `/health` for `"geminiConfigured":true` (boolean
+only; the key is never shown). Developers/Admin can list discovered models.
+
+## OpenAI models
+With `OPENAI_API_KEY` set in Render, Nexus discovers OpenAI models for that
+key and routes chat/streaming, embeddings, image generation/editing,
+text-to-speech, transcription, vision, and video (only if a supported video
+model is available to the key) to the matching OpenAI endpoint. Routing order
+is Gemini, then OpenAI, then Groq/Ollama, unless a Developers API call names
+`gemini:MODEL_ID` or `openai:MODEL_ID`. Optional overrides: `OPENAI_MODEL`,
+`OPENAI_MODEL_FAST`, `OPENAI_MODEL_SMART`, `OPENAI_EMBEDDING_MODEL`,
+`OPENAI_IMAGE_MODEL`, `OPENAI_TTS_MODEL`, `OPENAI_TRANSCRIBE_MODEL`,
+`OPENAI_VIDEO_MODEL`. Check `/health` for `"openaiConfigured":true`
+(boolean only; the key is never shown).
