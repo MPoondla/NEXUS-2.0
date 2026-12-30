@@ -48,8 +48,11 @@ table.promo-table{width:100%;border-collapse:collapse;min-width:640px;background
 .promo-story h2{margin-top:0}
 .promo-story p{color:#c3d4f2;line-height:1.65;max-width:700px;margin:0 auto 14px}
 .promo-final{text-align:center;margin-top:46px}
-.promo-foot{text-align:center;color:#5f759c;font-size:13px;margin-top:40px;line-height:1.6}
+.promo-foot{text-align:center;color:#a9c2e4;font-size:13px;margin-top:40px;line-height:1.6}
 @media (prefers-reduced-motion:reduce){.promo-video-frame{animation:none}}
 
 .promo-reel canvas{cursor:pointer}
 .promo-play:focus-visible,.promo-reel canvas:focus-visible{outline:3px solid #fdd663;outline-offset:2px}
+
+.promo-video-frame{aspect-ratio:16/9;min-height:200px}
+.promo-table th[scope="row"]{text-align:left}

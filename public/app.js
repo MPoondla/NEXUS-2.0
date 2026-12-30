@@ -40,7 +40,52 @@ function breadcrumbOf(url) {
     return u.origin + (parts.length ? " › " + parts.join(" › ") : "");
   } catch { return url; }
 }
-function resultHtml(r, q) {
+const KNOWN_SITELINKS = {
+  "en.wikipedia.org": [["Main Page", "https://en.wikipedia.org/wiki/Main_Page"], ["Contents", "https://en.wikipedia.org/wiki/Wikipedia:Contents"], ["Random article", "https://en.wikipedia.org/wiki/Special:Random"]],
+  "youtube.com": [["Trending", "https://www.youtube.com/feed/trending"], ["Shorts", "https://www.youtube.com/shorts"], ["Subscriptions", "https://www.youtube.com/feed/subscriptions"]],
+  "github.com": [["Explore", "https://github.com/explore"], ["Trending", "https://github.com/trending"], ["Topics", "https://github.com/topics"]],
+};
+function sitelinksHtml(r, all) {
+  const host = (() => { try { return new URL(r.url).hostname.replace(/^www\./, ""); } catch { return ""; } })();
+  const same = (all || []).filter((x) => x !== r && (() => { try { return new URL(x.url).hostname.replace(/^www\./, "") === host; } catch { return false; } })())
+    .slice(0, 4).map((x) => [x.title, x.url]);
+  const links = same.length ? same : (KNOWN_SITELINKS[host] || []);
+  if (!links.length) return "";
+  return `<div class="g-sitelinks">${links.map(([t, u]) =>
+    `<a href="${esc(directUrl(u))}" data-page-url="${esc(u)}">${esc(String(t).slice(0, 60))}</a>`).join("")}</div>`;
+}
+function peopleAlsoAskHtml(q) {
+  const clean = q.replace(/\?+$/, "").trim();
+  if (clean.split(/\s+/).length < 2) return "";
+  const questions = [
+    `What is ${clean}?`, `How does ${clean} work?`, `Why is ${clean} important?`, `When did ${clean} start?`,
+  ];
+  return `<div class="g-paa"><h3>People also ask</h3>${questions.map((qq) =>
+    `<details><summary>${esc(qq)}</summary><p class="muted">Search Nexus for this question to see sources and an AI Overview.</p><p><button type="button" class="g-btn" data-related-q="${esc(qq)}">Search: ${esc(qq)}</button></p></details>`).join("")}</div>`;
+}
+function relatedHtml(q) {
+  return `<div class="g-related" id="relatedSearches"><h3>Related searches</h3><div class="g-related-grid" id="relatedGrid"><span class="muted small">Loading…</span></div></div>`;
+}
+async function loadRelated(q) {
+  const grid = $("#relatedGrid"); if (!grid) return;
+  let items = [];
+  try {
+    const r = await fetch("/api/suggest?q=" + encodeURIComponent(q));
+    const d = await r.json();
+    items = (d.suggestions || []).filter((x) => x && x.toLowerCase() !== q.toLowerCase()).slice(0, 8);
+  } catch {}
+  if (!items.length) items = [q + " news", q + " wikipedia", q + " images", q + " near me", "best " + q, q + " explained"];
+  if (!grid.isConnected) return;
+  grid.innerHTML = items.map((x) => `<button type="button" class="g-related-chip" data-related-q="${esc(x)}">🔍 ${esc(x)}</button>`).join("");
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-related-q]");
+  if (!b) return;
+  $("#q").value = b.dataset.relatedQ;
+  setSearchTab("all");
+  $("#searchForm").requestSubmit();
+});
+function resultHtml(r, q, all) {
   const host = (() => { try { return new URL(r.url).hostname; } catch { return r.domain || ""; } })();
   return `<div class="result g-result">
     <div class="g-result-head">
@@ -50,7 +95,8 @@ function resultHtml(r, q) {
     </div>
     <h3><a href="${esc(directUrl(r.url))}" data-page-url="${esc(r.url)}">${esc(r.title)}</a></h3>
     <p>${r.date ? `<span class="g-date">${esc(r.date)} — </span>` : ""}${esc(r.snippet || "")}</p>
-    <div class="g-result-actions">${r.indexed ? `<span class="g-indexed-badge" title="Ranked from the small stored Nexus index">Nexus index</span>` : ""}${previewButton(r.url, r.title, q)}</div>
+    ${sitelinksHtml(r, all)}
+    <div class="g-result-actions">${r.indexed ? `<span class="g-indexed-badge" title="Ranked from the stored Nexus index (412-doc seed + crawler, cap 5000)">Nexus index</span>` : ""}${previewButton(r.url, r.title, q)}</div>
   </div>`;
 }
 document.addEventListener("click", (e) => {
@@ -58,7 +104,7 @@ document.addEventListener("click", (e) => {
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button > 0) return;
   saveSearchState(); // normal same-tab anchor navigation; Back restores this
 });
-$("#logout").onclick = async () => { await api("/api/logout"); location.href = "/signin"; };
+$("#logout").onclick = async () => { try { sessionStorage.removeItem("nexus2-logo-session"); } catch {} await api("/api/logout"); location.href = "/signin"; };
 fetch("/api/me").then((r) => r.json()).then((d) => {
   $("#who").textContent = d.name ? `Signed in as ${d.name}` : "";
   const f = d.features || {};
@@ -105,7 +151,7 @@ async function loadWikiPanel(q) {
 }
 
 let searchTab = "all";
-const TAB_TYPES = { all: "web", videos: "videos", news: "news", images: "images", shopping: "shopping", shortvideos: "shortvideos" };
+const TAB_TYPES = { all: "web", videos: "videos", news: "news", images: "images", shopping: "shopping", maps: "maps", shortvideos: "shortvideos" };
 function setSearchTab(tab) {
   searchTab = TAB_TYPES[tab] ? tab : "all";
   document.querySelectorAll("[data-gtab]").forEach((b) => {
@@ -182,6 +228,21 @@ async function enhanceOverview(q, results) {
     if (text && body.isConnected) body.innerHTML = esc(text).replace(/\n/g, "<br>");
   } catch {}
 }
+async function loadMapCard(q) {
+  const slot = $("#nexusMapSlot"), msg = $("#nexusMapMsg");
+  if (!slot) return;
+  try {
+    const r = await fetch("/api/geocode?q=" + encodeURIComponent(q));
+    const d = await r.json();
+    if (!slot.isConnected) return;
+    if (d.found && isFinite(d.lat) && isFinite(d.lon)) {
+      const dx = 0.04, dy = 0.025;
+      const bbox = [d.lon - dx, d.lat - dy, d.lon + dx, d.lat + dy].join("%2C");
+      slot.innerHTML = `<iframe class="g-map-frame" title="Map of ${esc(q)}" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${d.lat}%2C${d.lon}"></iframe>`;
+      if (msg) msg.textContent = d.name || q;
+    } else if (msg) msg.textContent = "No exact place found — try a city, address or landmark, or open OpenStreetMap below.";
+  } catch { if (msg) msg.textContent = "Map lookup unavailable right now — open OpenStreetMap below."; }
+}
 $("#searchForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const rawQ = $("#q").value.trim();
@@ -204,14 +265,17 @@ $("#searchForm").addEventListener("submit", async (e) => {
     const d = await api("/api/search", { q, type });
     $("#searchMsg").textContent = `${d.results.length} results${d.index?.matched ? ` · ${d.index.matched} from Nexus index` : ""} — click a blue link to open the website`;
     const tabsEl = $("#gTabs"); if (tabsEl) tabsEl.hidden = false;
-    $("#results").innerHTML = calcHtml + (type === "images"
+    const mapsHtml = searchTab === "maps" ? `<div class="g-map-card" id="nexusMapCard"><div class="muted small">🗺️ Maps · OpenStreetMap</div><p class="muted" id="nexusMapMsg">Finding “${esc(rawQ)}”…</p><div id="nexusMapSlot"></div><p><a href="https://www.openstreetmap.org/search?query=${enc}">Open in OpenStreetMap</a> · <a href="https://www.google.com/maps/search/${enc}">Google Maps</a></p></div>` : "";
+    $("#results").innerHTML = calcHtml + mapsHtml + (type === "images"
       ? `<div class="imgs">${d.results.map((r) => `<figure class="g-image-result"><a href="${esc(directUrl(r.url))}" data-page-url="${esc(r.url)}"><img src="${esc(r.image)}" alt="${esc(r.title)}" loading="lazy"></a><figcaption><a href="${esc(directUrl(r.url))}" data-page-url="${esc(r.url)}">${esc(r.title)}</a>${previewButton(r.url, r.title, rawQ)}</figcaption></figure>`).join("")}</div>`
       : (searchTab === "all" && d.results.length ? overviewHtml(rawQ, d.results) : "") +
-        d.results.map((r) => resultHtml(r, rawQ)).join(""));
+        d.results.map((r) => resultHtml(r, rawQ, d.results)).join("") +
+        (searchTab === "all" && d.results.length ? peopleAlsoAskHtml(rawQ) + relatedHtml(rawQ) : ""));
     if (!d.results.length && !calc) $("#results").innerHTML = "<p class='muted'>No results came back from the search service.</p>" + externalHtml;
     saveSearchState();
-    if (searchTab === "all" && d.results.length) enhanceOverview(rawQ, d.results);
-    if (type !== "images" && rawQ) loadWikiPanel(rawQ);
+    if (searchTab === "all" && d.results.length) { enhanceOverview(rawQ, d.results); loadRelated(rawQ); }
+    if (searchTab === "maps" && rawQ) loadMapCard(rawQ);
+    if (type !== "images" && searchTab !== "maps" && rawQ) loadWikiPanel(rawQ);
     $("#results").scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (err) {
     $("#searchMsg").textContent = "Search failed: " + err.message;
@@ -230,7 +294,8 @@ document.querySelectorAll("[data-gmore]").forEach((b) => b.onclick = () => {
   const kind = b.dataset.gmore, q = $("#q").value.trim();
   if (kind === "finance") { location.href = "/stocks"; return; }
   if (!q) { $("#q").focus(); return; }
-  const suffix = { maps: " map directions", books: " book", flights: " flights tickets" }[kind] || "";
+  if (kind === "maps") { setSearchTab("maps"); $("#searchForm").requestSubmit(); return; }
+  const suffix = { books: " book", flights: " flights tickets" }[kind] || "";
   setSearchTab("all");
   $("#q").value = q + suffix;
   $("#searchForm").requestSubmit();
@@ -692,14 +757,10 @@ $("#searchMicBtn").onclick = () => {
   rec.start();
 };
 
-/* Lens: image upload -> AI vision if configured, else image search */
-$("#lensBtn").onclick = () => $("#lensFile").click();
-$("#lensFile").addEventListener("change", () => {
-  const file = $("#lensFile").files[0];
-  $("#lensFile").value = "";
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = async () => {
+/* Lens: camera capture or image upload -> AI vision if configured, else image search */
+async function lensAnalyze(dataUrl, name) {
+    const reader = { result: dataUrl };
+    const file = { name: name || "camera photo" };
     if (nexusFeatures.visionConfigured) {
       $("#lensMsg").textContent = "Lens: analyzing image with Nexus AI…";
       try {
@@ -713,9 +774,54 @@ $("#lensFile").addEventListener("change", () => {
     $("#type").value = "images";
     $("#lensMsg").textContent = "Lens: AI vision is not configured, so here is an image search for “" + guess + "”.";
     $("#searchForm").requestSubmit();
-  };
+}
+$("#lensFile").addEventListener("change", () => {
+  const file = $("#lensFile").files[0];
+  $("#lensFile").value = "";
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => lensAnalyze(reader.result, file.name);
+  reader.onerror = () => { $("#lensMsg").textContent = "Lens: could not read that image. Try another file."; };
   reader.readAsDataURL(file);
 });
+$("#lensBtn").onclick = async () => {
+  /* Camera first (getUserMedia); upload fallback on denial/no camera. No console errors. */
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $("#lensMsg").textContent = "Camera is not available in this browser — upload an image instead.";
+    $("#lensFile").click(); return;
+  }
+  let stream = null;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false }); }
+  catch (err) {
+    $("#lensMsg").textContent = err && err.name === "NotAllowedError"
+      ? "Camera permission was denied. Allow camera in your browser settings, or upload an image instead."
+      : "No camera found — upload an image instead.";
+    $("#lensFile").click(); return;
+  }
+  const ov = document.createElement("div");
+  ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Search by camera");
+  ov.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:18px";
+  ov.innerHTML = '<video autoplay playsinline muted style="max-width:min(92vw,560px);max-height:62vh;border-radius:16px;background:#000"></video>' +
+    '<div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">' +
+    '<button type="button" class="btn" id="lensSnap">📸 Capture &amp; search</button>' +
+    '<button type="button" class="btn ghost" id="lensUploadInstead">Upload image instead</button>' +
+    '<button type="button" class="btn ghost" id="lensClose">Close</button></div>' +
+    '<p class="muted small">Camera stays on your device until you capture.</p>';
+  document.body.appendChild(ov);
+  const video = ov.querySelector("video"); video.srcObject = stream;
+  const close = () => { stream.getTracks().forEach((t) => t.stop()); ov.remove(); };
+  ov.querySelector("#lensClose").onclick = close;
+  ov.querySelector("#lensUploadInstead").onclick = () => { close(); $("#lensFile").click(); };
+  ov.querySelector("#lensSnap").onclick = () => {
+    try {
+      const cv = document.createElement("canvas");
+      cv.width = video.videoWidth || 640; cv.height = video.videoHeight || 480;
+      cv.getContext("2d").drawImage(video, 0, 0, cv.width, cv.height);
+      const dataUrl = cv.toDataURL("image/jpeg", 0.85);
+      close(); lensAnalyze(dataUrl, "camera photo");
+    } catch { close(); $("#lensMsg").textContent = "Lens: capture failed — upload an image instead."; $("#lensFile").click(); }
+  };
+};
 
 /* shortcut tiles */
 const DEFAULT_SHORTCUTS = [
@@ -1669,6 +1775,44 @@ $("#q").addEventListener("input", () => {
       } catch { if (seq === instantSeq) showInstant("Translate", "Translation failed. Try again."); }
       return;
     }
+    const weatherM = lower.match(/^weather(?: in| at)?\s+(.+)$/) || lower.match(/^(.+?)\s+weather$/);
+    if (weatherM) {
+      const city = weatherM[1].trim();
+      showInstant("Weather", "Loading weather for <strong>" + esc(city) + "</strong>…");
+      try {
+        const r = await fetch("/api/weather?q=" + encodeURIComponent(city));
+        const d = await r.json();
+        if (seq !== instantSeq) return;
+        if (!r.ok || !d.current) { showInstant("Weather", "Weather unavailable for <strong>" + esc(city) + "</strong>."); return; }
+        const days = (d.daily?.time || []).slice(0, 5).map((day, i) =>
+          `<span class="g-weather-day">${esc(String(day).slice(5))}<br><strong>${Math.round(d.daily.temperature_2m_max[i])}°</strong> / ${Math.round(d.daily.temperature_2m_min[i])}°</span>`).join("");
+        showInstant("Weather · " + (d.place || city),
+          `<div class="g-weather-now">${Math.round(d.current.temperature_2m)}°C</div>
+           <p class="muted">Humidity ${Math.round(d.current.relative_humidity_2m)}% · Wind ${Math.round(d.current.wind_speed_10m)} km/h</p>
+           <div class="g-weather-days">${days}</div>`);
+      } catch { if (seq === instantSeq) showInstant("Weather", "Weather lookup failed. Try again."); }
+      return;
+    }
+    const timeM = lower.match(/^(?:what time is it in|time in|current time in)\s+(.+)$/);
+    if (timeM) {
+      const zones = { "new york": "America/New_York", "los angeles": "America/Los_Angeles", chicago: "America/Chicago", london: "Europe/London", paris: "Europe/Paris", berlin: "Europe/Berlin", tokyo: "Asia/Tokyo", delhi: "Asia/Kolkata", mumbai: "Asia/Kolkata", india: "Asia/Kolkata", sydney: "Australia/Sydney", toronto: "America/Toronto", dubai: "Asia/Dubai", singapore: "Asia/Singapore", beijing: "Asia/Shanghai", seoul: "Asia/Seoul", cairo: "Africa/Cairo", nairobi: "Africa/Nairobi", "sao paulo": "America/Sao_Paulo", "são paulo": "America/Sao_Paulo" };
+      const tz = zones[timeM[1].trim()];
+      if (tz) {
+        const now = new Date();
+        showInstant("Time in " + timeM[1].trim(),
+          `<div class="g-weather-now">${esc(now.toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }))}</div>
+           <p class="muted">${esc(now.toLocaleDateString("en-US", { timeZone: tz, weekday: "long", month: "long", day: "numeric", year: "numeric" }))} · ${esc(tz)}</p>`);
+        return;
+      }
+    }
+    if (/^https?:\/\/\S+\.(png|jpe?g|gif|webp|avif)(\?\S*)?$/i.test(q)) {
+      showInstant("Visual search",
+        `<img src="${esc(q)}" alt="Image to search" style="max-width:220px;max-height:160px;border-radius:10px" referrerpolicy="no-referrer">
+         <p><a class="g-btn" href="https://www.bing.com/images/searchbyimage/upload?imgurl=${encodeURIComponent(q)}">Search this image on Bing Visual Search</a>
+         <a class="g-btn" href="https://lens.google.com/uploadbyurl?url=${encodeURIComponent(q)}">Google Lens</a></p>
+         <p class="muted small">Nexus opens the real visual-search service — no fake matches.</p>`);
+      return;
+    }
     if (!timerState?.running) $("#instantCard").hidden = true;
   }, 300);
 });
@@ -1904,7 +2048,7 @@ function updateGreeting() {
   const dayOfYear = Math.floor((now - new Date(now.getFullYear(), 0, 0)) / 86400000);
   $("#dailyQuote").textContent = DAILY_TIPS[dayOfYear % DAILY_TIPS.length];
   $("#greeting").textContent = ctx.greeting + (greetingName ? ", " + greetingName : "") + " 👋";
-  $("#q").placeholder = ctx.placeholder;
+  $("#q").placeholder = "Search Nexus";
 }
 (function greeting() {
   updateGreeting();
@@ -2145,7 +2289,7 @@ function renderPalette(filter = "") {
     () => { scrollToId("#quantum"); if (window.NexusQuantum) NexusQuantum.open(f.id); },
   ]);
   const allCommands = [
-    ["⚛️ Quantum — 24995 tools", () => { scrollToId("#quantum"); if (window.loadQuantum) loadQuantum(); }],
+    ["⚛️ Quantum — 25006 tools", () => { scrollToId("#quantum"); if (window.loadQuantum) loadQuantum(); }],
     ...COMMANDS,
     ...quantumCommands,
   ];
@@ -3825,3 +3969,107 @@ window.NexusAuto = { easterSunday, goodFriday, nthWeekday, lastWeekday, marketHo
   greetingContext, marketState, marketStateForET, marketDayInfo, specialDayFor, isWeekendDate };
 refreshAutoFeatures();
 setInterval(refreshAutoFeatures, 60000);
+
+/* ---- Logo changer (per-account only; guests/everyone else keep NEXUS®) ---- */
+(function logoChanger() {
+  const h1 = $("#nexusLogo");
+  if (!h1) return;
+  if (!h1.dataset.defaultHtml) h1.dataset.defaultHtml = h1.innerHTML;
+  let uploadedImage = "";
+  let accountKey = null; // localStorage key tied to the signed-in account
+  function applyLogo(logo) {
+    if (!logo || (!logo.text && !logo.emoji && !logo.image)) { h1.innerHTML = h1.dataset.defaultHtml; return; }
+    h1.innerHTML = "";
+    if (logo.image) {
+      const img = document.createElement("img");
+      img.src = logo.image; img.alt = logo.text || "Nexus"; img.className = "g-logo-custom-img";
+      h1.appendChild(img);
+    }
+    const t = document.createElement("span");
+    t.textContent = (logo.emoji ? logo.emoji + " " : "") + (logo.text || "");
+    if (logo.color) t.style.color = logo.color;
+    h1.appendChild(t);
+  }
+  function preview(logo) {
+    const box = $("#logoPreview"); if (!box) return;
+    box.innerHTML = "";
+    if (logo && logo.image) {
+      const img = document.createElement("img");
+      img.src = logo.image; img.alt = "Logo preview"; img.className = "g-logo-custom-img";
+      box.appendChild(img);
+    }
+    const t = document.createElement("span");
+    t.textContent = logo && (logo.text || logo.emoji) ? (logo.emoji ? logo.emoji + " " : "") + (logo.text || "") : "NEXUS®";
+    if (logo && logo.color) t.style.color = logo.color;
+    box.appendChild(t);
+  }
+  function readForm() {
+    return {
+      text: ($("#logoText")?.value || "").trim().slice(0, 24),
+      emoji: ($("#logoEmoji")?.value || "").trim().slice(0, 4),
+      color: $("#logoColor")?.value || "",
+      image: uploadedImage || ($("#logoImageUrl")?.value || "").trim().slice(0, 500),
+    };
+  }
+  // Move the changer next to the API/status cards in the dashboard.
+  const card = $("#logoCard"), grid = $("#statusGrid");
+  if (card && grid) {
+    const place = () => { if (grid.children.length && card.parentNode !== grid) grid.appendChild(card); };
+    place();
+    new MutationObserver(place).observe(grid, { childList: true });
+    setTimeout(place, 1500);
+  }
+  preview(null);
+  fetch("/api/me").then((r) => r.json()).then((me) => {
+    if (!me || me.guest || !me.name) {
+      applyLogo(null); preview(null);
+      try { sessionStorage.removeItem("nexus2-logo-session"); } catch {}
+      const msg = $("#logoMsg");
+      if (msg) msg.textContent = "Sign in to change your own logo. Guests keep default NEXUS®.";
+      return;
+    }
+    accountKey = "nexus2-logo:" + String(me.name).toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+    try { sessionStorage.setItem("nexus2-logo-session", accountKey); } catch {}
+    let local = null;
+    try { local = JSON.parse(localStorage.getItem(accountKey) || "null"); } catch {}
+    if (local) {
+      if ($("#logoText")) $("#logoText").value = local.text || "";
+      if ($("#logoEmoji")) $("#logoEmoji").value = local.emoji || "";
+      if ($("#logoColor") && local.color) $("#logoColor").value = local.color;
+      if ($("#logoImageUrl") && local.image && !local.image.startsWith("data:")) $("#logoImageUrl").value = local.image;
+      if (local.image && local.image.startsWith("data:")) uploadedImage = local.image;
+      applyLogo(local); preview(local);
+    }
+  }).catch(() => {});
+  ["logoText", "logoEmoji", "logoColor", "logoImageUrl"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", () => { if (id === "logoImageUrl") uploadedImage = ""; preview(readForm()); });
+  });
+  $("#logoImageFile")?.addEventListener("change", () => {
+    const file = $("#logoImageFile").files[0];
+    $("#logoImageFile").value = "";
+    if (!file) return;
+    if (file.size > 200 * 1024) { $("#logoMsg").textContent = "Image too big — max 200 KB."; return; }
+    const reader = new FileReader();
+    reader.onload = () => { uploadedImage = String(reader.result || ""); preview(readForm()); $("#logoMsg").textContent = "Image ready — press Save logo."; };
+    reader.readAsDataURL(file);
+  });
+  $("#logoSave")?.addEventListener("click", () => {
+    if (!accountKey) { $("#logoMsg").textContent = "Sign in first — logo is per-account. Guests keep default NEXUS®."; return; }
+    const logo = readForm();
+    if (logo.image && !/^(https?:\/\/|data:image\/(png|jpeg|webp|gif);base64,)/i.test(logo.image)) {
+      $("#logoMsg").textContent = "Image must be an https URL or an uploaded PNG/JPG/WebP/GIF.";
+      return;
+    }
+    try { localStorage.setItem(accountKey, JSON.stringify(logo)); }
+    catch { $("#logoMsg").textContent = "Could not save in this browser (storage full?)."; return; }
+    applyLogo(logo); preview(logo);
+    $("#logoMsg").textContent = "Logo saved for your account in this browser.";
+  });
+  $("#logoReset")?.addEventListener("click", () => {
+    if (accountKey) { try { localStorage.removeItem(accountKey); } catch {} }
+    uploadedImage = "";
+    ["logoText", "logoEmoji", "logoImageUrl"].forEach((id) => { const el = document.getElementById(id); if (el) el.value = ""; });
+    applyLogo(null); preview(null);
+    $("#logoMsg").textContent = "Logo reset to NEXUS® for your account.";
+  });
+})();

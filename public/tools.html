@@ -144,13 +144,15 @@
 <div class="row" style="margin-top:10px"><button class="btn ghost" id="pdfBtn">Summarize</button></div><pre id="pdfOut"></pre></div>
 <div class="card"><h3>Quiz maker</h3><div class="row"><input id="quizTopic" placeholder="Topic"><input id="quizCount" type="number" value="5" min="1" max="20" style="flex:0 0 90px"><button class="btn ghost" id="quizBtn">Make quiz</button></div><pre id="quizOut"></pre></div></section>
 
-<section class="panel" data-panel="Games"><div class="card"><h3>Games hub</h3>
-<div class="row"><a class="btn" href="/game" style="text-decoration:none">🏎 Racing (5K)</a></div></div>
-<div class="card"><h3>Snake</h3><canvas id="snakeCanvas" width="400" height="400" class="preview" style="max-width:400px"></canvas>
+<section class="panel" data-panel="Games"><div class="card"><h3>Games hub — 15 games</h3>
+<p class="muted small">All 15 are real and playable. Racing opens the 5K racer; the rest play right here.</p>
+<div class="row" id="gamesHub" style="flex-wrap:wrap;gap:8px"></div></div>
+<div id="miniGames"></div>
+<div class="card" id="game-snake"><h3>Snake</h3><canvas id="snakeCanvas" width="400" height="400" class="preview" style="max-width:400px"></canvas>
 <div class="row" style="margin-top:10px"><button class="btn ghost" id="snakeBtn">Start snake</button></div><p id="snakeScore" class="muted small">Arrow keys / WASD. Score 0</p></div>
-<div class="card"><h3>Memory match</h3><div id="memGrid" style="display:grid;grid-template-columns:repeat(4,64px);gap:8px"></div>
+<div class="card" id="game-memory"><h3>Memory match</h3><div id="memGrid" style="display:grid;grid-template-columns:repeat(4,64px);gap:8px"></div>
 <div class="row" style="margin-top:10px"><button class="btn ghost" id="memBtn">New game</button></div><p id="memInfo" class="muted small"></p></div>
-<div class="card"><h3>Reaction test</h3><button class="btn" id="reactBtn" style="width:100%;min-height:90px">Click to start</button><p id="reactOut" class="muted"></p></div></section>
+<div class="card" id="game-reaction"><h3>Reaction test</h3><button class="btn" id="reactBtn" style="width:100%;min-height:90px">Click to start</button><p id="reactOut" class="muted"></p></div></section>
 
 <section class="panel" data-panel="Automation"><div class="card"><h3>Scheduled reminders</h3>
 <p class="muted small">In-app list. On a free host the server may sleep, so reminders show when Nexus is awake — not a phone alarm.</p>

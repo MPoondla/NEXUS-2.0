@@ -40,3 +40,10 @@ body.fs-body{background:var(--fs-bg);color:var(--fs-text);font-family:Arial,Helv
 .fs-home{max-width:760px;margin:18px auto 0;text-align:left}
 @media(max-width:640px){.fs-section{padding:16px}.fs-section h2{font-size:22px}}
 @media(prefers-reduced-motion:reduce){.fs-bar>i{transition:none}}
+
+.fs-mount{min-height:260px}
+.fs-section{content-visibility:auto;contain-intrinsic-size:auto 520px}
+
+.fs-mount{min-height:340px}
+.fs-section:first-of-type .fs-mount{min-height:720px}
+.fs-section:nth-of-type(2) .fs-mount{min-height:440px}

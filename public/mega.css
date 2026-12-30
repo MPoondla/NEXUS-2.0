@@ -32,7 +32,7 @@ body.mega-font-pixel{font-family:"Courier New",monospace;letter-spacing:.04em;te
 .mega-fake404{position:fixed;inset:0;z-index:3100;background:#fff;color:#111;font-family:Arial,sans-serif;padding:60px}
 .mega-radial{position:fixed;z-index:1400;width:190px;height:190px;transform:translate(-50%,-50%)}
 .mega-radial button{position:absolute;width:52px;height:52px;border-radius:50%;border:1px solid var(--line);background:var(--panel);font-size:20px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.4)}
-.mega-pet{position:fixed;bottom:70px;left:10px;z-index:850;font-size:30px;transition:left 2.5s linear;cursor:pointer;filter:drop-shadow(0 4px 6px rgba(0,0,0,.4))}
+.mega-pet{position:fixed;bottom:70px;left:0;z-index:850;font-size:30px;transition:transform 2.5s linear;will-change:transform;cursor:pointer;filter:drop-shadow(0 4px 6px rgba(0,0,0,.4))}
 .mega-combo{position:fixed;top:76px;right:18px;z-index:1250;font-weight:800;color:#ffd54f;text-shadow:0 2px 8px #000}
 .mega-kanban{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .mega-col{min-height:180px;border:1px dashed var(--line);border-radius:14px;padding:9px}

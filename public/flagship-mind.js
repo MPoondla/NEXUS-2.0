@@ -96,6 +96,16 @@
     return out;
   }
 
+
+  var __meP = null;
+  function memoryItems() {
+    if (!__meP) __meP = FS.get("/api/me").catch(function () { return { guest: true }; });
+    return __meP.then(function (me) {
+      if (!me || me.guest) return [];
+      return FS.get("/api/memory").then(function (d) { return d.items || []; }).catch(function () { return []; });
+    });
+  }
+
   function loadResonance() {
     if (resState.loading) return Promise.resolve(resState);
     resState.loading = true;
@@ -115,7 +125,7 @@
       }
       var needMemory = !memory.length;
       var extraP = needMemory
-        ? FS.get("/api/memory").then(function (d) { return d.items || []; }).catch(function () { return []; })
+        ? memoryItems()
         : Promise.resolve(memory);
       if (!res.ok) { // resonance endpoint down: fall back to suggestions, honestly labelled
         suggestionsP = FS.get("/api/suggestions").then(function (d) { return d.suggestions || []; }).catch(function () { return []; });
@@ -2228,7 +2238,7 @@
     function newChallenge() {
       newBtn.disabled = true;
       noteEl.textContent = "Nexus is crafting a challenge from your interests…";
-      FS.get("/api/memory").then(function (d) { return d.items || []; }).catch(function () { return []; })
+      memoryItems()
         .then(function (items) {
           var interests = items.map(function (m) { return m.text; }).filter(Boolean).slice(0, 8).join("; ");
           return FS.aiJson({

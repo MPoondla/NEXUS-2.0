@@ -169,26 +169,32 @@
   /* ---- 🦎 button + menu ---- */
   var menu, btn;
   function buildUI() {
-    var wrap = document.createElement("span"); wrap.className = "chameleon-wrap";
-    btn = document.createElement("button");
-    btn.type = "button"; btn.className = "chameleon-btn"; btn.textContent = "🦎";
-    btn.title = "Chameleon UI — adaptive dark colors";
-    btn.setAttribute("aria-label", "Chameleon UI color mode");
-    btn.setAttribute("aria-haspopup", "true"); btn.setAttribute("aria-expanded", "false");
+    var wrap = document.querySelector("#chameleonWrap");
+    btn = document.querySelector("#chameleonBtn");
+    if (!wrap || !btn) {
+      wrap = document.createElement("span"); wrap.className = "chameleon-wrap";
+      btn = document.createElement("button");
+      btn.type = "button"; btn.className = "chameleon-btn"; btn.textContent = "🦎";
+      btn.title = "Chameleon UI — adaptive dark colors";
+      btn.setAttribute("aria-label", "Chameleon UI color mode");
+      btn.setAttribute("aria-haspopup", "true"); btn.setAttribute("aria-expanded", "false");
+      wrap.appendChild(btn);
+    }
     menu = document.createElement("div"); menu.className = "chameleon-menu"; menu.hidden = true;
     menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Chameleon color mode");
     var html = "<h4>🦎 Chameleon UI</h4>";
-    html += '<button type="button" data-ch="auto"><span class="ch-dot" style="background:linear-gradient(135deg,#78b2ff,#f472b6)"></span>Auto (time · holiday · weather · topic)<span class="ch-check" hidden>✓</span></button>';
+    html += '<button type="button" role="menuitem" data-ch="auto"><span class="ch-dot" style="background:linear-gradient(135deg,#78b2ff,#f472b6)"></span>Auto (time · holiday · weather · topic)<span class="ch-check" hidden>✓</span></button>';
     MANUAL.forEach(function (k) {
       var p = PALETTES[k];
-      html += '<button type="button" data-ch="' + k + '"><span class="ch-dot" style="background:linear-gradient(135deg,' + p.accent + "," + p.accent2 + ')"></span>' + p.label + '<span class="ch-check" hidden>✓</span></button>';
+      html += '<button type="button" role="menuitem" data-ch="' + k + '"><span class="ch-dot" style="background:linear-gradient(135deg,' + p.accent + "," + p.accent2 + ')"></span>' + p.label + '<span class="ch-check" hidden>✓</span></button>';
     });
-    html += '<button type="button" data-ch="off"><span class="ch-dot" style="background:#202124"></span>Off (classic dark)<span class="ch-check" hidden>✓</span></button>';
+    html += '<button type="button" role="menuitem" data-ch="off"><span class="ch-dot" style="background:#202124"></span>Off (classic dark)<span class="ch-check" hidden>✓</span></button>';
     menu.innerHTML = html;
-    wrap.appendChild(btn); wrap.appendChild(menu);
+    wrap.appendChild(menu);
 
     var anchor = document.querySelector("#presidentThemeBtn");
-    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(wrap, anchor);
+    if (wrap.parentNode) { /* static placeholder already in place */ }
+    else if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(wrap, anchor);
     else {
       btn.classList.add("floating"); menu.classList.add("floating-menu");
       document.body.appendChild(wrap);

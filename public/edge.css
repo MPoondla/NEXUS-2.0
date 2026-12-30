@@ -55,7 +55,7 @@ table.edge-table th{color:var(--edge-muted);font-weight:500}
 .edge-scard:hover{border-color:#8ab4f8}
 .edge-scard .t{font-weight:700;font-size:14px;margin:0 18px 4px 0;line-height:1.35}
 .edge-scard .d{color:#9aa0a6;font-size:12.5px;line-height:1.45;margin:0}
-.edge-scard .x{position:absolute;top:6px;right:9px;color:#9aa0a6;font-size:14px;background:none;border:0;cursor:pointer;padding:2px}
+.edge-scard .x{position:absolute;top:2px;right:4px;color:#c3c9d1;font-size:14px;background:none;border:0;cursor:pointer;padding:2px;min-width:28px;min-height:28px;display:grid;place-items:center}
 body.president-light .edge-scard{background:#f8f9fa;color:#202124;border-color:#dadce0}
 body.president-light .edge-scard .d,body.president-light .edge-suggest-head{color:#5f6368}
 @media(max-width:640px){.edge-hero h1{font-size:30px}.edge-scard{max-width:100%;flex:1 1 150px}}

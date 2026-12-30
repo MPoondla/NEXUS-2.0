@@ -19,17 +19,18 @@
 try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus2-president-v2","1");localStorage.setItem("nexus2-theme","dark");var st=JSON.parse(localStorage.getItem("nexus2-settings")||"{}");st.autoTheme=false;localStorage.setItem("nexus2-settings",JSON.stringify(st));}}catch(e){}</script>
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/mega.css">
-<link rel="stylesheet" href="/ultra.css">
-<link rel="stylesheet" href="/galaxy.css">
-<link rel="stylesheet" href="/city.css">
-<link rel="stylesheet" href="/facility.css">
+<link rel="stylesheet" href="/ultra.css" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/ultra.css"></noscript>
+<link rel="stylesheet" href="/galaxy.css" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/galaxy.css"></noscript>
+<link rel="stylesheet" href="/city.css" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/city.css"></noscript>
+<link rel="stylesheet" href="/facility.css" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/facility.css"></noscript>
 <link rel="stylesheet" href="/edge.css">
 <link rel="stylesheet" href="/chameleon.css">
-<link rel="stylesheet" href="/quantum.css">
-<link rel="stylesheet" href="/secrets.css">
-<link rel="stylesheet" href="/flagship.css">
-<link rel="stylesheet" href="/flagship-mind.css">
-<link rel="stylesheet" href="/flagship-life.css">
+<link rel="stylesheet" href="/quantum.css" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/quantum.css"></noscript>
+<link rel="stylesheet" href="/secrets.css" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/secrets.css"></noscript>
+<link rel="stylesheet" href="/flagship.css" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/flagship.css"></noscript>
+<link rel="stylesheet" href="/flagship-mind.css" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/flagship-mind.css"></noscript>
+<link rel="stylesheet" href="/flagship-life.css" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/flagship-life.css"></noscript>
+<link rel="alternate" type="application/rss+xml" title="Nexus updates" href="/feed.xml">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="search" type="application/opensearchdescription+xml" title="Nexus" href="/opensearch.xml">
 <link rel="icon" type="image/png" sizes="96x96" href="/favicon.png"><link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png"><link rel="shortcut icon" href="/favicon.ico"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"><link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/"><meta property="og:url" content="https://nexus-2-0-xwhb.onrender.com/"><meta property="og:image" content="https://nexus-2-0-xwhb.onrender.com/favicon-512.png"><meta name="twitter:image" content="https://nexus-2-0-xwhb.onrender.com/favicon-512.png">
@@ -47,9 +48,11 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
   }
 }
 </script>
-<link rel="stylesheet" href="/tilt.css">
+<link rel="stylesheet" href="/tilt.css" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/tilt.css"></noscript>
 </head>
 <body>
+<script>/* Theme classes pre-paint (no layout shift when president/chameleon JS loads) */
+try{var __dark=localStorage.getItem("nexus2-theme")!=="light";document.body.classList.add(__dark?"president-dark":"president-light");if(localStorage.getItem("nexus2-chameleon")!=="off")document.body.classList.add("chameleon-on");}catch(e){document.body.classList.add("president-dark","chameleon-on");}</script>
 <canvas id="seasonalCanvas" class="seasonal-canvas" aria-hidden="true"></canvas>
 <div id="batLayer" class="bat-layer" aria-hidden="true"></div>
 <div class="liquid-ambient" aria-hidden="true">
@@ -72,12 +75,13 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
   </nav>
 <div class="top-actions">
     <span id="who" class="local-user-label"></span>
+    <span class="chameleon-wrap" id="chameleonWrap"><button type="button" class="chameleon-btn" id="chameleonBtn" title="Chameleon UI — adaptive dark colors" aria-label="Chameleon UI color mode" aria-haspopup="true" aria-expanded="false">🦎</button></span>
     <button id="presidentThemeBtn" class="g-icon-btn president-theme-btn" type="button" aria-label="Toggle dark mode" title="Dark mode">🌙</button>
     <div class="g-menu-wrap">
       <button id="appsBtn" class="g-icon-btn" type="button" aria-label="Nexus apps" aria-haspopup="true" aria-expanded="false" title="Nexus apps">
         <span class="g-dots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
       </button>
-      <div id="appsPanel" class="g-panel" hidden role="menu" aria-label="Nexus apps">
+      <div id="appsPanel" class="g-panel" hidden role="group" aria-label="Nexus apps">
         <a class="g-app" href="#search"><span class="g-app-icon" style="--c:#4285f4">🔍</span>Search</a>
         <a class="g-app" href="#media"><span class="g-app-icon" style="--c:#ea4335">▶</span>Media</a>
         <a class="g-app" href="#ai"><span class="g-app-icon" style="--c:#7c5cff">✦</span>Nexus AI®</a>
@@ -95,7 +99,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
         <a class="g-app" href="/memory"><span class="g-app-icon" style="--c:#00acc1">🧠</span>Twin Memory</a>
         <a class="g-app" href="/developers"><span class="g-app-icon" style="--c:#fbbc05">🔑</span>API</a>
         <a class="g-app" href="/thoughtmap"><span class="g-app-icon" style="--c:#c084fc">🧠</span>4D Thought-Map</a>
-        <a class="g-app" href="#quantum"><span class="g-app-icon" style="--c:#00bfa5">⚛️</span>Quantum 24995</a>
+        <a class="g-app" href="#quantum"><span class="g-app-icon" style="--c:#00bfa5">⚛️</span>Quantum 25006</a>
         <a class="g-app" href="/flagship"><span class="g-app-icon" style="--c:#c084fc">🚀</span>Flagship</a>
         <a class="g-app" href="/playground"><span class="g-app-icon" style="--c:#f472b6">🪐</span>Playground</a>
         <a class="g-app" href="/reality"><span class="g-app-icon" style="--c:#34d399">🌌</span>Reality</a>
@@ -106,7 +110,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
     </div>
     <div class="g-menu-wrap">
       <button id="accountBtn" class="g-avatar" type="button" aria-label="Account" aria-haspopup="true" aria-expanded="false" title="Account">N</button>
-      <div id="accountPanel" class="g-panel g-account-panel" hidden role="menu" aria-label="Account">
+      <div id="accountPanel" class="g-panel g-account-panel" hidden role="group" aria-label="Account">
         <div class="g-avatar g-avatar-big" id="accountAvatar">N</div>
         <p class="g-account-name" id="accountName">Nexus user</p>
         <p class="small muted">Signed in to Nexus 2.0</p>
@@ -115,15 +119,18 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
     </div>
   </div>
 </header>
-<div id="tickerStrip" class="ticker-strip" aria-label="Market ticker"><div class="ticker-track" id="tickerTrack">Loading markets…</div></div>
-<div id="systemBar" class="system-bar"><span id="sysClock"></span><button type="button" id="todayPill" class="auto-pill today-pill" aria-label="Today" hidden></button><button type="button" id="holidayPill" class="auto-pill holiday-pill" aria-label="Holiday" hidden></button><button type="button" id="marketBadge" class="auto-pill market-badge" aria-label="Market status" hidden></button><span id="sysOnline"></span><span id="sysStreak"></span></div>
+<div id="tickerStrip" class="ticker-strip" role="region" aria-label="Market ticker"><div class="ticker-track" id="tickerTrack">Loading markets…</div></div>
+<div id="systemBar" class="system-bar"><span id="sysClock"></span><button type="button" id="todayPill" class="auto-pill today-pill" hidden></button><button type="button" id="holidayPill" class="auto-pill holiday-pill" hidden></button><button type="button" id="marketBadge" class="auto-pill market-badge" hidden></button><span id="sysOnline"></span><span id="sysStreak"></span></div>
+<div id="megaCrumbs" class="mega-crumbs" role="group" aria-label="Quick jump"></div>
 <div id="specialDayBanner" class="special-day-banner" hidden></div>
 
 <main id="main" class="app-main">
 
   <section class="hero" id="search">
     <p id="greeting" class="g-greeting president-greeting"></p>
-    <h1 class="g-logo" id="nexusLogo" aria-label="Nexus" role="button" tabindex="0" title="Click to cycle the doodle"><span class="gl-letter gl-blue">N</span><span class="gl-letter gl-red">E</span><span class="gl-letter gl-yellow">X</span><span class="gl-letter gl-blue">U</span><span class="gl-letter gl-green">S</span><span class="president-reg" aria-hidden="true">®</span><span class="g-logo-badge">2.0</span></h1>
+    <h1 class="g-logo" id="nexusLogo" tabindex="0" title="Click to cycle the doodle"><span class="gl-letter gl-blue">N</span><span class="gl-letter gl-red">E</span><span class="gl-letter gl-yellow">X</span><span class="gl-letter gl-blue">U</span><span class="gl-letter gl-green">S</span><span class="president-reg" aria-hidden="true">®</span><span class="g-logo-badge">2.0</span></h1>
+<script>/* Custom logo pre-paint (CLS-safe: logo box height is reserved) */
+try{var __logo=sessionStorage.getItem("nexus2-logo-session")?JSON.parse(localStorage.getItem(sessionStorage.getItem("nexus2-logo-session"))||"null"):null;if(__logo&&(__logo.text||__logo.emoji||__logo.image)){var __h=document.getElementById("nexusLogo");__h.dataset.defaultHtml=__h.innerHTML;__h.innerHTML="";if(__logo.image){var __img=document.createElement("img");__img.src=__logo.image;__img.alt=__logo.text||"Nexus";__img.className="g-logo-custom-img";__h.appendChild(__img);}var __t=document.createElement("span");__t.textContent=(__logo.emoji?__logo.emoji+" ":"")+(__logo.text||"");if(__logo.color)__t.style.color=__logo.color;__h.appendChild(__t);}}catch(e){}</script>
     <div class="g-doodle-wrap">
       <button type="button" id="doodleBtn" class="g-doodle" title="Today's doodle" aria-label="Today's Nexus doodle"></button>
       <p class="g-doodle-caption"><span id="doodleCaption">Today&rsquo;s doodle</span>
@@ -155,15 +162,16 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
       <button type="submit" class="g-search-submit president-submit" aria-label="Search">Search</button>
       <div id="autocomplete" class="g-autocomplete" hidden role="listbox" aria-label="Search suggestions"></div>
     </form>
-    <div class="president-pills" aria-label="Quick actions">
+    <div class="president-pills" role="group" aria-label="Quick actions">
       <button type="button" id="presidentDoodlePill" class="president-pill president-pill-round" title="Today's doodle" aria-label="Today's doodle">❄️</button>
       <a class="president-pill" href="/tools"><span aria-hidden="true">🎨</span> Create images</a>
       <button type="button" id="presidentAskFiles" class="president-pill"><span aria-hidden="true">📎</span> Ask about files</button>
       <input id="presidentFile" type="file" accept=".txt,.md,.csv,.json,.html,.log,text/*" hidden aria-label="Choose a file to ask Nexus AI about">
       <button type="button" id="presidentBrainstorm" class="president-pill"><span aria-hidden="true">💡</span> Brainstorm</button>
       <button type="button" id="luckyBtn" class="president-pill">I&rsquo;m Feeling Lucky</button>
+      <button type="button" id="megaRouletteBtn" class="g-btn" title="Spin for a random Nexus tool, game, or section">🎰 Roulette</button>
       <a class="president-pill" href="/thoughtmap"><span aria-hidden="true">🧠</span> 4D Thought-Map</a>
-      <a class="president-pill" href="#quantum"><span aria-hidden="true">⚛️</span> Quantum — 24995</a>
+      <a class="president-pill" href="#quantum"><span aria-hidden="true">⚛️</span> Quantum — 25006</a>
       <a class="president-pill" href="/flagship"><span aria-hidden="true">🚀</span> Flagship 12</a>
       <a class="president-pill" href="/playground"><span aria-hidden="true">🪐</span> Playground 10</a>
       <a class="president-pill" href="/reality"><span aria-hidden="true">🌌</span> Reality Simulator</a>
@@ -171,8 +179,8 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
       <a class="president-pill" href="/game"><span aria-hidden="true">🏎️</span> Drift Racer</a>
       <a class="president-pill" href="/stocks"><span aria-hidden="true">📈</span> Stocks</a>
     </div>
-    <div id="fsResonanceHome" class="fs-home" aria-label="Neural Resonance"></div>
-    <div id="fsOrganismHome" class="fs-home" aria-label="Living Organism"></div>
+    <div id="fsResonanceHome" class="fs-home" role="region" aria-label="Neural Resonance"></div>
+    <div id="fsOrganismHome" class="fs-home" role="region" aria-label="Living Organism"></div>
     <div class="g-search-buttons president-search-buttons">
       <button type="button" id="nexusSearchBtn" class="g-btn">Nexus Search</button>
     </div>
@@ -187,6 +195,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
       <button type="button" class="g-tab" data-gtab="news">News</button>
       <button type="button" class="g-tab" data-gtab="images">Images</button>
       <button type="button" class="g-tab" data-gtab="shopping">Shopping</button>
+      <button type="button" class="g-tab" data-gtab="maps">Maps</button>
       <button type="button" class="g-tab" data-gtab="shortvideos">Short videos</button>
       <span class="g-more-wrap"><button type="button" class="g-tab" id="gMoreBtn" aria-haspopup="true">More ▾</button>
         <span id="gMoreMenu" class="g-more-menu" hidden>
@@ -200,7 +209,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
     <div id="results" class="results"></div>
     <details class="president-more">
       <summary>More Nexus tools</summary>
-    <div class="nx-toolbar" aria-label="Nexus workspace tools">
+    <div class="nx-toolbar" role="group" aria-label="Nexus workspace tools">
       <button type="button" class="g-btn" id="splitBtn" aria-pressed="false">◧ Split screen</button>
       <button type="button" class="g-btn" id="readingBtn">🔖 Reading list</button>
       <button type="button" class="g-btn" id="pomoBtn">🍅 Pomodoro</button>
@@ -211,7 +220,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
       <button type="button" class="g-btn" id="focusBtn" aria-pressed="false">🎯 Focus</button>
     </div>
     <p id="lensMsg" class="results-meta" style="text-align:center"></p>
-    <div id="shortcuts" class="g-shortcuts" aria-label="Shortcuts"></div>
+    <div id="shortcuts" class="g-shortcuts" role="group" aria-label="Shortcuts"></div>
     <div id="weekendBar" class="weekend-bar" hidden aria-label="Weekend entertainment shortcuts">
       <strong id="weekendBarTitle">🌴 Weekend mode</strong>
       <a href="#media">▶ Media</a><a href="/game">🏎 Racing</a>
@@ -220,14 +229,14 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
       <button type="button" id="weekendGames">🎮 Mini-games</button>
       <a href="https://www.youtube.com" rel="noopener">YouTube</a>
     </div>
-    <div class="suggestions" aria-label="Suggested searches">
+    <div class="suggestions" role="group" aria-label="Suggested searches">
       <span>Try:</span>
       <button type="button" data-query="Latest technology news">Technology</button>
       <button type="button" data-query="NVDA KLAC stock today">Markets</button>
       <button type="button" data-query="Popular science discoveries">Science</button>
       <button type="button" data-query="Best movies to watch">Movies</button>
     </div>
-    <div class="search-chips" role="tablist" aria-label="Search type">
+    <div class="search-chips" role="group" aria-label="Search type">
       <button type="button" class="g-chip active" data-search-chip="all">All</button>
       <button type="button" class="g-chip" data-search-chip="images">Images</button>
       <button type="button" class="g-chip" data-search-chip="news">News</button>
@@ -235,23 +244,23 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
       <button type="button" class="g-chip" data-search-chip="code">Code</button>
       <label class="g-chip ai-summary-toggle"><input type="checkbox" id="aiSummaryToggle" style="width:auto"> ✨ AI Summary</label>
     </div>
-    <div class="search-modifiers" aria-label="Search modifiers">
+    <div class="search-modifiers" role="group" aria-label="Search modifiers">
       <label><input type="checkbox" id="modDay" style="width:auto"> Past 24h</label>
       <label><input type="checkbox" id="modPdf" style="width:auto"> PDFs only</label>
       <label><input type="checkbox" id="modReddit" style="width:auto"> Reddit</label>
     </div>
-    <div class="trending-row" aria-label="Trending searches"><span>🔥 Trending:</span><span id="trendingPills"></span></div>
+    <div class="trending-row" role="group" aria-label="Trending searches"><span>🔥 Trending:</span><span id="trendingPills"></span></div>
     </details>
     <div class="president-facility-head"><h2>The NEXUS® Facility</h2><p>Sim-game campus in a search engine — tap a person, go first-person: drive cars 🚗, fly drone 🛸, enter buildings/house 🏠, launch rocket 🚀 to Moon/Mars. Weather, quests, map in its header/HUD.</p></div>
-    <div id="nexusFacility" aria-label="NEXUS facility"></div>
+    <div id="nexusFacility" role="region" aria-label="NEXUS facility"></div>
   </section>
 
   <section class="quantum-section" id="quantum" aria-labelledby="quantumTitle">
     <div class="quantum-head">
-      <h2 id="quantumTitle">⚛️ Quantum — 24995</h2>
-      <p>24995 tools, games, themes and explorers — your 120 + 24875 more, including hidden secrets, flagship, playground, Reality Simulator, Nexus Store, unlimited API keys, Nexus Anti-Abuse, the Facility Interactive World (cars, drone, interiors, rocket to Moon/Mars, house, weather, sim-life) and Nexus Stocks. Tap one — everything runs right here.</p>
+      <h2 id="quantumTitle">⚛️ Quantum — 25006</h2>
+      <p>25006 tools, games, themes and explorers — your 120 + 24886 more, including hidden secrets, flagship, playground, Reality Simulator, Nexus Store, unlimited API keys, Nexus Anti-Abuse, the Facility Interactive World (cars, drone, interiors, rocket to Moon/Mars, house, weather, sim-life) and Nexus Stocks. Tap one — everything runs right here.</p>
     </div>
-    <div id="nexusQuantum" aria-label="Quantum tools"></div>
+    <div id="nexusQuantum" role="region" aria-label="Quantum tools"></div>
   </section>
 
   <section class="network-section" id="discover" aria-labelledby="discoverTitle">
@@ -262,7 +271,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
       </div>
       <span class="network-status"><span class="live-dot"></span> Fresh for you</span>
     </div>
-    <div class="g-chips" id="discoverChips" role="tablist" aria-label="Discover topics">
+    <div class="g-chips" id="discoverChips" role="group" aria-label="Discover topics">
       <button type="button" class="g-chip active" data-discover="top news today">News</button>
       <button type="button" class="g-chip" data-discover="latest technology news">Tech</button>
       <button type="button" class="g-chip" data-discover="stock market NVDA KLAC today">Markets</button>
@@ -334,7 +343,7 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
       <div class="media-stage" id="mediaStage">
         <video id="mediaVideo" controls playsinline hidden></video>
         <img id="mediaImage" alt="Media image" hidden>
-        <iframe id="mediaFrame" title="Media embed" allow="autoplay; encrypted-media; fullscreen" allowfullscreen hidden></iframe>
+        <iframe id="mediaFrame" title="Media embed" allow="autoplay; encrypted-media; fullscreen" hidden></iframe>
         <div class="media-empty" id="mediaEmpty">
           <span class="media-empty-icon" aria-hidden="true">▶</span>
           <p>Paste a YouTube, Vimeo, MP4 or MP3 link below — or add files from your device.</p>
@@ -342,8 +351,8 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
       </div>
       <p class="media-now" id="mediaNow">Nothing playing yet.</p>
       <div class="media-controls">
-        <button class="btn ghost" id="mediaPrev" type="button" title="Previous">⏮</button>
-        <button class="btn ghost" id="mediaNext" type="button" title="Next">⏭</button>
+        <button class="btn ghost" id="mediaPrev" type="button" title="Previous" aria-label="Previous">⏮</button>
+        <button class="btn ghost" id="mediaNext" type="button" title="Next" aria-label="Next">⏭</button>
         <button class="btn ghost" id="mediaLoop" type="button" aria-pressed="false" title="Loop">🔁 Loop</button>
         <button class="btn ghost" id="mediaShuffle" type="button" aria-pressed="false" title="Shuffle">🔀 Shuffle</button>
         <label class="small muted">Speed
@@ -387,20 +396,39 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
     <div style="height:14px"></div>
     <div class="grid">
       <div class="card" data-widget="weather"><h3>Weather</h3>
-        <form id="weatherForm" class="row"><input id="weatherCity" placeholder="City"><button class="btn ghost">Go</button></form>
+        <form id="weatherForm" class="row"><input id="weatherCity" placeholder="City" aria-label="Weather city"><button class="btn ghost">Go</button></form>
         <p id="weatherOut" class="muted"></p>
       </div>
       <div class="card" data-widget="stocks"><h3>Stocks</h3>
-        <form id="stockForm" class="row"><input id="stockSym" placeholder="Symbol e.g. AAPL.US"><button class="btn ghost">Look up</button></form>
+        <form id="stockForm" class="row"><input id="stockSym" placeholder="Symbol e.g. AAPL.US" aria-label="Stock symbol"><button class="btn ghost">Look up</button></form>
         <div id="stockOut" class="muted">Loading NVDA / KLAC…</div>
         <canvas id="spark" width="520" height="110" style="width:100%"></canvas>
       </div>
       <div class="card" data-widget="customize"><h3>Customize</h3>
         <div class="row"><button class="btn ghost" id="dashTheme" type="button">Light/dark</button>
-          <select id="accentSel"><option value="#3f8cff">Blue</option><option value="#7c5cff">Purple</option><option value="#00b894">Green</option><option value="#ff7a45">Orange</option><option value="#ff4d8d">Pink</option></select>
-          <select id="wallSel"><option value="">Default wallpaper</option><option value="linear-gradient(135deg,#0b2a5b,#3b0f5c)">Nebula</option><option value="linear-gradient(135deg,#06281d,#0b3b5c)">Ocean</option><option value="linear-gradient(135deg,#3b1503,#5c0f2e)">Sunset</option><option value="linear-gradient(135deg,#111,#26324a)">Graphite</option></select>
+          <select id="accentSel" aria-label="Accent color"><option value="#3f8cff">Blue</option><option value="#7c5cff">Purple</option><option value="#00b894">Green</option><option value="#ff7a45">Orange</option><option value="#ff4d8d">Pink</option></select>
+          <select id="wallSel" aria-label="Wallpaper"><option value="">Default wallpaper</option><option value="linear-gradient(135deg,#0b2a5b,#3b0f5c)">Nebula</option><option value="linear-gradient(135deg,#06281d,#0b3b5c)">Ocean</option><option value="linear-gradient(135deg,#3b1503,#5c0f2e)">Sunset</option><option value="linear-gradient(135deg,#111,#26324a)">Graphite</option></select>
         </div>
         <p class="small muted">Show widgets:</p><div id="widgetToggles" class="row"></div>
+      </div>
+      <div class="card" data-widget="logo" id="logoCard"><h3>🎨 Logo changer</h3>
+        <div id="logoPreview" class="logo-preview" aria-label="Logo preview">NEXUS®</div>
+        <label class="small muted" for="logoText">Custom text</label>
+        <input id="logoText" maxlength="24" placeholder="NEXUS®">
+        <div class="row" style="margin-top:8px">
+          <input id="logoEmoji" maxlength="4" placeholder="Emoji 🦊" aria-label="Logo emoji" style="flex:1">
+          <input id="logoColor" type="color" value="#8ab4f8" aria-label="Logo color" style="width:56px;height:42px;padding:2px">
+        </div>
+        <label class="small muted" for="logoImageUrl">Image URL</label>
+        <input id="logoImageUrl" type="url" placeholder="https://…/logo.png">
+        <label class="btn ghost" style="margin-top:8px;display:inline-block">Upload image
+          <input id="logoImageFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+        </label>
+        <div class="row" style="margin-top:10px">
+          <button class="btn" type="button" id="logoSave">Save logo</button>
+          <button class="btn ghost" type="button" id="logoReset">Reset to NEXUS®</button>
+        </div>
+        <p id="logoMsg" class="small muted">Per-account: saved for your signed-in account in this browser. Guests and everyone else keep default NEXUS®.</p>
       </div>
     </div>
   </section>
@@ -416,8 +444,8 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
     <div class="card">
       <div class="chat" id="chat"><div class="bubble ai">Hi — ask me anything.</div></div>
       <form id="aiForm" class="row" style="margin-top:12px">
-        <input id="aiInput" placeholder="Message Nexus AI®…" required>
-        <button class="btn ghost" type="button" id="voiceBtn" title="Voice input">🎤</button>
+        <input id="aiInput" placeholder="Message Nexus AI®…" aria-label="Message Nexus AI" required>
+        <button class="btn ghost" type="button" id="voiceBtn" title="Voice input" aria-label="Voice input">🎤</button>
         <button class="btn">Send</button>
       </form>
       <label class="small muted"><input type="checkbox" id="ttsToggle" style="width:auto"> Speak AI replies</label>
@@ -652,24 +680,52 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
   <p>Nexus is provided as-is for personal use. Search results, AI answers, weather and stock data come from third-party sources and may be wrong — check important facts before acting on them. Don’t use Nexus to break the law or other services’ rules. Features may change or stop working if a free upstream service changes.</p></div>
 </div>
 
-<script src="/embed.js"></script>
-<script src="/app.js"></script>
-<script src="/mega-core.js"></script>
-<script src="/mega-search.js"></script>
-<script src="/mega-ai.js"></script>
-<script src="/mega-apps.js"></script>
-<script src="/mega-fun.js"></script>
-<script src="/ultra.js"></script>
-<script src="/galaxy.js"></script>
-<script src="/city.js"></script>
-<script src="/facility.js"></script>
-<script src="/president.js"></script>
-<script src="/edge.js"></script>
-<script src="/chameleon.js"></script>
-<script src="/secrets.js"></script>
-<script src="/flagship-core.js"></script>
-<script src="/flagship-mind.js"></script>
-<script src="/flagship-life.js"></script>
+<script src="/embed.js" defer></script>
+<script src="/app.js" defer></script>
+<script src="/mega-core.js" defer></script>
+<script src="/mega-search.js" defer></script>
+<script src="/president.js" defer></script>
+<script src="/edge.js" defer></script>
+<script src="/flagship-core.js" defer></script>
+<script>
+/* Lazy packs: heavy below-fold/feature scripts load on idle, when their
+   section nears the screen, or on first interaction — whichever is first.
+   Order is preserved; every feature still arrives. */
+(function () {
+  var files = ["/mega-ai.js","/mega-apps.js","/mega-fun.js","/ultra.js","/galaxy.js","/city.js","/facility.js","/chameleon.js","/secrets.js","/flagship-mind.js","/flagship-life.js"];
+  var started = false;
+  window.loadNexusPacks = function () {
+    if (started) return window.__nexusPacksPromise;
+    started = true;
+    window.__nexusPacksPromise = files.reduce(function (chain, src) {
+      return chain.then(function () {
+        return new Promise(function (resolve) {
+          var sc = document.createElement("script");
+          sc.src = src; sc.onload = resolve; sc.onerror = resolve;
+          document.body.appendChild(sc);
+        });
+      });
+    }, Promise.resolve());
+    return window.__nexusPacksPromise;
+  };
+  function arm() {
+    if ("requestIdleCallback" in window) requestIdleCallback(function () { window.loadNexusPacks(); }, { timeout: 3000 });
+    else setTimeout(window.loadNexusPacks, 2500);
+    ["pointerdown", "keydown", "touchstart"].forEach(function (ev) {
+      addEventListener(ev, function () { window.loadNexusPacks(); }, { once: true, passive: true });
+    });
+    var fac = document.getElementById("nexusFacility");
+    if (fac && "IntersectionObserver" in window) {
+      var io = new IntersectionObserver(function (es) {
+        if (es.some(function (e) { return e.isIntersecting; })) { io.disconnect(); window.loadNexusPacks(); }
+      }, { rootMargin: "800px" });
+      io.observe(fac);
+    }
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", arm);
+  else arm();
+})();
+</script>
 <script>
 /* Quantum packs lazy-load (keeps homepage fast): load when section nears screen or on demand */
 window.loadQuantum = function () {

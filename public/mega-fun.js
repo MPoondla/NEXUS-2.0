@@ -667,13 +667,13 @@
       <span id="petFace" style="display:inline-block">${escF(store("nexus2-pet-emoji", "🦊"))}</span>`;
     document.body.appendChild(petEl);
     petBubble = q("#petBubble", petEl); petFace = q("#petFace", petEl);
-    petEl.style.left = Math.max(10, rnd(Math.max(60, innerWidth - 120))) + "px";
+    petEl.dataset.x = Math.max(10, rnd(Math.max(60, innerWidth - 120))); petEl.style.transform = "translateX(" + petEl.dataset.x + "px)";
     const stroll = () => {
       if (!petEl || petEl.style.display === "none") return;
-      const cur = parseFloat(petEl.style.left) || 10;
+      const cur = parseFloat(petEl.dataset.x) || 10;
       const nextX = Math.max(8, Math.min(innerWidth - 64, cur + (Math.random() * 420 - 210)));
       petFace.style.transform = nextX < cur ? "scaleX(-1)" : "scaleX(1)";
-      petEl.style.left = nextX + "px";
+      petEl.dataset.x = nextX; petEl.style.transform = "translateX(" + nextX + "px)";
     };
     petWalk = setInterval(stroll, 4200);
     petEl.addEventListener("click", () => {

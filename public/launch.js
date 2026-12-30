@@ -105,7 +105,7 @@
       '<p class="nx-launch-sub">Search engines show you links. Nexus lets you <b>play with the answer</b> — build apps from a sentence, ' +
       "debate two AIs, bend timelines, find 132 secret features. Free, dark, and you can try it all as a guest.</p>" +
       '<div class="nx-launch-counters">' +
-      '<div class="nx-launch-counter"><b data-count="24995">0</b><span>updates &amp; tools</span></div>' +
+      '<div class="nx-launch-counter"><b data-count="25006">0</b><span>updates &amp; tools</span></div>' +
       '<div class="nx-launch-counter"><b data-count="132">0</b><span>secret features</span></div>' +
       '<div class="nx-launch-counter"><b data-count="12">0</b><span>flagship features</span></div>' +
       '<div class="nx-launch-counter"><b>∞</b><span>free API keys, unlimited</span></div></div>' +
@@ -153,6 +153,14 @@
     document.querySelectorAll("#logout,[data-owner-only]").forEach(function (el) { el.style.display = "none"; });
   }
   function guestBanner() {
+    var existing = document.getElementById("nxLaunchBanner");
+    if (existing) {
+      var x = existing.querySelector(".nx-launch-x");
+      if (x) x.addEventListener("click", function () {
+        sessionStorage.setItem("nx-launch-banner-dismissed", "1"); existing.remove();
+      });
+      return;
+    }
     if (sessionStorage.getItem("nx-launch-banner-dismissed")) return;
     var invited = /[?&]ref=invite\b/.test(location.search);
     var bar = document.createElement("div");

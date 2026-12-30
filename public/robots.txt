@@ -14,3 +14,4 @@ Disallow: /captains-bridge
 Disallow: /treasure-room-13
 
 Sitemap: https://nexus-2-0-xwhb.onrender.com/sitemap.xml
+Sitemap: https://nexus-2-0-xwhb.onrender.com/sitemap-index.xml

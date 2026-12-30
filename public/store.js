@@ -19,7 +19,7 @@
   var PRODUCTS = [
     P("api-keys", "Nexus API Keys — Unlimited", "api", "🔑", "#1d2b4d", "#0f5132", "Free keys that work on any website or app, CORS open.", 5.0, 100, "Popular", "/developers", "Get free key", "Generate a key and call Nexus AI® from anywhere — streaming, multi-model routing and live web search built in. 100% free, forever.", ["Restock: mint 5 fresh keys in one click", "Standard + Power free tiers, no card ever", "curl, JavaScript and Python examples included"]),
     P("nexus-2-0", "Nexus 2.0", "packs", "🌐", "#1d2b4d", "#123524", "The whole thing: search, AI, Facility, Galaxy, doodles.", 5.0, 99, "Flagship", "/", "Open free", "Nexus 2.0 itself — Google-style dark homepage with clickable holiday doodles, working search, one Nexus AI®, the animated Facility and Galaxy, and every pack in this store inside it.", ["Dark Google-style homepage, doodles included", "Search opens real sites in the same tab, like Google or Bing", "Free public API, no payment ever"]),
-    P("quantum-24k", "Quantum 24,995 Pack", "packs", "⚛️", "#2a1d4d", "#4d1d3a", "The full Quantum tool universe, searchable in one place.", 4.9, 98, "Popular", "/#quantum", "Open free", "24,995 searchable tools and features generated and hand-built across the Quantum packs — calculators, converters, games, generators and more, all inside Nexus.", ["Search any tool by name from the homepage", "Every tool runs instantly, nothing to install", "New packs keep landing — still free"]),
+    P("quantum-24k", "Quantum 25,006 Pack", "packs", "⚛️", "#2a1d4d", "#4d1d3a", "The full Quantum tool universe, searchable in one place.", 4.9, 98, "Popular", "/#quantum", "Open free", "25,006 searchable tools and features generated and hand-built across the Quantum packs — calculators, converters, games, generators and more, all inside Nexus.", ["Search any tool by name from the homepage", "Every tool runs instantly, nothing to install", "New packs keep landing — still free"]),
     P("flagship-12", "Flagship 12", "packs", "🚀", "#123524", "#1d2b4d", "Neural Resonance, Micro-Apps, Chrono-Search and 9 more.", 4.9, 96, "New", "/flagship", "Open free", "The twelve flagship features: zero-input search, live micro-apps, time-travel search, debate colliders, synesthesia, hive-mind, self-mutating UI, parallel universes, ghost trails, reality-stitcher, reverse-search and the living organism.", ["12 full interactive experiences on one page", "Powered by one Nexus AI®", "Dark everywhere, free forever"]),
     P("playground-10", "Playground 10", "packs", "🪐", "#3a2a10", "#2a1d4d", "Ten playful AI experiments to poke, bend and break.", 4.8, 90, "", "/playground", "Open free", "A sandbox of ten interactive AI toys and experiments — the fun wing of Nexus, built for curiosity.", ["10 hands-on experiments", "No sign-up, no install", "Pairs perfectly with Flagship 12"]),
     P("reality-sim", "Reality Simulator", "packs", "🦋", "#0d3b4c", "#123524", "Butterfly effect + explorable 3D worlds. Change one thing…", 4.9, 94, "New", "/reality", "Open free", "Nudge a single choice and watch the ripples spread through simulated timelines, then step inside explorable 3D worlds. Clearly labeled simulation — endlessly fun.", ["Butterfly-effect timeline simulator", "Explorable 3D worlds in the browser", "Every outcome is a simulation, honestly labeled"]),
@@ -128,17 +128,17 @@
   }
 
   function cardHtml(p) {
-    var badge = p.badge ? '<span class="card-badge' + (p.concept ? " concept" : "") + '">' + esc(p.badge) + "</span>" : "";
+    var badge = p.badge ? '<span aria-hidden="true" class="card-badge' + (p.concept ? " concept" : "") + '">' + esc(p.badge) + "</span>" : "";
     var price = p.concept ? '<span class="price concept-price">Concept — not for sale</span>' : '<span class="price">Free</span>';
     var action = p.concept
       ? '<button type="button" class="btn ghost small" data-detail="' + p.id + '">View concept</button>'
       : '<button type="button" class="btn primary small" data-add="' + p.id + '">Add to cart</button>';
     return '<article class="card">' +
-      '<button type="button" class="card-visual" data-detail="' + p.id + '" style="--g1:' + p.g1 + ";--g2:" + p.g2 + '" aria-label="View ' + esc(p.name) + '">' +
+      '<button type="button" class="card-visual" data-detail="' + p.id + '" aria-label="' + (p.badge ? esc(p.badge) + " " : "") + "View " + esc(p.name) + '" style="--g1:' + p.g1 + ";--g2:" + p.g2 + '">' +
         badge + '<span aria-hidden="true">' + p.icon + "</span></button>" +
       '<button type="button" class="card-wish" data-wish="' + p.id + '" aria-pressed="' + inWish(p.id) + '" aria-label="' + (inWish(p.id) ? "Remove " : "Add ") + esc(p.name) + (inWish(p.id) ? " from" : " to") + ' wishlist">' + (inWish(p.id) ? "❤️" : "🤍") + "</button>" +
       '<div class="card-body"><p class="card-cat">' + esc(catLabel(p.cat)) + "</p>" +
-      '<h3 class="card-name"><button type="button" data-detail="' + p.id + '">' + esc(p.name) + "</button></h3>" +
+      '<h2 class="card-name"><button type="button" data-detail="' + p.id + '">' + esc(p.name) + "</button></h2>" +
       '<p class="stars" role="img" aria-label="Rated ' + p.rating.toFixed(1) + ' out of 5 (showcase score)">' + stars(p.rating) + "</p>" +
       '<p class="card-tag">' + esc(p.tag) + "</p>" +
       '<div class="card-foot">' + price + action + "</div></div></article>";
@@ -159,7 +159,7 @@
     els.heroCards.innerHTML = featured.map(function (p) {
       return '<button type="button" class="hero-card" data-detail="' + p.id + '">' +
         '<span class="hc-icon" style="--g1:' + p.g1 + ";--g2:" + p.g2 + '" aria-hidden="true">' + p.icon + "</span>" +
-        "<span><h3>" + esc(p.name) + "</h3><p>" + esc(p.tag) + "</p></span>" +
+        "<span><h2 class=\"sub-h\">" + esc(p.name) + "</h2><p>" + esc(p.tag) + "</p></span>" +
         '<span class="hc-price">Free</span></button>';
     }).join("");
   }
@@ -235,7 +235,7 @@
       ? '<p>Concept showcase — not for sale</p>'
       : '<p>Free forever · <a href="' + p.href + '">' + esc(p.cta) + " →</a></p>";
     return '<div class="line"><span class="line-icon" style="--g1:' + p.g1 + ";--g2:" + p.g2 + '" aria-hidden="true">' + p.icon + "</span>" +
-      '<div class="line-main"><h3>' + esc(p.name) + "</h3>" + link + controls + "</div>" +
+      '<div class="line-main"><h2 class="sub-h">' + esc(p.name) + "</h2>" + link + controls + "</div>" +
       '<button type="button" class="line-remove" data-remove="' + p.id + '" aria-label="Remove ' + esc(p.name) + '">✕</button></div>';
   }
 
@@ -250,7 +250,7 @@
     if (state.getAll) {
       var ids = Object.keys(cart);
       els.drawerBody.innerHTML =
-        '<div class="getall-note"><h3>🎉 It\'s all yours — $0.00</h3>' +
+        '<div class="getall-note"><h2 class="sub-h">🎉 It\'s all yours — $0.00</h2>' +
         "<p>No payment step, because everything in Nexus is free forever. Open each item below whenever you're ready; they stay free whether they're in your cart or not.</p></div>" +
         ids.map(function (id) { return lineHtml(byId[id], "getall"); }).join("") +
         '<button type="button" class="btn ghost wide" id="backToCart">← Back to cart</button>';
@@ -261,14 +261,14 @@
       var cids = Object.keys(cart);
       els.drawerBody.innerHTML = cids.length
         ? cids.map(function (id) { return lineHtml(byId[id], "cart"); }).join("")
-        : '<div class="drawer-empty"><p aria-hidden="true">🛒</p><h3>Your cart is empty</h3><p>Everything here is free — go fill it up.</p></div>';
+        : '<div class="drawer-empty"><p aria-hidden="true">🛒</p><h2 class="sub-h">Your cart is empty</h2><p>Everything here is free — go fill it up.</p></div>';
       $("drawerTotal").textContent = "$0.00 · Free";
       $("getAllBtn").disabled = cids.length === 0;
       $("clearCartBtn").disabled = cids.length === 0;
     } else {
       els.drawerBody.innerHTML = wishlist.length
         ? wishlist.map(function (id) { return lineHtml(byId[id], "wish"); }).join("")
-        : '<div class="drawer-empty"><p aria-hidden="true">🤍</p><h3>No wishlist yet</h3><p>Tap the heart on any product to save it here — merch concepts welcome.</p></div>';
+        : '<div class="drawer-empty"><p aria-hidden="true">🤍</p><h2 class="sub-h">No wishlist yet</h2><p>Tap the heart on any product to save it here — merch concepts welcome.</p></div>';
     }
   }
 

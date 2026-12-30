@@ -462,11 +462,14 @@
   safe("roulette", () => {
     const lucky = q1("#luckyBtn");
     if (!lucky) return;
-    const btn = document.createElement("button");
-    btn.type = "button"; btn.id = "megaRouletteBtn"; btn.className = "g-btn";
-    btn.textContent = "🎰 Roulette";
-    btn.title = "Spin for a random Nexus tool, game, or section";
-    lucky.after(btn);
+    let btn = q1("#megaRouletteBtn");
+    if (!btn) {
+      btn = document.createElement("button");
+      btn.type = "button"; btn.id = "megaRouletteBtn"; btn.className = "g-btn";
+      btn.textContent = "🎰 Roulette";
+      btn.title = "Spin for a random Nexus tool, game, or section";
+      lucky.after(btn);
+    }
 
     function pool() {
       const items = [], seen = new Set();

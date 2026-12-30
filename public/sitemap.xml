@@ -1,14 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://nexus-2-0-xwhb.onrender.com/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
-  <url><loc>https://nexus-2-0-xwhb.onrender.com/why</loc><changefreq>weekly</changefreq><priority>0.9</priority></url>
-  <url><loc>https://nexus-2-0-xwhb.onrender.com/story</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://nexus-2-0-xwhb.onrender.com/flagship</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://nexus-2-0-xwhb.onrender.com/playground</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://nexus-2-0-xwhb.onrender.com/reality</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>
-  <url><loc>https://nexus-2-0-xwhb.onrender.com/store</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
-  <url><loc>https://nexus-2-0-xwhb.onrender.com/developers</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
-  <url><loc>https://nexus-2-0-xwhb.onrender.com/stocks</loc><changefreq>daily</changefreq><priority>0.8</priority></url>
-  <url><loc>https://nexus-2-0-xwhb.onrender.com/game</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
-  <url><loc>https://nexus-2-0-xwhb.onrender.com/thoughtmap</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
-</urlset>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap><loc>https://nexus-2-0-xwhb.onrender.com/sitemap-pages.xml</loc></sitemap>
+  <sitemap><loc>https://nexus-2-0-xwhb.onrender.com/sitemap-tools.xml</loc></sitemap>
+  <sitemap><loc>https://nexus-2-0-xwhb.onrender.com/sitemap-apps.xml</loc></sitemap>
+  <sitemap><loc>https://nexus-2-0-xwhb.onrender.com/sitemap-stocks.xml</loc></sitemap>
+  <sitemap><loc>https://nexus-2-0-xwhb.onrender.com/sitemap-images.xml</loc></sitemap>
+  <sitemap><loc>https://nexus-2-0-xwhb.onrender.com/sitemap-videos.xml</loc></sitemap>
+  <sitemap><loc>https://nexus-2-0-xwhb.onrender.com/sitemap-video.xml</loc></sitemap>
+</sitemapindex>
