@@ -77,12 +77,24 @@
   </section>
 
   <section class="edge-card">
+    <h2>Gemini + OpenAI models</h2>
+    <p class="edge-muted">Add <code>GEMINI_API_KEY</code> and/or <code>OPENAI_API_KEY</code> in <b>Render → Environment</b> (never paste keys into Nexus or GitHub). <code>GOOGLE_GENERATIVE_AI_API_KEY</code> also works as a Gemini fallback name. Nexus discovers the models available to each key automatically; public Nexus AI stays one assistant with no model picker.</p>
+    <p class="edge-muted" id="geminiStatus">Gemini configured: checking…</p><p class="edge-muted" id="openaiStatus">OpenAI configured: checking…</p>
+    <div class="edge-row"><button id="loadGeminiModels" class="edge-btn ghost" type="button">List Gemini models (admin)</button><button id="loadOpenaiModels" class="edge-btn ghost" type="button">List OpenAI models (admin)</button><span class="edge-muted">Unlock admin above first.</span></div>
+    <div id="geminiModels" style="margin-top:10px"></div>
+  </section>
+
+  <section class="edge-card">
     <h2>Endpoints</h2>
     <table class="edge-table">
       <thead><tr><th>Endpoint</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td><code>POST /api/v1/chat</code></td><td>Chat with the multi-model router. Options: <code>message</code> or <code>messages</code>, <code>model</code> (auto/fast/standard/smart), <code>live_search</code> (true = live web results + cited sources), <code>stream</code> (true = Server-Sent Events), <code>max_tokens</code>.</td></tr>
-        <tr><td><code>GET /api/v1/models</code></td><td>List router models.</td></tr>
+        <tr><td><code>POST /api/v1/chat</code></td><td>Chat with the multi-model router. Options: <code>message</code> or <code>messages</code>, <code>model</code> (auto/fast/standard/smart or <code>gemini:MODEL_ID</code> / <code>openai:MODEL_ID</code> from the models list), <code>live_search</code> (true = live web results + cited sources), <code>stream</code> (true = Server-Sent Events), <code>max_tokens</code>.</td></tr>
+        <tr><td><code>GET /api/v1/models</code></td><td>List Nexus router models plus every Gemini/OpenAI model available to the server keys, with capabilities.</td></tr>
+        <tr><td><code>POST /api/v1/embeddings</code></td><td>Gemini/OpenAI embeddings. Send <code>input</code> (text or array), optional <code>model: "gemini:MODEL_ID"</code>.</td></tr>
+        <tr><td><code>POST /api/v1/images</code></td><td>Gemini/OpenAI image generation/editing. Send <code>prompt</code>, optional <code>image</code>/<code>images</code> data URLs.</td></tr>
+        <tr><td><code>POST /api/v1/audio/speech</code></td><td>Gemini/OpenAI text-to-speech. Send <code>input</code>, optional <code>voice</code>; returns WAV data.</td></tr>
+        <tr><td><code>POST /api/v1/videos</code></td><td>Start Gemini/Veo or OpenAI video generation if available to the key; then poll <code>GET /api/v1/videos/status?operation=…</code>.</td></tr>
         <tr><td><code>GET /api/v1/usage</code></td><td>Your key's usage and free limits.</td></tr>
       </tbody>
     </table>
@@ -256,6 +268,10 @@ for (;;) {
     try {
       const d = await api("/api/admin/status", null, "GET");
       const ind = document.querySelector("#adminConfigured");
+      const gs = document.querySelector("#geminiStatus");
+      if (gs) gs.textContent = d.geminiSetup?.configured ? "Gemini configured: yes — variable GEMINI_API_KEY is set in Render." : "Gemini configured: no — add GEMINI_API_KEY in Render Environment, save, wait for redeploy.";
+      const os = document.querySelector("#openaiStatus");
+      if (os) os.textContent = d.openaiSetup?.configured ? "OpenAI configured: yes — variable OPENAI_API_KEY is set in Render." : "OpenAI configured: no — add OPENAI_API_KEY in Render Environment, save, wait for redeploy.";
       if (ind) ind.textContent = d.adminConfigured ? "Admin configured on server: yes " + (d.admin ? " · You are unlocked." : " · Locked — unlock with the exact NEXUS_ADMIN_PASSWORD from Render Environment.") : "Admin configured on server: NO — set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.";
       if (d.admin) loadAdmin();
       return d;
@@ -271,6 +287,26 @@ for (;;) {
       refreshAdminStatus();
     } catch (err) { adminMsg.textContent = "" + err.message; refreshAdminStatus(); }
   });
+  document.querySelector("#loadGeminiModels").onclick = async () => {
+    const box = document.querySelector("#geminiModels");
+    box.innerHTML = '<p class="edge-muted">Loading models from Gemini…</p>';
+    try {
+      const d = await api("/api/admin/gemini/models?refresh=1", null, "GET");
+      box.innerHTML = d.models.length ? d.models.map((m) =>
+        `<div class="edge-mem-item"><span class="txt"><b>${esc(m.displayName)}</b> <code>gemini:${esc(m.id)}</code><br><span class="edge-muted">${esc((m.capabilities || []).join(", ") || "no routed capability")} · ${esc((m.methods || []).join(", "))}</span></span></div>`).join("")
+        : '<p class="edge-muted">No Gemini models returned for this key.</p>';
+    } catch (e) { box.innerHTML = '<p class="edge-muted">' + esc(e.message) + '</p>'; }
+  };
+  document.querySelector("#loadOpenaiModels").onclick = async () => {
+    const box = document.querySelector("#geminiModels");
+    box.innerHTML = '<p class="edge-muted">Loading models from OpenAI…</p>';
+    try {
+      const d = await api("/api/admin/openai/models?refresh=1", null, "GET");
+      box.innerHTML = d.models.length ? d.models.map((m) =>
+        `<div class="edge-mem-item"><span class="txt"><b>${esc(m.displayName)}</b> <code>openai:${esc(m.id)}</code><br><span class="edge-muted">${esc((m.capabilities || []).join(", ") || "no routed capability")}</span></span></div>`).join("")
+        : '<p class="edge-muted">No OpenAI models returned for this key.</p>';
+    } catch (e) { box.innerHTML = '<p class="edge-muted">' + esc(e.message) + '</p>'; }
+  };
   refreshAdminStatus();
   loadKeys();
 })();

@@ -109,10 +109,10 @@ fetch("/api/me").then((r) => r.json()).then((d) => {
   $("#who").textContent = d.name ? `Signed in as ${d.name}` : "";
   const f = d.features || {};
   const cards = [
-    ["AI", f.groqConfigured ? "Nexus AI connected" : f.localAiConfigured ? "Local AI connected" : "Not configured — add GROQ_API_KEY"],
+    ["AI", f.geminiConfigured && f.openaiConfigured ? "Nexus AI connected (Gemini + OpenAI)" : f.geminiConfigured ? "Nexus AI connected (Gemini)" : f.openaiConfigured ? "Nexus AI connected (OpenAI)" : f.groqConfigured ? "Nexus AI connected" : f.localAiConfigured ? "Local AI connected" : "Not configured — add GEMINI_API_KEY or OPENAI_API_KEY"],
     ["Tools admin", f.adminConfigured ? "Admin password set" : "Set NEXUS_ADMIN_PASSWORD"],
     ["Computer control", f.companionOnline ? "Companion online" : f.companionConfigured ? "Companion offline" : "Set NEXUS_COMPANION_TOKEN"],
-    ["Vision", f.visionConfigured ? "Configured" : "Optional: GROQ_VISION_MODEL"],
+    ["Vision", f.visionConfigured ? "Configured" : "Optional: GEMINI_API_KEY / OPENAI_API_KEY"],
   ];
   $("#statusGrid").innerHTML = cards.map(([t, v]) => `<div class="card"><div class="muted small">${esc(t)}</div><strong>${esc(v)}</strong></div>`).join("");
 }).catch(() => {});
