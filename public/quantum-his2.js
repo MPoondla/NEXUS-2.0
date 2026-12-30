@@ -98,7 +98,7 @@
     var bar = document.createElement("div"); bar.id = "qhis-taskbar";
     bar.innerHTML = '<button type="button" class="qhis-start">🪟 Start</button><span>Nexus 95</span><span class="qhis-clock"></span>';
     var menu = document.createElement("div"); menu.id = "qhis-startmenu"; menu.hidden = true;
-    menu.innerHTML = '<a href="#search">🔍 Search</a><a href="#ai">✦ Nexus AI</a><a href="#quantum">⚛️ Quantum tools</a><a href="/tools">🛠 Tools</a><a href="/game">🏎 Racing game</a>';
+    menu.innerHTML = '<a href="#search">🔍 Search</a><a href="#ai">✦ Nexus AI</a><a href="#quantum">⚛️ Quantum tools</a><a href="/tools">🛠 Tools</a>';
     document.body.appendChild(menu); document.body.appendChild(bar);
     q(bar, ".qhis-start").onclick = function () { menu.hidden = !menu.hidden; };
     menu.addEventListener("click", function () { menu.hidden = true; });

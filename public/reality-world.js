@@ -1,4 +1,4 @@
-/* 🏙️ Living 3D Memory Worlds (Spatial Search).
+/* Living 3D Memory Worlds (Spatial Search).
    Pseudo-3D canvas: perspective projection, ground grid, sky, fog,
    buildings from REAL search results (POST /api/search — never invented
    URLs), hologram signs, portals to related topics (AI via
@@ -16,8 +16,8 @@
     el.innerHTML =
       '<div class="rx-row">' +
         '<input class="rx-input" id="rx-w-q" type="text" maxlength="300" placeholder="A topic to walk through… (e.g. Roman Empire)" aria-label="World topic">' +
-        '<button class="rx-btn" id="rx-w-build" type="button">🏙️ Build world</button>' +
-        '<button class="rx-btn ghost" id="rx-w-share" type="button">🔗 Copy share link</button>' +
+        '<button class="rx-btn" id="rx-w-build" type="button">Build world</button>' +
+        '<button class="rx-btn ghost" id="rx-w-share" type="button">Copy share link</button>' +
       '</div>' +
       '<div class="rx-row" style="margin-top:10px" id="rx-w-examples" aria-label="Example worlds"></div>' +
       '<div class="rx-status" id="rx-w-status" role="status"></div>' +
@@ -49,7 +49,7 @@
     var exWrap = el.querySelector("#rx-w-examples");
     EXAMPLES.forEach(function (ex) {
       var b = document.createElement("button");
-      b.type = "button"; b.className = "rx-chip"; b.textContent = "🏙️ " + ex;
+      b.type = "button"; b.className = "rx-chip"; b.textContent = "" + ex;
       b.addEventListener("click", function () { qEl.value = ex; build(ex); });
       exWrap.appendChild(b);
     });
@@ -101,7 +101,7 @@
 
     function renderTrail() {
       if (!trail.length) { trailEl.innerHTML = ""; return; }
-      trailEl.innerHTML = "🧭 Trail: " + trail.map(function (t, i) {
+      trailEl.innerHTML = "Trail: " + trail.map(function (t, i) {
         return '<button type="button" data-trail="' + i + '">' + RX.esc(t) + "</button>";
       }).join(" → ");
       Array.prototype.forEach.call(trailEl.querySelectorAll("[data-trail]"), function (b) {
@@ -121,7 +121,7 @@
       portalCooldownUntil = Date.now() + 2500;
       panel.hidden = true;
       buildBtn.disabled = true;
-      setStatus("🏙️ Building “" + RX.esc(q) + "” — fetching real search results and related topics…");
+      setStatus("Building “" + RX.esc(q) + "” — fetching real search results and related topics…");
       /* Demo/fallback street immediately; real results replace it. */
       layout(fallbackResults(q), RX.fallbackRelated(q), true);
       startLoop();
@@ -142,7 +142,7 @@
         var related = pair[1] && pair[1].length ? pair[1] : RX.fallbackRelated(q);
         if (results.length) {
           layout(results, related, false);
-          setStatus("✅ World built from <strong>" + results.length + " real search results</strong>" +
+          setStatus("World built from <strong>" + results.length + " real search results</strong>" +
             (pair[1] ? " + AI-suggested portals." : " + fallback portals (AI unavailable).") +
             " Click the world and walk with WASD.");
         } else {
@@ -330,7 +330,7 @@
       ctx.font = "bold " + RX.clamp(rx / 4.4, 10, 17) + "px Arial";
       ctx.textAlign = "center";
       ctx.fillStyle = "hsla(" + p.hue + ",95%,82%," + alpha.toFixed(2) + ")";
-      ctx.fillText("🌀 " + RX.clip(p.topic, 34), c.x, c.y - ry - 10);
+      ctx.fillText("" + RX.clip(p.topic, 34), c.x, c.y - ry - 10);
       ctx.textAlign = "left";
       hitRects.push({ x: c.x - rx, y: c.y - ry, w: rx * 2, h: ry * 2, kind: "portal", ref: p, depth: c.depth });
     }
@@ -398,21 +398,21 @@
       if (nearest) {
         promptEl.hidden = false;
         promptEl.textContent = nearest.kind === "portal"
-          ? "🌀 Portal to “" + nearest.ref.topic + "” — walk in, or press E / tap"
-          : "🏢 " + RX.clip(nearest.ref.title, 52) + " — press E / tap to open";
+          ? "Portal to “" + nearest.ref.topic + "” — walk in, or press E / tap"
+          : "" + RX.clip(nearest.ref.title, 52) + " — press E / tap to open";
       } else promptEl.hidden = true;
     }
 
     function openBuilding(b) {
       panel.hidden = false;
       panel.innerHTML =
-        '<button class="rx-close" type="button" aria-label="Close">✕</button>' +
+        '<button class="rx-close" type="button" aria-label="Close"></button>' +
         "<h3>" + RX.esc(b.title) + "</h3>" +
         '<div class="rx-domain">' + (b.url ? RX.esc(b.domain || b.url) : "fallback monolith — no website invented") + "</div>" +
         "<p>" + RX.esc(b.snippet || "No summary came back with this result.") + "</p>" +
         '<div class="rx-row">' +
-          (b.url ? '<button class="rx-btn small" data-act="site" type="button">↗ Open site</button>' : '<button class="rx-btn small" data-act="search" type="button">🔍 Search Nexus</button>') +
-          '<button class="rx-btn ghost small" data-act="whatif" type="button">🦋 Open What-If inside</button>' +
+          (b.url ? '<button class="rx-btn small" data-act="site" type="button">↗ Open site</button>' : '<button class="rx-btn small" data-act="search" type="button">Search Nexus</button>') +
+          '<button class="rx-btn ghost small" data-act="whatif" type="button">Open What-If inside</button>' +
         "</div>";
       panel.querySelector(".rx-close").addEventListener("click", function () { panel.hidden = true; canvas.focus(); });
       var site = panel.querySelector('[data-act="site"]');
@@ -444,8 +444,8 @@
     el.querySelector("#rx-w-share").addEventListener("click", function () {
       if (!topic) { setStatus("Build a world first, then share your exact street corner."); return; }
       var url = RX.shareUrl(shareParams());
-      RX.copy(url).then(function () { setStatus("🔗 Share link copied — it opens this world at your exact position: " + RX.esc(url)); })
-        .catch(function () { setStatus("🔗 Copy this share link: " + RX.esc(url)); });
+      RX.copy(url).then(function () { setStatus("Share link copied — it opens this world at your exact position: " + RX.esc(url)); })
+        .catch(function () { setStatus("Copy this share link: " + RX.esc(url)); });
     });
     buildBtn.addEventListener("click", function () { build(qEl.value); canvas.focus(); });
     qEl.addEventListener("keydown", function (e) { if (e.key === "Enter") { build(qEl.value); canvas.focus(); } });
@@ -576,7 +576,7 @@
       qEl.value = topic;
       trail = [topic];
       layout(fallbackResults(topic), RX.fallbackRelated(topic), true);
-      setStatus("👆 A demo street of fallback monoliths is live — press <strong>Build world</strong> to replace it with real search-result buildings. WASD works already: click the world first.");
+      setStatus("A demo street of fallback monoliths is live — press <strong>Build world</strong> to replace it with real search-result buildings. WASD works already: click the world first.");
       startLoop();
     }
   }

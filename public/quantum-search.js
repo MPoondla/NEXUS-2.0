@@ -1,4 +1,4 @@
-/* 🔎 Search registry — 18 hand-written entries on top of 24,977 = 24,995.
+/* 🔎 Search registry — 18 hand-written entries on top of 24,977 = 25,006.
    Google/Bing-style results (AI Overview, blue links, favicons, tabs) that
    navigate the same tab directly to websites, with optional /view preview
    and a small stored Nexus crawler index merged into ranking. */
@@ -15,7 +15,7 @@
       }
     });
   }
-  entry("ai-overview", "✦", "AI Overview", "Nexus AI® summary at the top of search results, generated from the sources below with source chips.", "/?q=what+is+nexus+search", "Try a search →");
+  entry("ai-overview", "✦", "AI Overview", "Nexus AI summary at the top of search results, generated from the sources below with source chips.", "/?q=what+is+nexus+search", "Try a search →");
   entry("blue-results", "🔵", "Google-Style Blue Results", "Favicon circle, site name, URL breadcrumb, blue title link, gray snippet and date — dark themed.", "/?q=latest+technology+news", "See results →");
   entry("tabs", "🗂️", "Search Category Tabs", "All, Videos, News, Images, Shopping, Short videos, More (Maps/Books/Flights/Finance) and Tools.", "/?q=nvda+stock", "Open tabs →");
   entry("viewer", "🪟", "Preview in Nexus", "Optional preview button on every result: page inside Nexus with back button and address bar, while blue links go straight to the website.", "/view?url=" + encodeURIComponent("https://en.wikipedia.org/wiki/Search_engine") + "&title=Search%20engine", "Open viewer →");

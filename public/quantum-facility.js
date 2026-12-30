@@ -27,7 +27,7 @@
   entry("enter-buildings", "🏢", "Enter Facility Buildings", "Open doors with E, walk inside every building.");
   entry("interior-computers", "🖥️", "Interior Computers & Desks", "Rows of desks/monitors inside; E opens a working terminal overlay.");
   entry("ram-racks", "🗄️", "RAM Server Racks", "Blinking LED racks labeled 128–384GB RAM (simulated stats, honestly labeled).");
-  entry("terminal-search-ai", "✦", "Computer Terminal: Search + Nexus AI®", "In-world terminal with real Nexus search (new window) and Nexus AI® chat.");
+  entry("terminal-search-ai", "✦", "Computer Terminal: Search + Nexus AI", "In-world terminal with real Nexus search (new window) and Nexus AI chat.");
   entry("terminal-monitor", "📊", "Computer System Monitor", "Live simulated CPU/RAM/rack telemetry — never reads your real device.");
   entry("touch-vehicles", "📱", "Touch Vehicle Controls", "Joystick + pedals + prompt buttons for car, drone, rocket and interiors on mobile.");
   entry("minimap-vehicles", "🗺️", "Minimap Vehicle Markers", "Cars, drone, rocket and doors marked on the first-person minimap.");

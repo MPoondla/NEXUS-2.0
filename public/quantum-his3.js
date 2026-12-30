@@ -764,8 +764,8 @@ add('his-108','📱','PWA Installable','Platform','Install Nexus like an app —
   lines.push(standalone?'✅ Running as an installed app right now.':'ℹ️ Running in a browser tab (not installed yet).');
   var manifestLink=document.querySelector('link[rel="manifest"]');
   lines.push(manifestLink?'✅ Manifest linked: '+esc(manifestLink.getAttribute('href')):'⚠️ No manifest link on this page yet.');
-  var jobs=[fetch('/manifest.webmanifest').then(function(r){lines.push(r.ok?'✅ /manifest.webmanifest reachable ('+r.status+').':'⚠️ /manifest.webmanifest returned '+r.status+' — the PWA server piece may not be deployed yet.');})
-    .catch(function(){lines.push('⚠️ Could not fetch /manifest.webmanifest.');}),
+  var jobs=[fetch('/manifest.webmanifest?v=20261230-logo1').then(function(r){lines.push(r.ok?'✅ /manifest.webmanifest?v=20261230-logo1 reachable ('+r.status+').':'⚠️ /manifest.webmanifest?v=20261230-logo1 returned '+r.status+' — the PWA server piece may not be deployed yet.');})
+    .catch(function(){lines.push('⚠️ Could not fetch /manifest.webmanifest?v=20261230-logo1.');}),
    fetch('/sw.js').then(function(r){lines.push(r.ok?'✅ /sw.js reachable ('+r.status+').':'⚠️ /sw.js returned '+r.status+' — service worker not deployed yet.');})
     .catch(function(){lines.push('⚠️ Could not fetch /sw.js.');})];
   if('serviceWorker' in navigator){jobs.push(navigator.serviceWorker.getRegistration().then(function(reg){

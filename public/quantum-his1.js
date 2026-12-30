@@ -94,7 +94,7 @@ add("his-001","🔀","Multi-Engine Instant Switcher","Search+","One query, one c
 });
 
 /* 2 — Bang Shortcuts (improved: handleBang exists in app.js; this lists + tries them) */
-var BANG_LIST=[["yt","YouTube search"],["g","Google"],["w / wiki","Wikipedia"],["gh","GitHub"],["r","Reddit"],["maps","Google Maps"],["news","Google News"],["img","Nexus image search"],["ai","Ask Nexus AI"],["stock","Stock lookup"],["weather","Weather"],["play","Play media / YouTube"],["tools","Tools page"],["game / racing","Racing game"],["media","Media section"]];
+var BANG_LIST=[["yt","YouTube search"],["g","Google"],["w / wiki","Wikipedia"],["gh","GitHub"],["r","Reddit"],["maps","Google Maps"],["news","Google News"],["img","Nexus image search"],["ai","Ask Nexus AI"],["stock","Stock lookup"],["weather","Weather"],["play","Play media / YouTube"],["tools","Tools page"],["media","Media section"]];
 function bangUrl(bang,rest){var enc=encodeURIComponent(rest);
   var custom={};try{custom=JSON.parse(localStorage.getItem("nexus2-custom-bangs")||"{}");}catch(e){}
   if(custom[bang]){var t=custom[bang];return t.indexOf("%s")>=0?t.replace("%s",enc):t+enc;}

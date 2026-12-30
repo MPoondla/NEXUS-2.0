@@ -1,5 +1,5 @@
-/* 🦋🏙️ Nexus Reality core — shared helpers + Butterfly simulation math.
-   Dark default, one Nexus AI®, free APIs only, no payments.
+/* Nexus Reality core — shared helpers + Butterfly simulation math.
+   Dark default, one Nexus AI, free APIs only, no payments.
    Reuses existing endpoints only: POST /api/flagship/ai-json, POST /api/search.
    The pure math + fallback models are node-requireable for headless tests. */
 (function (root, factory) {
@@ -264,7 +264,7 @@
         ] };
     }
     m.question = RX.clip(question || "", 300);
-    m.summary = "Local fallback simulation — Nexus AI® was unavailable or its reply could not be parsed, so these heuristic variables are standing in. Drag the sliders; the math is real, the coefficients are educated guesses.";
+    m.summary = "Local fallback simulation — Nexus AI was unavailable or its reply could not be parsed, so these heuristic variables are standing in. Drag the sliders; the math is real, the coefficients are educated guesses.";
     m.dominoes = defaultDominoes();
     return sanitizeModel(m, question);
   };

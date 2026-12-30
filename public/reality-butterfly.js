@@ -1,4 +1,4 @@
-/* 🦋 What-If Butterfly Effect Engine.
+/* What-If Butterfly Effect Engine.
    AI proposes variables (POST /api/flagship/ai-json); dragging sliders
    re-simulates LOCALLY via RX.compute — instant, no network per drag.
    AI re-narration is debounced and clearly labeled simulation.
@@ -25,7 +25,7 @@
     el.innerHTML =
       '<div class="rx-row">' +
         '<input class="rx-input" id="rx-bf-q" type="text" maxlength="300" placeholder="What if…? (e.g. What if the Roman Empire had the internet?)" aria-label="What-if question">' +
-        '<button class="rx-btn" id="rx-bf-run" type="button">🦋 Run simulation</button>' +
+        '<button class="rx-btn" id="rx-bf-run" type="button">Run simulation</button>' +
       '</div>' +
       '<div class="rx-row" style="margin-top:10px" id="rx-bf-examples" aria-label="Example what-ifs"></div>' +
       '<div class="rx-status" id="rx-bf-status" role="status"></div>' +
@@ -33,14 +33,14 @@
         '<h3 id="rx-bf-title" style="margin:14px 0 4px"></h3>' +
         '<p class="rx-note" id="rx-bf-baseline" style="margin-top:0"></p>' +
         '<div class="rx-bf-grid">' +
-          '<div class="rx-panel"><h3>🎚️ Variables — drag to bend the timeline</h3><div id="rx-bf-sliders"></div>' +
+          '<div class="rx-panel"><h3>Variables — drag to bend the timeline</h3><div id="rx-bf-sliders"></div>' +
             '<div class="rx-row">' +
               '<button class="rx-btn ghost small" id="rx-bf-reset" type="button">↺ Reset</button>' +
-              '<button class="rx-btn ghost small" id="rx-bf-random" type="button">🎲 Randomize</button>' +
-              '<button class="rx-btn ghost small" id="rx-bf-share" type="button">🔗 Copy share link</button>' +
-              '<button class="rx-btn ghost small" id="rx-bf-world" type="button">🏙️ Walk this topic</button>' +
+              '<button class="rx-btn ghost small" id="rx-bf-random" type="button">Randomize</button>' +
+              '<button class="rx-btn ghost small" id="rx-bf-share" type="button">Copy share link</button>' +
+              '<button class="rx-btn ghost small" id="rx-bf-world" type="button">Walk this topic</button>' +
             '</div></div>' +
-          '<div class="rx-panel"><h3>📈 Simulated outcome <span class="rx-note">(simulation, not a prediction)</span></h3>' +
+          '<div class="rx-panel"><h3>Simulated outcome <span class="rx-note">(simulation, not a prediction)</span></h3>' +
             '<div class="rx-score"><span id="rx-bf-score">50</span><small> / 100</small></div>' +
             '<div class="rx-verdict" id="rx-bf-verdict"></div>' +
             '<div id="rx-bf-metrics"></div>' +
@@ -48,7 +48,7 @@
             '<p class="rx-note">Grey dashed = baseline timeline · blue = your timeline, years 0–10.</p>' +
           '</div>' +
         '</div>' +
-        '<h3 style="margin:18px 0 4px">🁢 Cause → effect dominoes</h3>' +
+        '<h3 style="margin:18px 0 4px">Cause → effect dominoes</h3>' +
         '<p class="rx-note" style="margin-top:0">Dominoes fall when your timeline crosses their threshold. Push further to knock down more — in either direction.</p>' +
         '<div class="rx-dominoes" id="rx-bf-dominoes"></div>' +
         '<div class="rx-narration" id="rx-bf-narration" aria-live="polite"></div>' +
@@ -90,7 +90,7 @@
       stage.hidden = false;
       titleEl.innerHTML = RX.esc(m.title) +
         (src === "ai"
-          ? '<span class="rx-badge ai">variables by Nexus AI® · simulation</span>'
+          ? '<span class="rx-badge ai">variables by Nexus AI · simulation</span>'
           : '<span class="rx-badge">local fallback model · simulation</span>');
       baseEl.textContent = m.baseline + (m.summary ? " " + m.summary : "");
       buildSliders();
@@ -151,7 +151,7 @@
         return (i ? '<div class="rx-domino-arrow" aria-hidden="true">→</div>' : "") +
           '<div class="rx-domino' + (d.fallen ? " fallen" + (d.bad ? " bad" : "") : "") + '">' +
           "<strong>" + RX.esc(d.title) + "</strong><span>" + RX.esc(d.detail) + "</span>" +
-          '<span class="rx-domino-state">' + (d.fallen ? "🁢 fallen" : "standing · needs " + (d.threshold > 0 ? "+" : "") + d.threshold) + "</span></div>";
+          '<span class="rx-domino-state">' + (d.fallen ? "fallen" : "standing · needs " + (d.threshold > 0 ? "+" : "") + d.threshold) + "</span></div>";
       }).join("");
       return r;
     }
@@ -193,7 +193,7 @@
 
     function localNarration(r) {
       var fallen = r.dominoes.filter(function (d) { return d.fallen; });
-      var txt = "🦋 Simulated timeline (local narration): " + RX.verdict(model, r);
+      var txt = "Simulated timeline (local narration): " + RX.verdict(model, r);
       if (fallen.length) txt += "\nDominoes down: " + fallen.map(function (d) { return d.title; }).join(" → ") + ".";
       txt += "\nThis is a simulation with heuristic coefficients — a thinking toy, not a forecast.";
       return txt;
@@ -222,7 +222,7 @@
           maxTokens: 500
         }), 20000).then(function (d) {
           if (token !== narrateToken || !d || !d.text) return;
-          narrationEl.textContent = "🦋 Simulated timeline (narrated by Nexus AI® — simulation, not a prediction):\n" + RX.clip(d.text, 2400);
+          narrationEl.textContent = "Simulated timeline (narrated by Nexus AI — simulation, not a prediction):\n" + RX.clip(d.text, 2400);
         }).catch(function () { /* local narration already shown */ });
       }, 1800); /* debounce: only after the user stops dragging */
     }
@@ -237,7 +237,7 @@
       /* Instant local model first so sliders work immediately, then upgrade. */
       applyModel(RX.fallbackModel(q), "fallback", presetValues);
       narrationEl.textContent = localNarration(RX.compute(model, values));
-      setStatus("🦋 Nexus AI® is designing the variables for this timeline… (local fallback is live meanwhile)");
+      setStatus("Nexus AI is designing the variables for this timeline… (local fallback is live meanwhile)");
       RX.withTimeout(RX.aiJson({
         system: "You design what-if SIMULATION models for Nexus. Reply with ONLY valid JSON, no markdown. " +
           "Schema: {\"title\":string,\"baseline\":string,\"summary\":string,\"drift\":number -2..2," +
@@ -256,11 +256,11 @@
         var keep = presetValues || Object.assign({}, values);
         applyModel(parsed, "ai", keep);
         narrationEl.textContent = localNarration(RX.compute(model, values));
-        setStatus("✅ AI-designed simulation. Drag any slider — the timeline re-simulates locally in real time.");
+        setStatus("AI-designed simulation. Drag any slider — the timeline re-simulates locally in real time.");
         scheduleNarration();
       }).catch(function () {
         if (token !== runToken) return;
-        setStatus("ℹ️ Nexus AI® is unavailable right now, so this is the clearly-labeled <strong>local fallback model</strong>. Sliders, chart and dominoes still work.");
+        setStatus("ℹ️ Nexus AI is unavailable right now, so this is the clearly-labeled <strong>local fallback model</strong>. Sliders, chart and dominoes still work.");
       }).then(function () { if (token === runToken) runBtn.disabled = false; });
     }
 
@@ -276,8 +276,8 @@
     });
     el.querySelector("#rx-bf-share").addEventListener("click", function () {
       var url = RX.shareUrl({ mode: "butterfly", q: model.question, vars: varsParam() });
-      RX.copy(url).then(function () { setStatus("🔗 Share link copied — it opens this exact timeline: " + RX.esc(url)); })
-        .catch(function () { setStatus("🔗 Copy this share link: " + RX.esc(url)); });
+      RX.copy(url).then(function () { setStatus("Share link copied — it opens this exact timeline: " + RX.esc(url)); })
+        .catch(function () { setStatus("Copy this share link: " + RX.esc(url)); });
     });
     el.querySelector("#rx-bf-world").addEventListener("click", function () { RX.openWorld(model.question); });
 
@@ -299,7 +299,7 @@
       qEl.value = EXAMPLES[0];
       applyModel(RX.fallbackModel(EXAMPLES[0]), "fallback");
       narrationEl.textContent = localNarration(RX.compute(model, values));
-      setStatus("👆 A local fallback demo is live — drag the sliders, or ask your own what-if for an AI-designed model.");
+      setStatus("A local fallback demo is live — drag the sliders, or ask your own what-if for an AI-designed model.");
     }
   }
 
