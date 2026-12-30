@@ -15,9 +15,9 @@
 
   /* ================= 3 (helpers first): site crawler domains ================= */
   const CRAWLERS = {
-    tech:   { label: "📰 Tech sites",   domains: ["theverge.com", "arstechnica.com", "techcrunch.com"] },
-    gaming: { label: "🎮 Gaming sites", domains: ["ign.com", "polygon.com", "pcgamer.com"] },
-    coding: { label: "💻 Coding sites", domains: ["stackoverflow.com", "github.com", "developer.mozilla.org"] },
+    tech:   { label: "Tech sites",   domains: ["theverge.com", "arstechnica.com", "techcrunch.com"] },
+    gaming: { label: "Gaming sites", domains: ["ign.com", "polygon.com", "pcgamer.com"] },
+    coding: { label: "Coding sites", domains: ["stackoverflow.com", "github.com", "developer.mozilla.org"] },
   };
   const ALL_DOMAINS = Object.values(CRAWLERS).flatMap((c) => c.domains);
   /* Strip only an OR-group made solely of our crawler domains, at the end. */
@@ -95,12 +95,12 @@
 
   function openTimeline() {
     if (!M.modal) return;
-    const body = M.modal("🕘 Search history timeline", `
+    const body = M.modal("Search history timeline", `
       <div class="mega-row">
         <input id="megaTlQ" type="search" placeholder="Search your history…" aria-label="Search your history">
         <button type="button" class="btn ghost" id="megaTlClear">Clear all</button>
       </div>
-      ${M.incognito ? '<p class="muted small">🕶 Incognito is on — new searches are not being recorded.</p>' : ""}
+      ${M.incognito ? '<p class="muted small">Incognito is on — new searches are not being recorded.</p>' : ""}
       <div id="megaTlList"></div>`);
     const listEl = q1("#megaTlList", body);
     let entries = mergedHistory();
@@ -118,9 +118,9 @@
         if (day !== lastDay) { html += `<h4 style="margin:14px 0 6px">${escH(day)}</h4>`; lastDay = day; }
         const time = e.at ? new Date(e.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "no time recorded";
         html += `<div class="mega-row" style="margin:4px 0">
-          <button type="button" class="btn ghost" data-tl-go="${e.i}" style="flex:1;text-align:left" title="Search again">🔍 ${escH(e.q)}</button>
+          <button type="button" class="btn ghost" data-tl-go="${e.i}" style="flex:1;text-align:left" title="Search again">${escH(e.q)}</button>
           <span class="muted small">${escH(time)}</span>
-          <button type="button" class="btn ghost" data-tl-del="${e.i}" title="Delete this entry" aria-label="Delete ${escH(e.q)}">✕</button>
+          <button type="button" class="btn ghost" data-tl-del="${e.i}" title="Delete this entry" aria-label="Delete ${escH(e.q)}"></button>
         </div>`;
       }
       listEl.innerHTML = html;
@@ -147,8 +147,8 @@
     });
   }
   safe("timeline-tool", () => {
-    if (M.registerTool) M.registerTool("timeline", "🕘 Search history timeline", openTimeline);
-    if (M.registerCommand) M.registerCommand("🕘 Search history timeline", openTimeline);
+    if (M.registerTool) M.registerTool("timeline", "Search history timeline", openTimeline);
+    if (M.registerCommand) M.registerCommand("Search history timeline", openTimeline);
   });
 
   /* ================= 1: split-screen search toggle ================= */
@@ -247,7 +247,7 @@
       chip.id = "megaThreadChip"; chip.className = "mega-row"; chip.hidden = true;
       const label = document.createElement("span"); label.className = "mega-chip"; label.id = "megaThreadLabel";
       const clear = document.createElement("button");
-      clear.type = "button"; clear.className = "btn ghost"; clear.textContent = "✕ Clear thread";
+      clear.type = "button"; clear.className = "btn ghost"; clear.textContent = "Clear thread";
       clear.onclick = () => {
         chip.hidden = true;
         const input = q1("#aiInput");
@@ -265,7 +265,7 @@
         r.dataset.megaAsk = "1";
         const row = document.createElement("div"); row.className = "mega-row";
         const b = document.createElement("button");
-        b.type = "button"; b.className = "btn ghost mega-ask-ai"; b.textContent = "💬 Ask AI about this";
+        b.type = "button"; b.className = "btn ghost mega-ask-ai"; b.textContent = "Ask AI about this";
         row.appendChild(b); r.appendChild(row);
       });
     }
@@ -281,7 +281,7 @@
       const snippet = (q1("p", r)?.textContent || "").trim().replace(/\s+/g, " ").slice(0, 500);
       threadContext = `About this search result:\nTitle: ${title}\nURL: ${url}\nSnippet: ${snippet}\n\nMy question: `;
       const chip = threadChip();
-      if (chip) { q1("#megaThreadLabel", chip).textContent = "💬 Thread: " + (title || url); chip.hidden = false; }
+      if (chip) { q1("#megaThreadLabel", chip).textContent = "Thread: " + (title || url); chip.hidden = false; }
       const input = q1("#aiInput");
       if (input) input.value = threadContext;
       if (typeof scrollToId === "function") scrollToId("#ai");
@@ -434,11 +434,11 @@
       clearHl();
       span.classList.add("hl");
       const best = bestResult(span.textContent);
-      if (!best) { span.title = "No matching result on this page"; domainLabel().textContent = "🔎 No matching result for that sentence."; return null; }
+      if (!best) { span.title = "No matching result on this page"; domainLabel().textContent = "No matching result for that sentence."; return null; }
       const info = resultInfo(best);
       best.classList.add("mega-hl");
       span.title = `Source: ${info.domain} — click to open`;
-      domainLabel().textContent = `🔎 Best match: ${info.domain} — click the sentence to open it.`;
+      domainLabel().textContent = `Best match: ${info.domain} — click the sentence to open it.`;
       return { best, info };
     }
     card.addEventListener("mouseover", (e) => { const s = e.target.closest(".mega-cite"); if (s) highlight(s); });
@@ -458,77 +458,4 @@
     });
   });
 
-  /* ================= 7: I'm Feeling Lucky Roulette ================= */
-  safe("roulette", () => {
-    const lucky = q1("#luckyBtn");
-    if (!lucky) return;
-    let btn = q1("#megaRouletteBtn");
-    if (!btn) {
-      btn = document.createElement("button");
-      btn.type = "button"; btn.id = "megaRouletteBtn"; btn.className = "g-btn";
-      btn.textContent = "🎰 Roulette";
-      btn.title = "Spin for a random Nexus tool, game, or section";
-      lucky.after(btn);
-    }
-
-    function pool() {
-      const items = [], seen = new Set();
-      const add = (label, launch) => { if (label && !seen.has(label)) { seen.add(label); items.push({ label, launch }); } };
-      /* Mega tools (includes tools registered by modules loaded after us,
-         because the pool is built at click time). */
-      try {
-        if (M.tools && typeof M.tools.forEach === "function") {
-          M.tools.forEach((t, id) => add(t.label, () => { if (M.openTool) M.openTool(id); else if (t.fn) t.fn(); }));
-        }
-      } catch {}
-      add("🏎 Racing game", () => { location.href = "/game"; });
-      add("🛠 Tools page", () => { location.href = "/tools"; });
-      if (q1("#doodleNext")) add("🎲 Next doodle", () => {
-        if (typeof nextDoodle === "function") nextDoodle(); else q1("#doodleNext").click();
-        if (typeof scrollToId === "function") scrollToId("#search");
-      });
-      if (q1("#terminalModal")) add("⌨ Terminal", () => {
-        if (typeof openTerminal === "function") openTerminal();
-        else { q1("#terminalModal").hidden = false; setTimeout(() => q1("#terminalIn")?.focus(), 30); }
-      });
-      if (q1("#weekendGames")) add("🎮 Mini-games", () => q1("#weekendGames").click());
-      try {
-        if (typeof OS_TOOLS !== "undefined" && Array.isArray(OS_TOOLS) && typeof openOs === "function") {
-          OS_TOOLS.forEach(([id, label]) => add(label, () => openOs(id)));
-        }
-      } catch {}
-      [["#search", "🔍 Search"], ["#discover", "📰 Discover"], ["#media", "▶ Media"],
-       ["#dashboard", "☀ Dashboard"], ["#ai", "✦ Nexus AI"]].forEach(([sel, label]) => {
-        if (q1(sel)) add(label, () => { if (typeof scrollToId === "function") scrollToId(sel); });
-      });
-      return items;
-    }
-
-    let spinning = false;
-    function spin() {
-      if (spinning) return;
-      const items = pool();
-      if (!items.length) { toast("Roulette has nothing to pick yet"); return; }
-      spinning = true; btn.disabled = true;
-      const winner = items[Math.floor(Math.random() * items.length)];
-      let step = 0;
-      const total = 16;
-      (function tick() {
-        step++;
-        if (step < total) {
-          btn.textContent = "🎰 " + items[Math.floor(Math.random() * items.length)].label;
-          setTimeout(tick, 55 + step * 14); // slows down as it lands
-          return;
-        }
-        btn.textContent = "🎉 " + winner.label;
-        toast("🎰 Roulette picked: " + winner.label);
-        setTimeout(() => {
-          btn.textContent = "🎰 Roulette"; btn.disabled = false; spinning = false;
-          try { winner.launch(); } catch (e) { toast("That pick could not launch"); }
-        }, 450);
-      })();
-    }
-    btn.onclick = spin;
-    if (M.registerCommand) M.registerCommand("🎰 I'm Feeling Lucky Roulette", spin);
-  });
 })();

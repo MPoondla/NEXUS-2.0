@@ -1,5 +1,5 @@
-/* 🧠 Nexus Flagship — Neural Resonance · Instant Micro-Apps · Reverse-Search
-   Dark only, one Nexus AI®, free only, no payments, no external resources.
+/* Nexus Flagship — Neural Resonance · Instant Micro-Apps · Reverse-Search
+   Dark only, one Nexus AI, free only, no payments, no external resources.
    AI/user text is always escaped with FS.esc before innerHTML; generated
    micro-app code only ever runs inside a sandboxed iframe (allow-scripts,
    no allow-same-origin) with an injected CSP that blocks all network. */
@@ -54,33 +54,33 @@
     var h = now.getHours(), day = now.getDay(), cards = [];
     function add(icon, title, detail, query) { cards.push({ icon: icon, title: title, detail: detail, query: query, kind: "time", why: "Time of day" }); }
     if (h >= 5 && h < 9) {
-      add("🌅", "Morning briefing", "The headlines that matter before your day starts.", "top news today");
-      if (day >= 1 && day <= 5) add("📈", "Markets before the open", "Premarket movers and what to watch today.", "stock market premarket today");
-      else add("☕", "Slow weekend start", "Weekend headlines and something good to read.", "weekend news headlines");
+      add("", "Morning briefing", "The headlines that matter before your day starts.", "top news today");
+      if (day >= 1 && day <= 5) add("", "Markets before the open", "Premarket movers and what to watch today.", "stock market premarket today");
+      else add("", "Slow weekend start", "Weekend headlines and something good to read.", "weekend news headlines");
     } else if (h >= 9 && h < 12) {
-      add("📈", "Markets right now", "Where stocks are trading this morning.", "stock market today");
-      add("💻", "Tech headlines", "The biggest tech stories so far today.", "technology news today");
+      add("", "Markets right now", "Where stocks are trading this morning.", "stock market today");
+      add("", "Tech headlines", "The biggest tech stories so far today.", "technology news today");
     } else if (h >= 12 && h < 17) {
-      add("📰", "What happened today so far", "Catch up on the day in one search.", "top stories today");
-      add("📊", "Afternoon market check", "How the trading day is shaping up.", "stock market afternoon update");
+      add("", "What happened today so far", "Catch up on the day in one search.", "top stories today");
+      add("", "Afternoon market check", "How the trading day is shaping up.", "stock market afternoon update");
     } else if (h >= 17 && h < 21) {
-      add("🌆", "Evening recap", "Today's biggest stories, wrapped up.", "today top stories recap");
-      add("🌦️", "Tomorrow's weather", "Plan tomorrow before it arrives.", "weather tomorrow");
+      add("", "Evening recap", "Today's biggest stories, wrapped up.", "today top stories recap");
+      add("", "Tomorrow's weather", "Plan tomorrow before it arrives.", "weather tomorrow");
     } else {
-      add("🌙", "Wind down", "Tomorrow's weather and a calm end to the day.", "weather tomorrow");
-      add("🔭", "A rabbit hole before bed", "One fascinating science story to end the day.", "fascinating science stories");
+      add("", "Wind down", "Tomorrow's weather and a calm end to the day.", "weather tomorrow");
+      add("", "A rabbit hole before bed", "One fascinating science story to end the day.", "fascinating science stories");
     }
-    if (day === 1) add("🗓️", "The week ahead", "Key events and earnings to watch this week.", "week ahead events earnings");
-    if (day === 5) add("🎉", "Weekend plans", "Ideas for the weekend, near and far.", "things to do this weekend");
-    if (day === 0) add("🧭", "Set up your week", "A quick look at what's coming this week.", "week ahead preview");
+    if (day === 1) add("", "The week ahead", "Key events and earnings to watch this week.", "week ahead events earnings");
+    if (day === 5) add("", "Weekend plans", "Ideas for the weekend, near and far.", "things to do this weekend");
+    if (day === 0) add("", "Set up your week", "A quick look at what's coming this week.", "week ahead preview");
     return cards;
   }
 
   function starterCards() {
     return [
-      { icon: "🤖", title: "What's happening in AI", detail: "The latest AI news and breakthroughs.", query: "latest AI news", kind: "starter", why: "Starter" },
-      { icon: "🌦️", title: "Weather today", detail: "Today's forecast at a glance.", query: "weather today", kind: "starter", why: "Starter" },
-      { icon: "📰", title: "Top stories", detail: "The headlines everyone is talking about.", query: "top news stories today", kind: "starter", why: "Starter" }
+      { icon: "", title: "What's happening in AI", detail: "The latest AI news and breakthroughs.", query: "latest AI news", kind: "starter", why: "Starter" },
+      { icon: "", title: "Weather today", detail: "Today's forecast at a glance.", query: "weather today", kind: "starter", why: "Starter" },
+      { icon: "", title: "Top stories", detail: "The headlines everyone is talking about.", query: "top news stories today", kind: "starter", why: "Starter" }
     ];
   }
 
@@ -110,7 +110,7 @@
     if (resState.loading) return Promise.resolve(resState);
     resState.loading = true;
     var recent = readRecentSearches().map(function (q) {
-      return { icon: "🕘", title: FS.clip(q, 70), detail: "Pick up where you left off.", query: q, kind: "recent", why: "Recent search" };
+      return { icon: "", title: FS.clip(q, 70), detail: "Pick up where you left off.", query: q, kind: "recent", why: "Recent search" };
     });
     var serverP = FS.get("/api/flagship/resonance").then(function (d) { return { ok: true, d: d || {} }; })
       .catch(function (e) { return { ok: false, error: e }; });
@@ -118,7 +118,7 @@
       var serverCards = [], memory = [], suggestionsP = Promise.resolve([]);
       if (res.ok) {
         serverCards = (res.d.cards || []).filter(function (c) { return c && (c.title || c.query); }).map(function (c) {
-          return { icon: c.icon || "✨", title: FS.clip(c.title || c.query, 80), detail: FS.clip(c.detail || "", 160),
+          return { icon: c.icon || "", title: FS.clip(c.title || c.query, 80), detail: FS.clip(c.detail || "", 160),
             query: c.query || c.title, kind: c.kind || "server", why: "Nexus resonance" };
         });
         memory = Array.isArray(res.d.memory) ? res.d.memory : [];
@@ -134,12 +134,12 @@
         var memItems = (parts[0] || []).filter(function (m) { return m && m.text; });
         var memCards = memItems.map(function (m) {
           var watch = /watch/i.test(m.kind || "");
-          return { icon: watch ? "👀" : "🧠", title: FS.clip(m.text, 70),
+          return { icon: watch ? "" : "", title: FS.clip(m.text, 70),
             detail: watch ? "On your watchlist — see the latest." : "From your saved memory — explore the latest.",
             query: FS.clip(m.text, 120), kind: m.kind || "memory", why: watch ? "Watchlist" : "Saved memory" };
         });
         var suggCards = (parts[1] || []).filter(function (s) { return s && (s.title || s.action); }).map(function (s) {
-          return { icon: s.icon || "💡", title: FS.clip(s.title || s.action, 80), detail: FS.clip(s.detail || "", 160),
+          return { icon: s.icon || "", title: FS.clip(s.title || s.action, 80), detail: FS.clip(s.detail || "", 160),
             query: s.action || s.title, kind: "suggestion", why: "Nexus suggestion" };
         });
         var time = timeCards(new Date());
@@ -165,11 +165,11 @@
 
   function resCardHtml(c, compact) {
     return '<div class="fs-card fm-card" role="button" tabindex="0" data-q="' + esc(c.query || c.title) + '" data-title="' + esc(c.title) + '" title="Search this in a new window">'
-      + '<span class="fm-card-icon" aria-hidden="true">' + esc(c.icon || "✨") + "</span>"
+      + '<span class="fm-card-icon" aria-hidden="true">' + esc(c.icon || "") + "</span>"
       + "<strong>" + esc(c.title) + "</strong>"
       + (c.detail ? "<span>" + esc(c.detail) + "</span>" : "")
       + '<span class="fs-why">' + esc(c.why || "") + "</span>"
-      + (compact ? "" : '<span class="fm-card-actions"><button type="button" class="fm-ask">Ask Nexus AI®</button></span>')
+      + (compact ? "" : '<span class="fm-card-actions"><button type="button" class="fm-ask">Ask Nexus AI</button></span>')
       + "</div>";
   }
 
@@ -218,21 +218,21 @@
 
     function ask(q, title) {
       answerQuery = q;
-      answerTitle.textContent = "Nexus AI® on “" + title + "”";
+      answerTitle.textContent = "Nexus AI on “" + title + "”";
       answerOut.textContent = "Thinking…";
       answerEl.classList.remove("fm-hidden");
       answerEl.scrollIntoView({ behavior: FS.reduced ? "auto" : "smooth", block: "nearest" });
       FS.aiStream({
         task: "standard",
         messages: [
-          { role: "system", content: "You are Nexus AI®. Give a brief, useful update (under 180 words) on the topic. Be honest about anything you cannot verify live; suggest what to search for the very latest." },
+          { role: "system", content: "You are Nexus AI. Give a brief, useful update (under 180 words) on the topic. Be honest about anything you cannot verify live; suggest what to search for the very latest." },
           { role: "user", content: "What's the latest / most useful to know about: " + FS.clip(q, 300) }
         ],
         onToken: function (chunk, full) { answerOut.textContent = full; }
       }).then(function (full) {
-        if (!full) answerOut.textContent = "Nexus AI® returned an empty answer. Try “Search this instead” for live results.";
+        if (!full) answerOut.textContent = "Nexus AI returned an empty answer. Try “Search this instead” for live results.";
       }).catch(function (e) {
-        answerOut.innerHTML = '<span class="fs-error">Could not reach Nexus AI® (' + esc(e.message || "error") + "). Use “Search this instead” for live results.</span>";
+        answerOut.innerHTML = '<span class="fs-error">Could not reach Nexus AI (' + esc(e.message || "error") + "). Use “Search this instead” for live results.</span>";
       });
     }
 
@@ -254,7 +254,7 @@
     el.dataset.fmMounted = "1";
     el.innerHTML = '<div class="fm-home"><div class="fm-res-head">'
       + '<div class="fm-orb' + (FS.reduced ? " fm-static" : "") + '" style="width:32px;height:32px" aria-hidden="true"></div>'
-      + '<div><div class="fm-res-title">🧠 Neural Resonance</div>'
+      + '<div><div class="fm-res-title">Neural Resonance</div>'
       + '<div class="fm-res-sub">From your saved memory + recent topics — before you type.</div></div></div>'
       + '<div class="fs-cards fm-res-cards"><div class="fm-status">Listening for resonance…</div></div>'
       + '<a class="fm-home-link" href="/flagship?f=resonance">Open Neural Resonance →</a></div>';
@@ -272,7 +272,7 @@
      2 · INSTANT MICRO-APPS / APP BUILDER (#fs-microapps)
      Describe ANY browser mini-app (game, tool, dashboard, landing page,
      simulation, chatbot, chart, form, calendar, flashcards…) →
-     Nexus AI® returns one self-contained HTML doc → robust extract →
+     Nexus AI returns one self-contained HTML doc → robust extract →
      sanitize → JS syntax validation → ONE AI repair retry on
      empty/truncated/syntax-bad output → keyword-matched built-in
      template fallback (28 types) → runs in <iframe sandbox="allow-scripts">
@@ -503,9 +503,9 @@
   function tpl(key, name, match, build) { return { key: key, name: name, match: match, build: build }; }
 
   var TEMPLATES = [
-    tpl("car", "🏎️ Car Game", /\b(car|racing|race|driving|drive|racer|traffic|vehicle|highway)\b/, function (desc) {
+    tpl("car", "Car Game", /\b(car|racing|race|driving|drive|racer|traffic|vehicle|highway)\b/, function (desc) {
       return appDoc(titleFromDesc(desc, "Car Game"), `
-        <h1>🏎️ ${esc(titleFromDesc(desc, "Car Game"))}</h1>
+        <h1>${esc(titleFromDesc(desc, "Car Game"))}</h1>
         <div class="row"><span>Score <b id="score">0</b></span><span>Speed <b id="speed">0</b></span>
         <span>Best <b id="best">0</b></span></div>
         <canvas id="game" width="420" height="520"></canvas>
@@ -529,7 +529,7 @@
           drawCar(player.x,H-90,player.w,player.h,'#78b2ff',player.vx*0.012);
           if(!running){ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(0,0,W,H);ctx.fillStyle='#fff';
             ctx.font='bold 30px Arial';ctx.textAlign='center';
-            ctx.fillText(over?'💥 Crash!':'🏎️ Ready?',W/2,H/2-16);ctx.font='17px Arial';
+            ctx.fillText(over?'Crash!':'Ready?',W/2,H/2-16);ctx.font='17px Arial';
             ctx.fillText(over?'Score '+Math.floor(score)+' — press Start to retry':'Press Start, then steer!',W/2,H/2+20)}
           document.getElementById('score').textContent=Math.floor(score);
           document.getElementById('speed').textContent=Math.round(speed*18)+' km/h';
@@ -564,9 +564,9 @@
           player.x=Math.max(78,Math.min(W-78,(e.clientX-r.left)*W/r.width))});
         draw();requestAnimationFrame(step);`);
     }),
-    tpl("snake", "🐍 Snake Game", /\bsnake\b/, function () {
+    tpl("snake", "Snake Game", /\bsnake\b/, function () {
       return appDoc("Snake Game", `
-        <h1>🐍 Snake Game</h1><div class="row"><span>Score <b id="score">0</b></span>
+        <h1>Snake Game</h1><div class="row"><span>Score <b id="score">0</b></span>
         <button id="toggle">▶ Start</button></div>
         <canvas id="game" width="400" height="400"></canvas>
         <div class="row"><button data-d="up">▲</button></div>
@@ -579,12 +579,12 @@
         function place(){do{food={x:Math.floor(Math.random()*N),y:Math.floor(Math.random()*N)}}
           while(snake.some(function(s){return s.x===food.x&&s.y===food.y}))}
         function draw(){ctx.fillStyle='#101114';ctx.fillRect(0,0,400,400);
-          ctx.font='17px Arial';ctx.fillText('🍎',food.x*S+1,food.y*S+16);
+          ctx.font='17px Arial';ctx.fillText('',food.x*S+1,food.y*S+16);
           snake.forEach(function(s,i){ctx.fillStyle=i===0?'#34d399':'#22c55e';
             ctx.beginPath();ctx.roundRect(s.x*S+1,s.y*S+1,S-2,S-2,5);ctx.fill()});
           if(!running){ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(0,0,400,400);ctx.fillStyle='#fff';
             ctx.font='bold 28px Arial';ctx.textAlign='center';
-            ctx.fillText(over?'💀 Game over':'🐍 Ready?',200,190);ctx.font='16px Arial';
+            ctx.fillText(over?'Game over':'Ready?',200,190);ctx.font='16px Arial';
             ctx.fillText(over?'Score '+score+' — press Start':'Press Start!',200,222)}
           document.getElementById('score').textContent=score}
         function step(){dir=nextDir;var head={x:snake[0].x+dir.x,y:snake[0].y+dir.y};
@@ -606,9 +606,9 @@
           if(k.indexOf('arrow')===0)e.preventDefault()});
         reset();draw();`);
     }),
-    tpl("platformer", "🦘 Platformer", /\b(platformer|platform|jump(ing)? game|mario)\b/, function () {
+    tpl("platformer", "Platformer", /\b(platformer|platform|jump(ing)? game|mario)\b/, function () {
       return appDoc("Platformer", `
-        <h1>🦘 Platformer</h1><div class="row"><span>🪙 <b id="coins">0</b>/6</span>
+        <h1>Platformer</h1><div class="row"><span><b id="coins">0</b>/6</span>
         <button id="toggle">▶ Start</button></div>
         <canvas id="game" width="640" height="360"></canvas>
         <div class="row"><button id="left">◀</button><button id="jump">⬆ Jump</button><button id="right">▶</button></div>
@@ -625,12 +625,12 @@
           ctx.fillStyle='#fde68a';ctx.beginPath();ctx.arc(590,45,22,0,7);ctx.fill();
           plats.forEach(function(pl){ctx.fillStyle='#374151';ctx.fillRect(pl.x,pl.y,pl.w,pl.h);
             ctx.fillStyle='#34d399';ctx.fillRect(pl.x,pl.y,pl.w,5)});
-          coins.forEach(function(c){if(c.taken)return;ctx.font='20px Arial';ctx.fillText('🪙',c.x-10,c.y+7)});
-          ctx.font='26px Arial';ctx.fillText('🏁',596,318);
-          ctx.font='30px Arial';ctx.fillText('🦘',p.x-4,p.y+30);
+          coins.forEach(function(c){if(c.taken)return;ctx.font='20px Arial';ctx.fillText('',c.x-10,c.y+7)});
+          ctx.font='26px Arial';ctx.fillText('',596,318);
+          ctx.font='30px Arial';ctx.fillText('',p.x-4,p.y+30);
           if(!running||won){ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(0,0,640,360);ctx.fillStyle='#fff';
             ctx.font='bold 28px Arial';ctx.textAlign='center';
-            ctx.fillText(won?'🎉 You win! Coins '+got+'/6':'🦘 Ready?',320,170);ctx.font='16px Arial';
+            ctx.fillText(won?'You win! Coins '+got+'/6':'Ready?',320,170);ctx.font='16px Arial';
             ctx.fillText(won?'Press Start to play again':'Press Start, collect coins, reach the flag',320,200)}
           document.getElementById('coins').textContent=got}
         function step(){if(running&&!won){p.vx=((keys.right?3.4:0)-(keys.left?3.4:0));
@@ -656,14 +656,14 @@
           if(k==='arrowleft'||k==='a')keys.left=false;if(k==='arrowright'||k==='d')keys.right=false});
         reset();draw();requestAnimationFrame(step);`);
     }),
-    tpl("shooter", "🚀 Space Shooter", /\b(shooter|shooting|space invaders|blaster|galaga|asteroids?)\b/, function () {
+    tpl("shooter", "Space Shooter", /\b(shooter|shooting|space invaders|blaster|galaga|asteroids?)\b/, function () {
       return appDoc("Space Shooter", `
-        <h1>🚀 Space Shooter</h1>
+        <h1>Space Shooter</h1>
         <div class="row"><span>Score <b id="score">0</b></span><span>Lives <b id="lives">3</b></span>
         <button id="toggle">▶ Start</button></div>
         <canvas id="game" width="480" height="520"></canvas>
-        <div class="row"><button id="left">◀</button><button id="fire">🔥 Fire</button><button id="right">▶</button></div>
-        <div class="muted">Move with ◀ ▶ / mouse / touch. Space or 🔥 to shoot the invaders!</div>`,
+        <div class="row"><button id="left">◀</button><button id="fire">Fire</button><button id="right">▶</button></div>
+        <div class="muted">Move with ◀ ▶ / mouse / touch. Space or to shoot the invaders!</div>`,
         `b{color:#c084fc}#left,#right{font-size:20px;padding:12px 30px}`,
         `var cv=document.getElementById('game'),ctx=cv.getContext('2d'),W=480,H=520;
         var ship,bullets,enemies,stars,score,lives,running=false,over=false,keys={},spawn=0,cool=0;
@@ -671,11 +671,11 @@
         function reset(){ship={x:W/2};bullets=[];enemies=[];score=0;lives=3;over=false;spawn=0}
         function draw(){ctx.fillStyle='#0b1020';ctx.fillRect(0,0,W,H);ctx.fillStyle='#e8eaed';
           stars.forEach(function(s){ctx.fillRect(s.x,s.y,2,2)});
-          ctx.font='34px Arial';ctx.textAlign='center';ctx.fillText('🚀',ship.x,H-24);
+          ctx.font='34px Arial';ctx.textAlign='center';ctx.fillText('',ship.x,H-24);
           bullets.forEach(function(b){ctx.fillStyle='#fde68a';ctx.fillRect(b.x-2,b.y-10,4,12)});
-          enemies.forEach(function(e){ctx.font='30px Arial';ctx.fillText('👾',e.x,e.y)});
+          enemies.forEach(function(e){ctx.font='30px Arial';ctx.fillText('',e.x,e.y)});
           if(!running){ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(0,0,W,H);ctx.fillStyle='#fff';
-            ctx.font='bold 30px Arial';ctx.fillText(over?'💥 Game over':'🚀 Ready?',W/2,H/2-14);
+            ctx.font='bold 30px Arial';ctx.fillText(over?'Game over':'Ready?',W/2,H/2-14);
             ctx.font='16px Arial';ctx.fillText(over?'Score '+score+' — press Start':'Press Start and defend Earth!',W/2,H/2+20)}
           document.getElementById('score').textContent=score;
           document.getElementById('lives').textContent=Math.max(0,lives)}
@@ -710,20 +710,20 @@
         cv.addEventListener('pointerdown',fire);
         reset();draw();requestAnimationFrame(step);`);
     }),
-    tpl("memory", "🧠 Memory Game", /\b(memory|matching|match pairs|concentration)\b/, function () {
+    tpl("memory", "Memory Game", /\b(memory|matching|match pairs|concentration)\b/, function () {
       return appDoc("Memory Game", `
-        <h1>🧠 Memory Game</h1>
+        <h1>Memory Game</h1>
         <div class="row"><span>Moves <b id="moves">0</b></span><span>Pairs <b id="pairs">0</b>/8</span>
         <button id="restart">↻ Shuffle</button></div>
         <div id="grid"></div><div class="muted" id="msg">Flip two cards. Find all 8 pairs!</div>`,
         `#grid{display:grid;grid-template-columns:repeat(4,74px);gap:10px}b{color:#78b2ff}
          .tile{height:84px;font-size:36px;background:#26272b;border:1px solid #3c4043;border-radius:14px;color:#e8eaed}
          .tile.open{background:#303134}.tile.done{background:#14532d;border-color:#34d399}`,
-        `var EMOJI=['🚀','🍕','🐶','⚽','🎸','🌈','🍎','🚗'],open=[],moves=0,pairs=0,lock=false;
+        `var EMOJI=['','','','','','','',''],open=[],moves=0,pairs=0,lock=false;
         function start(){var deck=EMOJI.concat(EMOJI).sort(function(){return Math.random()-0.5});
           open=[];moves=0;pairs=0;lock=false;draw();
           var g=document.getElementById('grid');g.innerHTML='';
-          deck.forEach(function(e){var b=document.createElement('button');b.className='tile';b.textContent='❓';
+          deck.forEach(function(e){var b=document.createElement('button');b.className='tile';b.textContent='';
             b.dataset.e=e;b.onclick=function(){flip(b)};g.appendChild(b)});
           document.getElementById('msg').textContent='Flip two cards. Find all 8 pairs!'}
         function draw(){document.getElementById('moves').textContent=moves;
@@ -733,18 +733,18 @@
           if(open.length<2)return;moves++;draw();lock=true;
           var a=open[0],c=open[1];open=[];
           if(a.dataset.e===c.dataset.e){a.classList.add('done');c.classList.add('done');pairs++;lock=false;draw();
-            document.getElementById('msg').textContent=pairs===8?'🎉 You win in '+moves+' moves!':'✅ Match! '+pairs+'/8 pairs'}
+            document.getElementById('msg').textContent=pairs===8?'You win in '+moves+' moves!':'Match! '+pairs+'/8 pairs'}
           else setTimeout(function(){a.classList.remove('open');c.classList.remove('open');
-            a.textContent='❓';c.textContent='❓';lock=false},750)}
+            a.textContent='';c.textContent='';lock=false},750)}
         document.getElementById('restart').onclick=start;start();`);
     }),
-    tpl("clicker", "🍪 Clicker Game", /\b(clicker|idle game|cookie|tap game|incremental)\b/, function (desc) {
+    tpl("clicker", "Clicker Game", /\b(clicker|idle game|cookie|tap game|incremental)\b/, function (desc) {
       return appDoc(titleFromDesc(desc, "Clicker Game"), `
-        <h1>🍪 ${esc(titleFromDesc(desc, "Clicker Game"))}</h1>
+        <h1>${esc(titleFromDesc(desc, "Clicker Game"))}</h1>
         <div id="count">0</div><div class="muted" id="rate">1 per click · 0 per second</div>
-        <button id="big">🍪</button>
-        <div class="row"><button id="upClick" class="ghost">👆 Stronger clicks (50)</button>
-        <button id="upAuto" class="ghost">🤖 Auto-clicker (100)</button></div>
+        <button id="big"></button>
+        <div class="row"><button id="upClick" class="ghost">Stronger clicks (50)</button>
+        <button id="upAuto" class="ghost">Auto-clicker (100)</button></div>
         <div class="muted" id="msg">Tap the cookie. Spend cookies on upgrades!</div>`,
         `#count{font-size:56px;font-weight:700}#big{font-size:110px;background:transparent;padding:6px;line-height:1}
          #big:active{transform:scale(.92)}`,
@@ -752,22 +752,22 @@
         function fmt(x){return Math.floor(x).toLocaleString()}
         function draw(){document.getElementById('count').textContent=fmt(n);
           document.getElementById('rate').textContent=perClick+' per click · '+perSec+' per second';
-          document.getElementById('upClick').textContent='👆 Stronger clicks ('+fmt(costClick)+')';
-          document.getElementById('upAuto').textContent='🤖 Auto-clicker ('+fmt(costAuto)+')'}
+          document.getElementById('upClick').textContent='Stronger clicks ('+fmt(costClick)+')';
+          document.getElementById('upAuto').textContent='Auto-clicker ('+fmt(costAuto)+')'}
         document.getElementById('big').onclick=function(){n+=perClick;draw();
-          if(n>=1000)document.getElementById('msg').textContent='🏆 1,000 cookies! Cookie empire rising…'};
+          if(n>=1000)document.getElementById('msg').textContent='1,000 cookies! Cookie empire rising…'};
         document.getElementById('upClick').onclick=function(){if(n<costClick)return;n-=costClick;perClick*=2;costClick*=3;draw()};
         document.getElementById('upAuto').onclick=function(){if(n<costAuto)return;n-=costAuto;perSec+=5;costAuto*=3;draw()};
         setInterval(function(){n+=perSec/4;draw()},250);draw();`);
     }),
-    tpl("flashcards", "🃏 Flashcards", /\b(flashcards?|study cards?|vocabulary|revision)\b/, function (desc) {
+    tpl("flashcards", "Flashcards", /\b(flashcards?|study cards?|vocabulary|revision)\b/, function (desc) {
       return appDoc(titleFromDesc(desc, "Flashcards"), `
-        <h1>🃏 ${esc(titleFromDesc(desc, "Flashcards"))}</h1>
+        <h1>${esc(titleFromDesc(desc, "Flashcards"))}</h1>
         <div class="muted" id="pos"></div>
         <button id="card"><span id="cardText"></span><span class="hint">tap to flip</span></button>
         <div class="row"><button id="prev" class="ghost">◀ Prev</button>
-        <button id="know">✅ I know this</button><button id="next" class="ghost">Next ▶</button>
-        <button id="shuffle" class="ghost">🔀 Shuffle</button></div>
+        <button id="know">I know this</button><button id="next" class="ghost">Next ▶</button>
+        <button id="shuffle" class="ghost">Shuffle</button></div>
         <div class="muted" id="score"></div>`,
         `#card{width:min(460px,92vw);min-height:220px;background:#202124;border:1px solid #3c4043;
           border-radius:20px;color:#e8eaed;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;padding:26px}
@@ -780,7 +780,7 @@
         function draw(){document.getElementById('cardText').textContent=flipped?DECK[i][1]:DECK[i][0];
           document.getElementById('pos').textContent='Card '+(i+1)+' of '+DECK.length+(flipped?' · answer':' · question');
           var k=Object.keys(known).length;
-          document.getElementById('score').textContent='✅ Known: '+k+' / '+DECK.length+(k===DECK.length?' — deck mastered! 🎉':'')}
+          document.getElementById('score').textContent='Known: '+k+' / '+DECK.length+(k===DECK.length?' — deck mastered! ':'')}
         document.getElementById('card').onclick=function(){flipped=!flipped;draw()};
         document.getElementById('next').onclick=function(){i=(i+1)%DECK.length;flipped=false;draw()};
         document.getElementById('prev').onclick=function(){i=(i-1+DECK.length)%DECK.length;flipped=false;draw()};
@@ -789,11 +789,11 @@
           i=0;flipped=false;known={};draw()};
         draw();`);
     }),
-    tpl("quiz", "❓ Quiz", /\b(quiz|trivia)\b/, function (desc) {
+    tpl("quiz", "Quiz", /\b(quiz|trivia)\b/, function (desc) {
       var topic = String(desc || "").replace(/.*\babout\b/i, "").trim();
       var heading = topic && topic.length < 40 ? "Quiz: " + topic : "Quiz";
       return appDoc(heading, `
-        <h1>❓ ${esc(heading)}</h1>
+        <h1>${esc(heading)}</h1>
         <div class="muted" id="pos"></div><div id="barWrap"><div id="bar"></div></div>
         <h2 id="q"></h2><div id="opts"></div>
         <div class="muted" id="msg"></div><button id="restart" class="ghost" style="display:none">↻ Play again</button>`,
@@ -812,8 +812,8 @@
         function draw(){var pos=document.getElementById('pos'),q=document.getElementById('q'),
             opts=document.getElementById('opts'),msg=document.getElementById('msg');
           document.getElementById('bar').style.width=(100*i/QS.length)+'%';
-          if(i>=QS.length){pos.textContent='Finished!';q.textContent='🏆 Score: '+score+' / '+QS.length;
-            opts.innerHTML='';msg.textContent=score===QS.length?'Perfect score — quiz master! 🎉':
+          if(i>=QS.length){pos.textContent='Finished!';q.textContent='Score: '+score+' / '+QS.length;
+            opts.innerHTML='';msg.textContent=score===QS.length?'Perfect score — quiz master! ':
               score>=4?'Great job!':'Good try — play again to beat it!';
             document.getElementById('restart').style.display='';return}
           document.getElementById('restart').style.display='none';
@@ -822,17 +822,17 @@
           QS[i][1].forEach(function(text,idx){var b=document.createElement('button');b.textContent=text;
             b.onclick=function(){if(locked)return;locked=true;var right=QS[i][2];
               opts.children[right].className='right';
-              if(idx===right){score++;msg.textContent='✅ Correct!'}
-              else{b.className='wrong';msg.textContent='❌ Not quite — the green one is right.'}
+              if(idx===right){score++;msg.textContent='Correct!'}
+              else{b.className='wrong';msg.textContent='Not quite — the green one is right.'}
               setTimeout(function(){i++;draw()},1100)};
             opts.appendChild(b)})}
         document.getElementById('restart').onclick=function(){i=0;score=0;draw()};draw();`);
     }),
-    tpl("photo", "📸 Photo Filter", /\b(photo|picture|image filter|filter|selfie|camera)\b/, function () {
+    tpl("photo", "Photo Filter", /\b(photo|picture|image filter|filter|selfie|camera)\b/, function () {
       return appDoc("Photo Filter", `
-        <h1>📸 Photo Filter</h1>
+        <h1>Photo Filter</h1>
         <canvas id="cv" width="520" height="380"></canvas>
-        <div class="row"><label class="pick">📁 Choose a photo<input id="file" type="file" accept="image/*" hidden></label>
+        <div class="row"><label class="pick">Choose a photo<input id="file" type="file" accept="image/*" hidden></label>
         <button data-f="none" class="ghost">Normal</button><button data-f="grayscale(1)" class="ghost">B&W</button>
         <button data-f="sepia(0.85)" class="ghost">Sepia</button><button data-f="invert(1)" class="ghost">Invert</button>
         <button data-f="saturate(2.2) contrast(1.15)" class="ghost">Vivid</button>
@@ -844,7 +844,7 @@
         function placeholder(){var g=ctx.createLinearGradient(0,0,520,380);
           g.addColorStop(0,'#1e3a5f');g.addColorStop(0.6,'#5b21b6');g.addColorStop(1,'#b45309');
           ctx.fillStyle=g;ctx.fillRect(0,0,520,380);ctx.font='90px Arial';ctx.textAlign='center';
-          ctx.fillText('🌄',260,185);ctx.fillStyle='#fff';ctx.font='bold 22px Arial';
+          ctx.fillText('',260,185);ctx.fillStyle='#fff';ctx.font='bold 22px Arial';
           ctx.fillText('Choose a photo, then tap a filter!',260,255)}
         function draw(){var b=document.getElementById('bright').value;
           ctx.filter=(filter==='none'?'':filter+' ')+'brightness('+b+'%)';
@@ -857,14 +857,14 @@
         document.querySelectorAll('[data-f]').forEach(function(btn){btn.onclick=function(){filter=btn.dataset.f;draw()}});
         document.getElementById('bright').oninput=draw;placeholder();`);
     }),
-    tpl("music", "🎹 Piano / Music", /\b(piano|music|keyboard|instrument|synth|melody|song maker|drums?)\b/, function () {
+    tpl("music", "Piano / Music", /\b(piano|music|keyboard|instrument|synth|melody|song maker|drums?)\b/, function () {
       return appDoc("Piano", `
-        <h1>🎹 Piano</h1>
+        <h1>Piano</h1>
         <div class="row"><button id="demo">▶ Play a tune</button>
         <select id="wave"><option value="sine">Soft</option><option value="triangle" selected>Warm</option>
         <option value="square">Retro</option><option value="sawtooth">Synth</option></select></div>
         <div id="keys"></div>
-        <div class="muted">Tap the keys, or play with A S D F G H J K on your keyboard. 🎵</div>`,
+        <div class="muted">Tap the keys, or play with A S D F G H J K on your keyboard. </div>`,
         `#keys{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
          .key{width:62px;height:190px;background:#e8eaed;color:#17181a;border-radius:0 0 12px 12px;
            display:flex;align-items:flex-end;justify-content:center;padding-bottom:14px;font-size:14px}
@@ -887,14 +887,14 @@
         document.getElementById('demo').onclick=function(){[0,0,4,4,5,5,4,3,3,2,2,1,1,0].forEach(function(n,i){
           setTimeout(function(){btns[n].click()},i*360)})};`);
     }),
-    tpl("drawing", "🎨 Drawing Pad", /\b(drawing|draw|paint|sketch|doodle|whiteboard|art)\b/, function () {
+    tpl("drawing", "Drawing Pad", /\b(drawing|draw|paint|sketch|doodle|whiteboard|art)\b/, function () {
       return appDoc("Drawing Pad", `
-        <h1>🎨 Drawing Pad</h1>
+        <h1>Drawing Pad</h1>
         <canvas id="cv" width="560" height="420"></canvas>
         <div class="row"><input id="color" type="color" value="#78b2ff">
         <label class="muted">Brush <input id="size" type="range" min="2" max="40" value="6"></label>
-        <button id="erase" class="ghost">🧽 Eraser</button><button id="clear" class="ghost">🗑 Clear</button>
-        <button id="rainbow" class="ghost">🌈 Rainbow</button></div>
+        <button id="erase" class="ghost">Eraser</button><button id="clear" class="ghost">Clear</button>
+        <button id="rainbow" class="ghost">Rainbow</button></div>
         <div class="muted">Draw with mouse or finger.</div>`,
         `input[type=color]{width:56px;height:44px;padding:4px}`,
         `var cv=document.getElementById('cv'),ctx=cv.getContext('2d'),down=false,last=null,erasing=false,rainbow=false,hue=0;
@@ -908,27 +908,27 @@
           ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(p.x,p.y);ctx.stroke();last=p});
         ['pointerup','pointercancel'].forEach(function(ev){cv.addEventListener(ev,function(){down=false})});
         document.getElementById('erase').onclick=function(){erasing=!erasing;rainbow=false;
-          this.textContent=erasing?'✏️ Pen':'🧽 Eraser'};
+          this.textContent=erasing?'Pen':'Eraser'};
         document.getElementById('rainbow').onclick=function(){rainbow=!rainbow;erasing=false;
-          this.textContent=rainbow?'🌈 Rainbow on':'🌈 Rainbow'};
+          this.textContent=rainbow?'Rainbow on':'Rainbow'};
         document.getElementById('clear').onclick=function(){ctx.fillStyle='#101114';ctx.fillRect(0,0,cv.width,cv.height)};`);
     }),
-    tpl("weather", "🌦️ Weather Card", /\b(weather|forecast|temperature outside)\b/, function (desc) {
+    tpl("weather", "Weather Card", /\b(weather|forecast|temperature outside)\b/, function (desc) {
       return appDoc("Weather", `
-        <h1>🌦️ Weather</h1>
+        <h1>Weather</h1>
         <div class="row"><input id="city" type="text" placeholder="City name…" value="New York">
         <button id="go">Look up</button></div>
         <div id="out" class="card"></div><div id="days" class="row"></div>
-        <div class="muted">⚠️ Demo data generated in-app — the sandbox has no network, so this is not a real forecast. Ask Nexus AI® or search for live weather.</div>`,
+        <div class="muted">Demo data generated in-app — the sandbox has no network, so this is not a real forecast. Ask Nexus AI or search for live weather.</div>`,
         `#out{text-align:center;min-width:min(420px,92vw)}#out .big{font-size:64px;font-weight:700}
          .day{background:#202124;border:1px solid #3c4043;border-radius:14px;padding:12px 16px;text-align:center;line-height:1.6}`,
         `function hash(s){var h=7;for(var i=0;i<s.length;i++)h=((h<<5)-h+s.charCodeAt(i))|0;return Math.abs(h)}
-        var CONDS=[['☀️','Sunny'],['⛅','Partly cloudy'],['☁️','Cloudy'],['🌧️','Rain showers'],['⛈️','Thunderstorms'],['🌤️','Mostly sunny']];
+        var CONDS=[['','Sunny'],['','Partly cloudy'],['','Cloudy'],['','Rain showers'],['','Thunderstorms'],['','Mostly sunny']];
         function show(){var city=document.getElementById('city').value.trim()||'Your city',h=hash(city.toLowerCase());
           var temp=8+h%24,cond=CONDS[h%CONDS.length];
           document.getElementById('out').innerHTML='<div style="font-size:20px;font-weight:700">'+city.replace(/[<>&]/g,'')+'</div>'
             +'<div class="big">'+cond[0]+' '+temp+'°C</div><div>'+cond[1]+' · Feels like '+(temp-2)+'°C</div>'
-            +'<div class="muted">💧 Humidity '+(35+h%55)+'% · 💨 Wind '+(4+h%26)+' km/h · (demo data)</div>';
+            +'<div class="muted">Humidity '+(35+h%55)+'% · Wind '+(4+h%26)+' km/h · (demo data)</div>';
           var names=['Today','Tomorrow','Day 3','Day 4','Day 5'],html='';
           names.forEach(function(n,i){var hh=hash(city+i),c=CONDS[hh%CONDS.length],t=8+hh%24;
             html+='<div class="day"><b>'+n+'</b><br>'+c[0]+'<br>'+t+'° / '+(t-6)+'°</div>'});
@@ -936,9 +936,9 @@
         document.getElementById('go').onclick=show;
         document.getElementById('city').addEventListener('keydown',function(e){if(e.key==='Enter')show()});show();`);
     }),
-    tpl("dashboard", "📊 Dashboard", /\b(dashboard|analytics|stats|metrics|kpi|admin panel)\b/, function (desc) {
+    tpl("dashboard", "Dashboard", /\b(dashboard|analytics|stats|metrics|kpi|admin panel)\b/, function (desc) {
       return appDoc(titleFromDesc(desc, "Dashboard"), `
-        <h1>📊 ${esc(titleFromDesc(desc, "Dashboard"))}</h1>
+        <h1>${esc(titleFromDesc(desc, "Dashboard"))}</h1>
         <div class="row"><button data-r="7">7 days</button><button data-r="30" class="ghost">30 days</button>
         <button data-r="90" class="ghost">90 days</button></div>
         <div id="cards" class="row"></div>
@@ -968,13 +968,13 @@
           b.className='';render(+b.dataset.r)}});
         render(7);`);
     }),
-    tpl("chart", "📈 Chart Maker", /\b(chart|graph|data viz|visualize|visualise|plot)\b/, function () {
+    tpl("chart", "Chart Maker", /\b(chart|graph|data viz|visualize|visualise|plot)\b/, function () {
       return appDoc("Chart Maker", `
-        <h1>📈 Chart Maker</h1>
+        <h1>Chart Maker</h1>
         <div class="row"><input id="vals" type="text" value="12, 19, 8, 24, 16, 30" style="width:min(380px,80vw)">
         <button id="drawBtn">Draw</button></div>
         <div class="row"><button data-t="bar">Bars</button><button data-t="line" class="ghost">Line</button>
-        <button data-t="pie" class="ghost">Pie</button><button id="random" class="ghost">🎲 Random data</button></div>
+        <button data-t="pie" class="ghost">Pie</button><button id="random" class="ghost">Random data</button></div>
         <canvas id="cv" width="560" height="340"></canvas>
         <div class="muted">Type numbers separated by commas, pick a chart type.</div>`,
         ``,
@@ -1010,17 +1010,17 @@
           document.getElementById('vals').value=Array.from({length:7},function(){return 4+Math.floor(Math.random()*30)}).join(', ');draw()};
         draw();`);
     }),
-    tpl("landing", "🌐 Landing Page", /\b(landing|website|web ?page|homepage|portfolio|business site|product page)\b/, function (desc) {
+    tpl("landing", "Landing Page", /\b(landing|website|web ?page|homepage|portfolio|business site|product page)\b/, function (desc) {
       var name = titleFromDesc(desc, "My Product");
       return appDoc(name, `
-        <nav><b>✨ ${esc(name)}</b><span><a href="#features">Features</a><a href="#pricing">Pricing</a></span></nav>
+        <nav><b>${esc(name)}</b><span><a href="#features">Features</a><a href="#pricing">Pricing</a></span></nav>
         <header><h1>${esc(name)}</h1>
         <p class="sub">The simple, beautiful way to get things done — built for people who value their time.</p>
         <div class="row"><button id="cta">Get started free</button><button class="ghost" id="demo">Watch demo ▶</button></div>
         <div class="muted" id="ctaMsg"></div></header>
-        <section id="features"><div class="feat">⚡<b>Fast</b><span>Set up in minutes, no manual needed.</span></div>
-        <div class="feat">🔒<b>Private</b><span>Your data stays yours, always.</span></div>
-        <div class="feat">📱<b>Everywhere</b><span>Phone, tablet and desktop, in sync.</span></div></section>
+        <section id="features"><div class="feat"><b>Fast</b><span>Set up in minutes, no manual needed.</span></div>
+        <div class="feat"><b>Private</b><span>Your data stays yours, always.</span></div>
+        <div class="feat"><b>Everywhere</b><span>Phone, tablet and desktop, in sync.</span></div></section>
         <section id="pricing"><div class="feat"><b>Free</b><span class="price">$0</span><span>For getting started</span></div>
         <div class="feat hot"><b>Pro ⭐</b><span class="price">$9/mo</span><span>Everything, unlimited</span></div>
         <div class="feat"><b>Team</b><span class="price">$29/mo</span><span>For groups &amp; companies</span></div></section>
@@ -1038,22 +1038,22 @@
          form{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;padding:10px 20px 6px}
          #joinMsg{padding-bottom:34px}`,
         `document.getElementById('cta').onclick=function(){
-          document.getElementById('ctaMsg').textContent='🎉 Welcome aboard! (Demo — no real signup happens.)';
+          document.getElementById('ctaMsg').textContent='Welcome aboard! (Demo — no real signup happens.)';
           document.getElementById('email').focus()};
         document.getElementById('demo').onclick=function(){
           document.getElementById('ctaMsg').textContent='▶ Imagine a slick 60-second demo video here.'};
         document.getElementById('join').onsubmit=function(e){e.preventDefault();
           var v=document.getElementById('email').value.trim();
-          document.getElementById('joinMsg').textContent='✅ Thanks! '+v+' is on the (demo) waitlist.'};`);
+          document.getElementById('joinMsg').textContent='Thanks! '+v+' is on the (demo) waitlist.'};`);
     }),
-    tpl("simulation", "🌍 Gravity Simulation", /\b(simulation|simulate|gravity|physics|bouncing|particles?|orbit|solar system)\b/, function () {
+    tpl("simulation", "Gravity Simulation", /\b(simulation|simulate|gravity|physics|bouncing|particles?|orbit|solar system)\b/, function () {
       return appDoc("Gravity Simulation", `
-        <h1>🌍 Gravity Simulation</h1>
+        <h1>Gravity Simulation</h1>
         <canvas id="cv" width="560" height="400"></canvas>
         <div class="row"><label class="muted">Gravity <input id="grav" type="range" min="0" max="100" value="45"></label>
         <label class="muted">Bounciness <input id="bounce" type="range" min="10" max="98" value="82"></label>
-        <button id="add" class="ghost">➕ Add ball</button><button id="clear" class="ghost">🗑 Clear</button></div>
-        <div class="muted">Click / tap the canvas to drop a ball. Drag gravity to zero for space mode! 🚀</div>`,
+        <button id="add" class="ghost">Add ball</button><button id="clear" class="ghost">Clear</button></div>
+        <div class="muted">Click / tap the canvas to drop a ball. Drag gravity to zero for space mode! </div>`,
         ``,
         `var cv=document.getElementById('cv'),ctx=cv.getContext('2d'),balls=[];
         var COLORS=['#78b2ff','#34d399','#fbbf24','#f87171','#c084fc','#38bdf8'];
@@ -1081,16 +1081,16 @@
         document.getElementById('clear').onclick=function(){balls=[]};
         requestAnimationFrame(step);`);
     }),
-    tpl("chatbot", "🤖 Chatbot", /\b(chatbot|chat bot|assistant bot|talk to|virtual assistant)\b/, function (desc) {
+    tpl("chatbot", "Chatbot", /\b(chatbot|chat bot|assistant bot|talk to|virtual assistant)\b/, function (desc) {
       var name = titleFromDesc(desc, "Nexus Buddy");
       return appDoc(name, `
-        <h1>🤖 ${esc(name)}</h1>
+        <h1>${esc(name)}</h1>
         <div id="log"></div>
         <div class="row"><button class="ghost quick">Tell me a joke</button>
         <button class="ghost quick">What can you do?</button><button class="ghost quick">Motivate me</button></div>
         <div class="row"><input id="inp" type="text" placeholder="Say something…" style="width:min(380px,72vw)">
         <button id="send">Send</button></div>
-        <div class="muted">Rule-based demo bot that lives entirely in this app — for real AI answers, ask Nexus AI®.</div>`,
+        <div class="muted">Rule-based demo bot that lives entirely in this app — for real AI answers, ask Nexus AI.</div>`,
         `#log{width:min(520px,94vw);height:340px;overflow-y:auto;background:#202124;border:1px solid #3c4043;
           border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
          .msg{max-width:82%;padding:10px 14px;border-radius:16px;line-height:1.5}
@@ -1098,20 +1098,20 @@
         `var log=document.getElementById('log');
         function add(text,who){var d=document.createElement('div');d.className='msg '+who;
           d.textContent=text;log.appendChild(d);log.scrollTop=log.scrollHeight}
-        var JOKES=['Why did the robot go on holiday? It needed to recharge its batteries! 🔋',
-          'I told my computer I needed a break. Now it will not stop sending me Kit Kat ads. 🍫',
-          'Why do programmers prefer dark mode? Because light attracts bugs! 🐛'];
+        var JOKES=['Why did the robot go on holiday? It needed to recharge its batteries! ',
+          'I told my computer I needed a break. Now it will not stop sending me Kit Kat ads. ',
+          'Why do programmers prefer dark mode? Because light attracts bugs! '];
         function reply(t){t=t.toLowerCase();
-          if(/\\b(hi|hello|hey)\\b/.test(t))return 'Hello! 👋 Great to see you. Ask me for a joke, motivation, or what I can do.';
+          if(/\\b(hi|hello|hey)\\b/.test(t))return 'Hello! Great to see you. Ask me for a joke, motivation, or what I can do.';
           if(t.indexOf('joke')>=0)return JOKES[Math.floor(Math.random()*JOKES.length)];
-          if(t.indexOf('motivat')>=0)return '💪 Small steps every day beat big plans someday. Start with one tiny thing right now.';
+          if(t.indexOf('motivat')>=0)return 'Small steps every day beat big plans someday. Start with one tiny thing right now.';
           if(t.indexOf('what can you do')>=0||t.indexOf('help')>=0)
             return 'I can chat, tell jokes, motivate you, flip a coin (say "coin"), roll a dice (say "dice"), and tell the time (say "time").';
-          if(t.indexOf('coin')>=0)return '🪙 It landed on '+(Math.random()<0.5?'HEADS':'TAILS')+'!';
-          if(t.indexOf('dice')>=0||t.indexOf('roll')>=0)return '🎲 You rolled a '+(1+Math.floor(Math.random()*6))+'!';
-          if(t.indexOf('time')>=0)return '🕐 It is '+new Date().toLocaleTimeString()+'.';
-          if(t.indexOf('thank')>=0)return 'Anytime! 😊';
-          if(t.indexOf('bye')>=0)return 'Goodbye for now — come back soon! 👋';
+          if(t.indexOf('coin')>=0)return 'It landed on '+(Math.random()<0.5?'HEADS':'TAILS')+'!';
+          if(t.indexOf('dice')>=0||t.indexOf('roll')>=0)return 'You rolled a '+(1+Math.floor(Math.random()*6))+'!';
+          if(t.indexOf('time')>=0)return 'It is '+new Date().toLocaleTimeString()+'.';
+          if(t.indexOf('thank')>=0)return 'Anytime! ';
+          if(t.indexOf('bye')>=0)return 'Goodbye for now — come back soon! ';
           if(t.indexOf('your name')>=0)return 'I am your friendly in-app chatbot, built by the Nexus App Builder.';
           return 'Interesting! I am a simple rule-based bot, so try: joke, motivate me, coin, dice, time, or "what can you do?"'}
         function send(){var inp=document.getElementById('inp'),v=inp.value.trim();if(!v)return;
@@ -1120,11 +1120,11 @@
         document.getElementById('inp').addEventListener('keydown',function(e){if(e.key==='Enter')send()});
         document.querySelectorAll('.quick').forEach(function(b){b.onclick=function(){
           document.getElementById('inp').value=b.textContent;send()}});
-        add('Hi! 👋 I am your chatbot. Tap a suggestion below or type something.','bot');`);
+        add('Hi! I am your chatbot. Tap a suggestion below or type something.','bot');`);
     }),
-    tpl("calendar", "🗓️ Calendar", /\b(calendar|schedule|planner|month view)\b/, function () {
+    tpl("calendar", "Calendar", /\b(calendar|schedule|planner|month view)\b/, function () {
       return appDoc("Calendar", `
-        <h1>🗓️ Calendar</h1>
+        <h1>Calendar</h1>
         <div class="row"><button id="prev" class="ghost">◀</button><h2 id="label"></h2>
         <button id="next" class="ghost">▶</button><button id="todayBtn" class="ghost">Today</button></div>
         <div id="grid"></div>
@@ -1155,7 +1155,7 @@
             b.onclick=function(){selected=key(y,m,day);
               document.getElementById('note').value=notes[selected]||'';
               document.getElementById('sel').textContent='Selected: '+MONTHS[m]+' '+day+', '+y
-                +(notes[selected]?' — 📌 '+notes[selected]:'');
+                +(notes[selected]?' — '+notes[selected]:'');
               draw()};
             g.appendChild(b)})(d)}}
         document.getElementById('prev').onclick=function(){view.setMonth(view.getMonth()-1);draw()};
@@ -1165,13 +1165,13 @@
             document.getElementById('sel').textContent='Tap a day first, then save your note.';return}
           var v=document.getElementById('note').value.trim();
           if(v)notes[selected]=v;else delete notes[selected];draw();
-          document.getElementById('sel').textContent=v?'📌 Saved for '+selected+': '+v:'Note cleared.'};
+          document.getElementById('sel').textContent=v?'Saved for '+selected+': '+v:'Note cleared.'};
         draw();`);
     }),
-    tpl("form", "📝 Form", /\b(form|survey|sign ?up|registration|questionnaire|feedback|rsvp|booking form)\b/, function (desc) {
+    tpl("form", "Form", /\b(form|survey|sign ?up|registration|questionnaire|feedback|rsvp|booking form)\b/, function (desc) {
       var name = titleFromDesc(desc, "Sign-up Form");
       return appDoc(name, `
-        <h1>📝 ${esc(name)}</h1>
+        <h1>${esc(name)}</h1>
         <form id="f">
           <label>Your name<input id="name" type="text" placeholder="Alex Rivera" required></label>
           <label>Email<input id="email" type="email" placeholder="you@example.com" required></label>
@@ -1191,15 +1191,15 @@
           function v(id){return document.getElementById(id).value.trim().replace(/[<>&]/g,'')}
           var name=v('name'),email=v('email'),topic=v('topic'),msg=v('msg');
           var agree=document.getElementById('agree').checked;
-          document.getElementById('out').innerHTML='<div class="card">✅ <b>Thanks, '+name+'!</b><br>'
-            +'📧 '+email+'<br>🏷️ Topic: '+topic+'<br>💬 '+msg+'<br>'
-            +(agree?'🔔 Updates: on':'🔕 Updates: off')
+          document.getElementById('out').innerHTML='<div class="card"><b>Thanks, '+name+'!</b><br>'
+            +''+email+'<br>Topic: '+topic+'<br>'+msg+'<br>'
+            +(agree?'Updates: on':'Updates: off')
             +'<br><span class="muted">Saved in-app only — nothing was sent anywhere.</span></div>';
           this.reset()};`);
     }),
-    tpl("habit", "✅ Habit Tracker", /\b(habits?|streaks?|routine tracker)\b/, function () {
+    tpl("habit", "Habit Tracker", /\b(habits?|streaks?|routine tracker)\b/, function () {
       return appDoc("Habit Tracker", `
-        <h1>✅ Habit Tracker</h1>
+        <h1>Habit Tracker</h1>
         <div class="row"><input id="newHabit" type="text" placeholder="New habit… e.g. Read 10 pages" style="width:min(320px,70vw)">
         <button id="add">Add</button></div>
         <div id="list"></div><div class="muted" id="summary"></div>
@@ -1211,21 +1211,21 @@
            border:1px solid #3c4043;padding:0;font-size:12px}
          .dot.on{background:#34d399;color:#06281a;border-color:#34d399}`,
         `var DAYS=['M','T','W','T','F','S','S'];
-        var habits=[{name:'💧 Drink water',days:[1,1,1,0,0,0,0]},{name:'🏃 Exercise',days:[1,0,1,0,0,0,0]},
-          {name:'📚 Read 10 pages',days:[0,1,1,1,0,0,0]}];
+        var habits=[{name:'Drink water',days:[1,1,1,0,0,0,0]},{name:'Exercise',days:[1,0,1,0,0,0,0]},
+          {name:'Read 10 pages',days:[0,1,1,1,0,0,0]}];
         function draw(){var list=document.getElementById('list');list.innerHTML='';
           var done=0,total=habits.length*7;
           habits.forEach(function(h,hi){var div=document.createElement('div');div.className='habit';
             var title=document.createElement('b');title.textContent=h.name;div.appendChild(title);
             var row=document.createElement('div');row.className='days';
             h.days.forEach(function(on,di){if(on)done++;var b=document.createElement('button');
-              b.className='dot'+(on?' on':'');b.textContent=on?'✓':DAYS[di];
+              b.className='dot'+(on?' on':'');b.textContent=on?'':DAYS[di];
               b.onclick=function(){h.days[di]=h.days[di]?0:1;draw()};row.appendChild(b)});
-            var del=document.createElement('button');del.className='ghost';del.textContent='✕';
+            var del=document.createElement('button');del.className='ghost';del.textContent='';
             del.onclick=function(){habits.splice(hi,1);draw()};row.appendChild(del);
             div.appendChild(row);list.appendChild(div)});
           document.getElementById('summary').textContent=total?
-            '📊 Week progress: '+done+' / '+total+' check-ins ('+Math.round(100*done/total)+'%)':
+            'Week progress: '+done+' / '+total+' check-ins ('+Math.round(100*done/total)+'%)':
             'Add your first habit above!'}
         function add(){var inp=document.getElementById('newHabit'),v=inp.value.trim();if(!v)return;
           habits.push({name:v,days:[0,0,0,0,0,0,0]});inp.value='';draw()}
@@ -1233,9 +1233,9 @@
         document.getElementById('newHabit').addEventListener('keydown',function(e){if(e.key==='Enter')add()});
         draw();`);
     }),
-    tpl("todo", "📋 To-Do List", /\b(todo|to-do|task list|tasks|checklist|shopping list)\b/, function (desc) {
+    tpl("todo", "To-Do List", /\b(todo|to-do|task list|tasks|checklist|shopping list)\b/, function (desc) {
       return appDoc(titleFromDesc(desc, "To-Do List"), `
-        <h1>📋 ${esc(titleFromDesc(desc, "To-Do List"))}</h1>
+        <h1>${esc(titleFromDesc(desc, "To-Do List"))}</h1>
         <div class="row"><input id="inp" type="text" placeholder="Add a task…" style="width:min(340px,70vw)">
         <button id="add">Add</button></div>
         <div class="row"><button data-f="all">All</button><button data-f="open" class="ghost">Open</button>
@@ -1253,15 +1253,15 @@
             if(filter==='done'&&!task.done)return;
             var row=document.createElement('div');row.className='task'+(task.done?' done':'');
             var check=document.createElement('button');check.className='check'+(task.done?'':' ghost');
-            check.textContent=task.done?'✓':'';
+            check.textContent=task.done?'':'';
             check.onclick=function(){task.done=!task.done;draw()};
             var span=document.createElement('span');span.textContent=task.t;
-            var del=document.createElement('button');del.className='ghost';del.textContent='✕';
+            var del=document.createElement('button');del.className='ghost';del.textContent='';
             del.onclick=function(){tasks.splice(i,1);draw()};
             row.appendChild(check);row.appendChild(span);row.appendChild(del);list.appendChild(row)});
           var open=tasks.filter(function(t){return !t.done}).length;
           document.getElementById('count').textContent=tasks.length?
-            open+' open · '+(tasks.length-open)+' done':'All clear — add a task above! 🎉'}
+            open+' open · '+(tasks.length-open)+' done':'All clear — add a task above! '}
         function add(){var inp=document.getElementById('inp'),v=inp.value.trim();if(!v)return;
           tasks.unshift({t:v,done:false});inp.value='';draw()}
         document.getElementById('add').onclick=add;
@@ -1273,12 +1273,12 @@
           tasks=tasks.filter(function(t){return !t.done});draw()};
         draw();`);
     }),
-    tpl("notes", "🗒️ Notes", /\b(notes?|notebook|journal|diary|memo)\b/, function () {
+    tpl("notes", "Notes", /\b(notes?|notebook|journal|diary|memo)\b/, function () {
       return appDoc("Notes", `
-        <h1>🗒️ Notes</h1>
+        <h1>Notes</h1>
         <textarea id="pad" rows="7" placeholder="Write something brilliant…" style="width:min(520px,94vw)"></textarea>
         <div class="row"><span class="muted" id="words">0 words</span>
-        <button id="save">📌 Pin note</button><button id="clear" class="ghost">Clear</button></div>
+        <button id="save">Pin note</button><button id="clear" class="ghost">Clear</button></div>
         <div id="pinned"></div>
         <div class="muted">Notes live for this session only — copy anything important.</div>`,
         `#pinned{display:flex;flex-direction:column;gap:10px;width:min(520px,94vw)}
@@ -1291,18 +1291,18 @@
         pad.oninput=count;count();
         document.getElementById('save').onclick=function(){var v=pad.value.trim();if(!v)return;
           var d=document.createElement('div');d.className='note';
-          var del=document.createElement('button');del.className='ghost';del.textContent='✕';
+          var del=document.createElement('button');del.className='ghost';del.textContent='';
           del.onclick=function(){d.remove()};
           d.appendChild(del);d.appendChild(document.createTextNode(v));
           document.getElementById('pinned').prepend(d);pad.value='';count()};
         document.getElementById('clear').onclick=function(){pad.value='';count();pad.focus()};`);
     }),
-    tpl("converter", "🔁 Unit Converter", /\b(convert|converter|conversion|units?|celsius|fahrenheit|kilometers?|miles|pounds|kilograms?)\b/, function () {
+    tpl("converter", "Unit Converter", /\b(convert|converter|conversion|units?|celsius|fahrenheit|kilometers?|miles|pounds|kilograms?)\b/, function () {
       return appDoc("Unit Converter", `
-        <h1>🔁 Unit Converter</h1>
-        <div class="row"><button data-c="length">📏 Length</button>
-        <button data-c="weight" class="ghost">⚖️ Weight</button>
-        <button data-c="temp" class="ghost">🌡️ Temperature</button></div>
+        <h1>Unit Converter</h1>
+        <div class="row"><button data-c="length">Length</button>
+        <button data-c="weight" class="ghost">Weight</button>
+        <button data-c="temp" class="ghost">Temperature</button></div>
         <div class="row"><input id="val" type="number" value="100" style="width:150px">
         <select id="from"></select><span>→</span><select id="to"></select></div>
         <div id="out"></div><button id="swap" class="ghost">⇄ Swap</button>`,
@@ -1331,9 +1331,9 @@
           t=document.getElementById('to'),tmp=f.value;f.value=t.value;t.value=tmp;calc()};
         fill();`);
     }),
-    tpl("tip", "🧾 Tip Calculator", /\b(tip|bill split|split the bill|restaurant bill)\b/, function () {
+    tpl("tip", "Tip Calculator", /\b(tip|bill split|split the bill|restaurant bill)\b/, function () {
       return appDoc("Tip Calculator", `
-        <h1>🧾 Tip Calculator</h1>
+        <h1>Tip Calculator</h1>
         <label>Bill amount $<input id="bill" type="number" min="0" step="0.01" value="50"></label>
         <div class="row" id="tips"></div>
         <label>Split between <input id="people" type="number" min="1" step="1" value="2" style="width:80px"> people</label>
@@ -1357,9 +1357,9 @@
         document.getElementById('bill').oninput=calc;
         document.getElementById('people').oninput=calc;calc();`);
     }),
-    tpl("calculator", "🧮 Calculator", /\b(calculator|calc|maths?|arithmetic)\b/, function () {
+    tpl("calculator", "Calculator", /\b(calculator|calc|maths?|arithmetic)\b/, function () {
       return appDoc("Calculator", `
-        <h1>🧮 Calculator</h1>
+        <h1>Calculator</h1>
         <div id="display">0</div><div class="muted" id="expr"></div>
         <div id="pad"></div>`,
         `#display{width:min(340px,92vw);background:#202124;border:1px solid #3c4043;border-radius:16px;
@@ -1389,9 +1389,9 @@
           if(e.key==='Backspace')press('⌫');if(e.key==='Escape')press('C')});
         show('0');`);
     }),
-    tpl("pomodoro", "🍅 Pomodoro Timer", /\b(pomodoro|timer|countdown|stopwatch|focus session)\b/, function () {
+    tpl("pomodoro", "Pomodoro Timer", /\b(pomodoro|timer|countdown|stopwatch|focus session)\b/, function () {
       return appDoc("Pomodoro Timer", `
-        <h1>🍅 Pomodoro Timer</h1>
+        <h1>Pomodoro Timer</h1>
         <div id="mode" class="muted">Focus · 25 minutes</div>
         <div id="clock">25:00</div><div id="barWrap"><div id="bar"></div></div>
         <div class="row"><button id="toggle">Start</button>
@@ -1422,9 +1422,9 @@
         document.getElementById('skip').onclick=function(){if(focus)done++;switchMode()};
         draw();`);
     }),
-    tpl("dice", "🎲 Dice Roller", /\b(dice|die|roll)\b/, function () {
+    tpl("dice", "Dice Roller", /\b(dice|die|roll)\b/, function () {
       return appDoc("Dice Roller", `
-        <h1>🎲 Dice Roller</h1>
+        <h1>Dice Roller</h1>
         <label>Number of dice <select id="count"><option>1</option><option selected>2</option>
         <option>3</option><option>4</option><option>5</option><option>6</option></select></label>
         <div id="dice"></div><button id="roll">Roll!</button>
@@ -1449,12 +1449,12 @@
         document.getElementById('roll').onclick=roll;
         document.getElementById('count').onchange=roll;roll();`);
     }),
-    tpl("generic", "✨ Interactive App", null, function (desc) {
+    tpl("generic", "Interactive App", null, function (desc) {
       var name = titleFromDesc(desc, "My App");
       return appDoc(name, `
-        <h1>✨ ${esc(name)}</h1>
+        <h1>${esc(name)}</h1>
         <p class="muted" style="max-width:520px">A working interactive starter for “${esc(FS.clip(desc || name, 120))}”.
-        Add items, track progress, jot notes — then use ✏️ Edit with AI in Nexus to shape it further.</p>
+        Add items, track progress, jot notes — then use Edit with AI in Nexus to shape it further.</p>
         <div class="row"><span>Score <b id="score">0</b></span>
         <button id="tap">⭐ Tap for points</button></div>
         <div class="row"><input id="inp" type="text" placeholder="Add an item…" style="width:min(320px,70vw)">
@@ -1475,10 +1475,10 @@
           items.forEach(function(item,i){var row=document.createElement('div');
             row.className='item'+(item.done?' done':'');
             var check=document.createElement('button');check.className=item.done?'':'ghost';
-            check.textContent=item.done?'✓':'○';
+            check.textContent=item.done?'':'○';
             check.onclick=function(){item.done=!item.done;if(item.done)score+=10;draw()};
             var span=document.createElement('span');span.textContent=item.t;
-            var del=document.createElement('button');del.className='ghost';del.textContent='✕';
+            var del=document.createElement('button');del.className='ghost';del.textContent='';
             del.onclick=function(){items.splice(i,1);draw()};
             row.appendChild(check);row.appendChild(span);row.appendChild(del);list.appendChild(row)});
           document.getElementById('score').textContent=score}
@@ -1555,37 +1555,37 @@
   FS.mount("fs-microapps", function (section) {
     var mount = $(section, ".fs-mount") || section;
     var examples = [
-      ["🏎️ Car game", "A car game: steer with arrow keys and touch buttons, dodge traffic, score and rising speed"],
-      ["🐍 Snake game", "A playable snake game on a canvas with arrow keys, on-screen buttons and score"],
-      ["🦘 Platformer", "A platformer game: run and jump between platforms, collect coins, reach the flag"],
-      ["🚀 Space shooter", "A space shooter game: move your ship, blast waves of invaders, score and lives"],
-      ["🧠 Memory game", "A memory matching game with emoji cards, moves counter and win message"],
-      ["❓ Quiz", "A fun general-knowledge quiz with score and progress bar"],
-      ["🃏 Flashcards", "Flashcards for studying: tap to flip, next/prev, shuffle, track what I know"],
-      ["🧮 Calculator", "A calculator with a big display and button pad"],
-      ["🎨 Drawing pad", "A drawing pad with color picker, brush size, rainbow mode and clear button"],
-      ["🎹 Piano", "A playable piano with keyboard keys and a demo tune"],
-      ["📸 Photo filter", "A photo filter app: choose a photo and apply B&W, sepia, vivid filters"],
-      ["📊 Dashboard", "A sales dashboard with stat cards and a bar chart"],
-      ["📈 Chart maker", "A chart maker: enter numbers, see bar, line and pie charts"],
-      ["🌐 Landing page", "A landing page for my new app with hero, features, pricing and waitlist form"],
-      ["🌍 Gravity sim", "A gravity simulation with bouncing balls and gravity/bounciness sliders"],
-      ["🤖 Chatbot", "A friendly chatbot that tells jokes, flips coins and motivates me"],
-      ["✅ Habit tracker", "A daily habit tracker: add habits, check off days of the week"],
-      ["🗓️ Calendar", "A month calendar with notes on days"]
+      ["Car game", "A car game: steer with arrow keys and touch buttons, dodge traffic, score and rising speed"],
+      ["Snake game", "A playable snake game on a canvas with arrow keys, on-screen buttons and score"],
+      ["Platformer", "A platformer game: run and jump between platforms, collect coins, reach the flag"],
+      ["Space shooter", "A space shooter game: move your ship, blast waves of invaders, score and lives"],
+      ["Memory game", "A memory matching game with emoji cards, moves counter and win message"],
+      ["Quiz", "A fun general-knowledge quiz with score and progress bar"],
+      ["Flashcards", "Flashcards for studying: tap to flip, next/prev, shuffle, track what I know"],
+      ["Calculator", "A calculator with a big display and button pad"],
+      ["Drawing pad", "A drawing pad with color picker, brush size, rainbow mode and clear button"],
+      ["Piano", "A playable piano with keyboard keys and a demo tune"],
+      ["Photo filter", "A photo filter app: choose a photo and apply B&W, sepia, vivid filters"],
+      ["Dashboard", "A sales dashboard with stat cards and a bar chart"],
+      ["Chart maker", "A chart maker: enter numbers, see bar, line and pie charts"],
+      ["Landing page", "A landing page for my new app with hero, features, pricing and waitlist form"],
+      ["Gravity sim", "A gravity simulation with bouncing balls and gravity/bounciness sliders"],
+      ["Chatbot", "A friendly chatbot that tells jokes, flips coins and motivates me"],
+      ["Habit tracker", "A daily habit tracker: add habits, check off days of the week"],
+      ["Calendar", "A month calendar with notes on days"]
     ];
     mount.innerHTML =
       '<textarea class="fs-textarea fm-desc" rows="3" maxlength="600" '
       + 'placeholder="Describe ANY app… “a car game”, “a sales dashboard”, “a landing page for my bakery”, “a gravity simulation”"></textarea>'
-      + '<div class="fm-remix-label">🎛️ Remix gallery — one click builds it:</div>'
+      + '<div class="fm-remix-label">Remix gallery — one click builds it:</div>'
       + '<div class="fm-chips">' + examples.map(function (e, i) {
           return '<button type="button" class="fs-chip" data-ex="' + i + '" title="Build: ' + esc(e[1]) + '">' + esc(e[0]) + "</button>";
         }).join("") + "</div>"
-      + '<div class="fs-row fm-gen-row"><button type="button" class="fs-btn fm-generate">⚡ Build my app</button>'
+      + '<div class="fs-row fm-gen-row"><button type="button" class="fs-btn fm-generate">Build my app</button>'
       + '<span class="fm-status fm-gen-status">Runs in a safe sandbox — no network, no access to your Nexus data.</span></div>'
       + '<div class="fm-limits">Browser mini-apps only — no native phone apps, no real backend/database, no payments. '
       + 'Anything needing those becomes an honest in-browser demo.</div>'
-      + '<ol class="fm-progress fm-hidden"><li>Asking Nexus AI®</li><li>Checking the code</li>'
+      + '<ol class="fm-progress fm-hidden"><li>Asking Nexus AI</li><li>Checking the code</li>'
       + '<li>Repairing if needed</li><li>Rendering your app</li></ol>'
       + '<div class="fs-row" style="margin-top:12px"><span class="fm-status">Built-in starters (instant, work offline):</span>'
       + '<select class="fm-starter-select" aria-label="Built-in starter apps">'
@@ -1596,11 +1596,11 @@
       + '<button type="button" class="fs-btn ghost small fm-tab-preview fm-tab-on">▶ Preview</button>'
       + '<button type="button" class="fs-btn ghost small fm-tab-code">&lt;/&gt; Code</button>'
       + '<button type="button" class="fs-btn ghost small fm-rerun" title="Run again">↻ Run again</button>'
-      + '<button type="button" class="fs-btn ghost small fm-fix" title="Ask Nexus AI® to repair this app">🔧 Fix it</button>'
-      + '<button type="button" class="fs-btn ghost small fm-edit-toggle" title="Describe a change">✏️ Edit with AI</button>'
-      + '<button type="button" class="fs-btn ghost small fm-fullscreen" title="Fullscreen">⛶ Fullscreen</button>'
-      + '<button type="button" class="fs-btn ghost small fm-share" title="Copy a share link">🔗 Share</button>'
-      + '<button type="button" class="fs-btn ghost small fm-save">💾 Save</button>'
+      + '<button type="button" class="fs-btn ghost small fm-fix" title="Ask Nexus AI to repair this app">Fix it</button>'
+      + '<button type="button" class="fs-btn ghost small fm-edit-toggle" title="Describe a change">Edit with AI</button>'
+      + '<button type="button" class="fs-btn ghost small fm-fullscreen" title="Fullscreen">Fullscreen</button>'
+      + '<button type="button" class="fs-btn ghost small fm-share" title="Copy a share link">Share</button>'
+      + '<button type="button" class="fs-btn ghost small fm-save">Save</button>'
       + '<button type="button" class="fs-btn ghost small fm-copy">Copy code</button>'
       + '<button type="button" class="fs-btn ghost small fm-download">Download .html</button>'
       + '<button type="button" class="fs-btn ghost small fm-close">Close</button></div>'
@@ -1609,7 +1609,7 @@
       + '<button type="button" class="fs-btn small fm-edit-apply">Apply edit</button></div>'
       + '<iframe class="fm-frame" sandbox="allow-scripts" title="Nexus micro-app sandbox"></iframe>'
       + '<pre class="fm-code fm-hidden"><code></code></pre></div>'
-      + '<div class="fm-saved"><h3>💾 Your saved apps</h3><div class="fm-saved-list"></div></div>';
+      + '<div class="fm-saved"><h3>Your saved apps</h3><div class="fm-saved-list"></div></div>';
 
     var descEl = $(mount, ".fm-desc"), genBtn = $(mount, ".fm-generate"), statusEl = $(mount, ".fm-gen-status");
     var progressEl = $(mount, ".fm-progress");
@@ -1747,7 +1747,7 @@
     $(mount, ".fm-save").addEventListener("click", function () {
       if (!current) return;
       saveApp(current.name, current.code, current.desc, current.source);
-      statusEl.textContent = "💾 Saved “" + current.name + "” on this device.";
+      statusEl.textContent = "Saved “" + current.name + "” on this device.";
     });
     $(mount, ".fm-share").addEventListener("click", function () {
       if (!current) return;
@@ -1755,8 +1755,8 @@
       if (payload.length <= 6000) {
         var link = location.origin + location.pathname + location.search
           + "#app=" + encodeURIComponent(btoa(unescape(encodeURIComponent(payload))));
-        copyText(link, this, "Link copied ✓");
-        statusEl.textContent = "🔗 Share link copied — anyone opening it gets this app in their App Builder.";
+        copyText(link, this, "Link copied ");
+        statusEl.textContent = "Share link copied — anyone opening it gets this app in their App Builder.";
       } else {
         copyCode(current.code, this);
         statusEl.textContent = "This app is too big for a share link, so I copied its code instead — paste it anywhere as an .html file.";
@@ -1775,7 +1775,7 @@
     function copyText(text, btn, okLabel) {
       function done(ok) {
         var old = btn.textContent;
-        btn.textContent = ok ? (okLabel || "Copied ✓") : "Copy failed";
+        btn.textContent = ok ? (okLabel || "Copied ") : "Copy failed";
         setTimeout(function () { btn.textContent = old; }, 1800);
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1788,7 +1788,7 @@
         ta.remove(); done(ok);
       }
     }
-    function copyCode(code, btn) { copyText(code, btn, "Copied ✓"); }
+    function copyCode(code, btn) { copyText(code, btn, "Copied "); }
     function downloadApp(name, code) {
       var slug = norm(name).replace(/ /g, "-") || "nexus-micro-app";
       var url = URL.createObjectURL(new Blob([code], { type: "text/html" }));
@@ -1832,14 +1832,14 @@
         firstPrompt = "Build this app: " + FS.clip(desc, 600);
       }
       setStep(0);
-      statusEl.innerHTML = '<span class="fm-dots' + (FS.reduced ? " fm-static" : "") + '">Nexus AI® is building your app</span>';
+      statusEl.innerHTML = '<span class="fm-dots' + (FS.reduced ? " fm-static" : "") + '">Nexus AI is building your app</span>';
       return aiAttempt(firstPrompt, title).then(function (r1) {
         setStep(1);
         if (r1.ok) return r1;
         if (r1.mock) return null; // AI offline — a retry would mock again
         setStep(2);
         statusEl.textContent = "First draft had a problem (" + FS.clip(r1.issues.join("; "), 160)
-          + ") — asking Nexus AI® to repair it…";
+          + ") — asking Nexus AI to repair it…";
         var repairPrompt = "Your previous app attempt had these problems: " + r1.issues.join("; ")
           + ".\nOriginal request: " + FS.clip(desc, 400)
           + (opts.editInstruction ? "\nChange requested: " + FS.clip(opts.editInstruction, 400) : "")
@@ -1863,7 +1863,7 @@
         desc: desc, source: "Template", save: true,
         note: reason + " Here's a built-in " + t.templateName
           + " template matched to your request instead — fully working, offline, and saved below. "
-          + "Use ✏️ Edit with AI to customize it."
+          + "Use Edit with AI to customize it."
       });
     }
     function build(desc) {
@@ -1873,13 +1873,13 @@
         if (built) {
           showApp(built.name, built.code, {
             desc: desc, source: "AI", save: true,
-            note: "Built by Nexus AI®, checked, and saved below. It runs sandboxed: no network, no access to your Nexus data."
+            note: "Built by Nexus AI, checked, and saved below. It runs sandboxed: no network, no access to your Nexus data."
           });
         } else {
-          templateFallback(desc, "Nexus AI® couldn't return a working app this time.");
+          templateFallback(desc, "Nexus AI couldn't return a working app this time.");
         }
       }).catch(function (e) {
-        templateFallback(desc, "Could not reach Nexus AI® (" + (e.message || "error") + ").");
+        templateFallback(desc, "Could not reach Nexus AI (" + (e.message || "error") + ").");
       }).then(function () { setBusy(false); setTimeout(function () { setStep(-1); }, 900); });
     }
 
@@ -1904,7 +1904,7 @@
       var desc = descEl.value.trim();
       showApp(appNameFrom(t.build(desc), t.name), t.build(desc), {
         desc: desc || t.name, source: "Template", save: true,
-        note: "Built-in " + t.name + " starter — works fully offline. ✏️ Edit with AI can customize it."
+        note: "Built-in " + t.name + " starter — works fully offline. Edit with AI can customize it."
       });
     });
     $(mount, ".fm-fix").addEventListener("click", function () {
@@ -1914,12 +1914,12 @@
       generateWithAi(desc, { repairOnly: true, existingCode: code }).then(function (built) {
         if (built) {
           showApp(built.name, built.code, { desc: desc, source: "AI (fixed)", save: true,
-            note: "🔧 Fixed by Nexus AI® and saved." });
+            note: "Fixed by Nexus AI and saved." });
         } else {
-          templateFallback(desc, "Nexus AI® couldn't repair that app.");
+          templateFallback(desc, "Nexus AI couldn't repair that app.");
         }
       }).catch(function () {
-        templateFallback(desc, "Could not reach Nexus AI® to repair that app.");
+        templateFallback(desc, "Could not reach Nexus AI to repair that app.");
       }).then(function () { setBusy(false); setTimeout(function () { setStep(-1); }, 900); });
     });
     function applyEdit() {
@@ -1932,12 +1932,12 @@
         if (built) {
           editInput.value = ""; editRow.classList.add("fm-hidden");
           showApp(built.name || name, built.code, { desc: desc, source: "AI (edited)", save: true,
-            note: "✏️ Edit applied by Nexus AI® and saved." });
+            note: "Edit applied by Nexus AI and saved." });
         } else {
-          statusEl.innerHTML = '<span class="fs-error">Nexus AI® couldn\'t apply that edit — your app is unchanged. Try rewording it.</span>';
+          statusEl.innerHTML = '<span class="fs-error">Nexus AI couldn\'t apply that edit — your app is unchanged. Try rewording it.</span>';
         }
       }).catch(function (e) {
-        statusEl.innerHTML = '<span class="fs-error">Could not reach Nexus AI® (' + esc(e.message || "error")
+        statusEl.innerHTML = '<span class="fs-error">Could not reach Nexus AI (' + esc(e.message || "error")
           + ') — your app is unchanged.</span>';
       }).then(function () { setBusy(false); setTimeout(function () { setStep(-1); }, 900); });
     }
@@ -1956,7 +1956,7 @@
             desc: shared.desc || shared.name || "", source: resolved.rebuilt ? "Template (rebuilt)" : "Shared",
             note: resolved.rebuilt
               ? "That shared app was blank/broken, so I rebuilt it from a built-in template — it works now."
-              : "Opened a shared app from your link. 💾 Save it to keep it on this device."
+              : "Opened a shared app from your link. Save it to keep it on this device."
           });
         }
       }
@@ -1967,7 +1967,7 @@
      3 · REVERSE-SEARCH (#fs-reverse)
      Nexus challenges you. Daily mystery is seeded by date from the built-in
      bank (same puzzle all day, works offline); "New challenge" asks Nexus
-     AI® for a puzzle built from your saved interests, with the bank as
+     AI for a puzzle built from your saved interests, with the bank as
      fallback. Streak/solved live in localStorage 'nexus2-reverse'.
      ===================================================================== */
   var PUZZLES = [
@@ -2097,10 +2097,10 @@
       + '<div class="fs-row" style="margin-top:12px">'
       + '<button type="button" class="fs-btn ghost small fm-next-clue">Reveal next clue</button>'
       + '<button type="button" class="fs-btn ghost small fm-hint-btn">Hint</button>'
-      + '<button type="button" class="fs-btn ghost small fm-judge fm-hidden">Ask Nexus AI® to judge my guess</button>'
+      + '<button type="button" class="fs-btn ghost small fm-judge fm-hidden">Ask Nexus AI to judge my guess</button>'
       + '<button type="button" class="fs-btn ghost small fm-reveal">Reveal answer</button>'
       + '<span class="fm-spacer"></span>'
-      + '<button type="button" class="fs-btn small fm-new">🔮 New challenge</button></div>'
+      + '<button type="button" class="fs-btn small fm-new">New challenge</button></div>'
       + '<div class="fm-feedback" aria-live="polite"></div>'
       + '<div class="fm-answer-reveal fm-hidden"></div>';
 
@@ -2114,10 +2114,10 @@
     function renderStats() {
       var s = reverseStats();
       statsEl.innerHTML =
-        '<span class="fm-stat">🔥 Streak <b>' + s.streak + "</b> day" + (s.streak === 1 ? "" : "s") + "</span>"
-        + '<span class="fm-stat">✅ Solved <b>' + s.solved + "</b></span>"
-        + '<span class="fm-stat">🏆 Best streak <b>' + s.best + "</b></span>"
-        + '<span class="fm-stat">🎯 Guesses <b>' + s.attempts + "</b></span>";
+        '<span class="fm-stat">Streak <b>' + s.streak + "</b> day" + (s.streak === 1 ? "" : "s") + "</span>"
+        + '<span class="fm-stat">Solved <b>' + s.solved + "</b></span>"
+        + '<span class="fm-stat">Best streak <b>' + s.best + "</b></span>"
+        + '<span class="fm-stat">Guesses <b>' + s.attempts + "</b></span>";
     }
     function renderClues(animateLast) {
       var html = "";
@@ -2126,7 +2126,7 @@
           html += '<li class="fm-clue' + (animateLast && i === cluesShown - 1 && !FS.reduced ? " fm-new" : "")
             + '"><b>Clue ' + (i + 1) + "</b>" + esc(clue) + "</li>";
         } else {
-          html += '<li class="fm-clue fm-locked"><b>Clue ' + (i + 1) + "</b>🔒 Locked — reveal it when you're stuck.</li>";
+          html += '<li class="fm-clue fm-locked"><b>Clue ' + (i + 1) + "</b>Locked — reveal it when you're stuck.</li>";
         }
       });
       cluesEl.innerHTML = html;
@@ -2152,8 +2152,8 @@
       judgeBtn.classList.add("fm-hidden");
       cluesShown = puzzle.clues.length; renderClues(false);
       var rabbit = puzzle.rabbitHole || puzzle.answer;
-      revealEl.innerHTML = (solvedIt ? "🎉 Solved! The answer is <b>" : "The answer was <b>") + esc(puzzle.answer) + "</b>."
-        + '<div class="fs-row" style="margin-top:12px"><button type="button" class="fs-btn small fm-rabbit">🐇 Go down the rabbit hole ↗</button>'
+      revealEl.innerHTML = (solvedIt ? "Solved! The answer is <b>" : "The answer was <b>") + esc(puzzle.answer) + "</b>."
+        + '<div class="fs-row" style="margin-top:12px"><button type="button" class="fs-btn small fm-rabbit">Go down the rabbit hole ↗</button>'
         + '<button type="button" class="fs-btn ghost small fm-again">Another challenge</button></div>';
       revealEl.classList.remove("fm-hidden");
       $(revealEl, ".fm-rabbit").addEventListener("click", function () {
@@ -2179,11 +2179,11 @@
       var s = reverseStats(); s.attempts += 1; saveReverseStats(s); renderStats();
       if (isCorrectGuess(guess, puzzle)) {
         feedbackEl.className = "fm-feedback fm-good";
-        feedbackEl.textContent = "✅ Correct — with " + cluesShown + " of " + puzzle.clues.length + " clues showing!";
+        feedbackEl.textContent = "Correct — with " + cluesShown + " of " + puzzle.clues.length + " clues showing!";
         finish(true);
       } else {
         feedbackEl.className = "fm-feedback fm-bad";
-        feedbackEl.textContent = "❌ Not quite. Reveal another clue, take the hint — or ask Nexus AI® to judge if your guess was close.";
+        feedbackEl.textContent = "Not quite. Reveal another clue, take the hint — or ask Nexus AI to judge if your guess was close.";
         judgeBtn.classList.remove("fm-hidden");
         guessEl.select();
       }
@@ -2194,7 +2194,7 @@
       if (cluesShown < puzzle.clues.length) { cluesShown += 1; renderClues(true); }
     });
     hintBtn.addEventListener("click", function () {
-      hintEl.textContent = "💡 Hint: " + (puzzle.hint || "Re-read the clues — the answer is hiding in plain sight.");
+      hintEl.textContent = "Hint: " + (puzzle.hint || "Re-read the clues — the answer is hiding in plain sight.");
       hintEl.classList.remove("fm-hidden"); hintBtn.disabled = true;
     });
     revealBtn.addEventListener("click", function () {
@@ -2205,7 +2205,7 @@
     judgeBtn.addEventListener("click", function () {
       if (!lastGuess || finished) return;
       judgeBtn.disabled = true;
-      feedbackEl.className = "fm-feedback"; feedbackEl.textContent = "Nexus AI® is judging your guess…";
+      feedbackEl.className = "fm-feedback"; feedbackEl.textContent = "Nexus AI is judging your guess…";
       FS.aiJson({
         task: "standard", maxTokens: 200,
         system: "You judge puzzle guesses fairly. Reply with ONLY JSON: {\"correct\":true|false,\"feedback\":\"one short sentence\"}. "
@@ -2216,18 +2216,18 @@
         var v = FS.parseJson(d && d.text, null);
         if (v && v.correct) {
           feedbackEl.className = "fm-feedback fm-good";
-          feedbackEl.textContent = "✅ Nexus AI® says that counts" + (v.feedback ? " — " + FS.clip(v.feedback, 160) : "") + "!";
+          feedbackEl.textContent = "Nexus AI says that counts" + (v.feedback ? " — " + FS.clip(v.feedback, 160) : "") + "!";
           finish(true);
         } else if (v) {
           feedbackEl.className = "fm-feedback fm-bad";
-          feedbackEl.textContent = "❌ Nexus AI® agrees: not it" + (v.feedback ? " — " + FS.clip(v.feedback, 160) : "") + ". Keep going!";
+          feedbackEl.textContent = "Nexus AI agrees: not it" + (v.feedback ? " — " + FS.clip(v.feedback, 160) : "") + ". Keep going!";
         } else {
           feedbackEl.className = "fm-feedback fm-bad";
-          feedbackEl.textContent = "Nexus AI® couldn't judge that one clearly — your guess still counts as a miss. Try another angle!";
+          feedbackEl.textContent = "Nexus AI couldn't judge that one clearly — your guess still counts as a miss. Try another angle!";
         }
       }).catch(function (e) {
         feedbackEl.className = "fm-feedback fm-bad";
-        feedbackEl.textContent = "Could not reach Nexus AI® to judge (" + (e.message || "error") + "). Your guess still counts as a miss.";
+        feedbackEl.textContent = "Could not reach Nexus AI to judge (" + (e.message || "error") + "). Your guess still counts as a miss.";
       }).then(function () { judgeBtn.disabled = false; });
     });
 
@@ -2261,11 +2261,11 @@
             clues: p.clues.slice(0, 3).map(function (c) { return FS.clip(c, 300); }),
             answer: FS.clip(p.answer, 60), aliases: [],
             hint: FS.clip(p.hint || "", 200), rabbitHole: FS.clip(p.rabbitHole || p.answer, 120)
-          }, false, "Crafted by Nexus AI® from your saved interests. Three clues, one answer.");
+          }, false, "Crafted by Nexus AI from your saved interests. Three clues, one answer.");
           FS.feed("reverse", puzzle.title);
         }).catch(function () {
           startPuzzle(bankPuzzle(puzzle && puzzle.title), false,
-            "Nexus AI® is unreachable right now, so here's a hand-written mystery from the Nexus vault instead.");
+            "Nexus AI is unreachable right now, so here's a hand-written mystery from the Nexus vault instead.");
         }).then(function () { newBtn.disabled = false; });
     }
     newBtn.addEventListener("click", newChallenge);

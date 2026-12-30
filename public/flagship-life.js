@@ -1,8 +1,8 @@
-/* 🌱 Nexus Flagship — Life pack (3 features, one file)
+/* Nexus Flagship — Life pack (3 features, one file)
    1. Self-Mutating Interface v2  (#fs-mutate)   — window.NexusMutate
    2. Reality-Stitcher            (#fs-stitcher) — live panels fused per query
    3. Living Bio-Organism         (#fs-organism + homepage #fsOrganismHome)
-   Dark always · one Nexus AI® · free endpoints only · no payments.
+   Dark always · one Nexus AI · free endpoints only · no payments.
    Layers on top of chameleon.js (palette) — this mutates layout/type/physics.
    Uses window.FS from flagship-core.js; a small shim keeps the homepage
    working if only this file is included there. */
@@ -56,21 +56,21 @@
      ===================================================================== */
   var MUTATE_KEY = "nexus2-mutate";
   var MODES = {
-    hacker:    { emoji: "💻", label: "Hacker terminal", desc: "Terminal green, monospace, scanlines, square corners.",
+    hacker:    { emoji: "", label: "Hacker terminal", desc: "Terminal green, monospace, scanlines, square corners.",
                  re: /\b(code|coding|program(ming|mer)?|python|javascript|typescript|java|rust|golang|debug(ging)?|bug|terminal|linux|hack(ing|er)?|software|developer|algorithm|api|git|compile|function|css|html|cyber ?security|regex|database|sql|kernel)\b/i },
-    parchment: { emoji: "📜", label: "Ancient parchment", desc: "Warm dark sepia, serif type, double-ruled borders. Still dark.",
+    parchment: { emoji: "", label: "Ancient parchment", desc: "Warm dark sepia, serif type, double-ruled borders. Still dark.",
                  re: /\b(history|historical|ancient|medieval|roman|empire|archaeology|manuscript|mythology|greek|egypt(ian)?|pharaoh|viking|castle|renaissance|philosophy|literature|poem|poetry|shakespeare|world war|antique|scroll|dynasty)\b/i },
-    ocean:     { emoji: "🌊", label: "Deep ocean", desc: "Deep-sea blues, big soft corners, cards bob like waves.",
+    ocean:     { emoji: "", label: "Deep ocean", desc: "Deep-sea blues, big soft corners, cards bob like waves.",
                  re: /\b(ocean|sea|beach|whale|shark|coral|surf(ing)?|underwater|tide|marine|island|sailing|aquarium|tsunami|deep sea|jellyfish|octopus|wave)\b/i },
-    space:     { emoji: "🚀", label: "Deep space", desc: "Starfield, violet glow, wide-tracked uppercase headings.",
+    space:     { emoji: "", label: "Deep space", desc: "Starfield, violet glow, wide-tracked uppercase headings.",
                  re: /\b(space|galaxy|planet|mars|moon|astronaut|nasa|nebula|black hole|universe|cosmos|rocket|telescope|alien|orbit|solar system|star|stars|asteroid|comet)\b/i },
-    retro98:   { emoji: "🪟", label: "Retro '98", desc: "Beveled dark teal, square corners, Tahoma — dial-up nostalgia.",
+    retro98:   { emoji: "", label: "Retro '98", desc: "Beveled dark teal, square corners, Tahoma — dial-up nostalgia.",
                  re: /\b(retro|windows ?(98|95|xp)|90s|vintage computer|old computer|floppy|dial-?up|pixel|8-?bit|sega|game ?boy|arcade cabinet)\b/i },
-    neon:      { emoji: "🎵", label: "Neon club", desc: "Magenta/cyan glow, loud display type, party physics.",
+    neon:      { emoji: "", label: "Neon club", desc: "Magenta/cyan glow, loud display type, party physics.",
                  re: /\b(music|party|dj|concert|dance|club|festival|neon|gaming|esports|cyberpunk|synthwave|rave|song|album|rapper|singer|band|guitar|piano|hip ?hop|edm)\b/i },
-    royal:     { emoji: "👑", label: "Royal court", desc: "Deep purple and gold, ornate serif, double gold rules.",
+    royal:     { emoji: "", label: "Royal court", desc: "Deep purple and gold, ornate serif, double gold rules.",
                  re: /\b(royal|king|queen|prince|princess|palace|crown|throne|luxury|diamond|monarchy|gold|jewel|coronation)\b/i },
-    minimal:   { emoji: "⚪", label: "Minimal calm", desc: "Flat, quiet, thin lines — almost no physics at all.",
+    minimal:   { emoji: "", label: "Minimal calm", desc: "Flat, quiet, thin lines — almost no physics at all.",
                  re: /\b(minimal(ism|ist)?|simple|clean|zen|meditation|calm|focus|productivity|plain|mindfulness|yoga|breathing|essentialism)\b/i }
   };
   var MODE_ORDER = ["hacker", "parchment", "ocean", "space", "neon", "minimal", "retro98", "royal"];
@@ -291,12 +291,12 @@
     return out.slice(0, 4);
   }
   function detectStitchType(q, tickers) {
-    if (tickers.length) return { kind: "stock", label: "📈 Stock / company" };
+    if (tickers.length) return { kind: "stock", label: "Stock / company" };
     if (/\b(weather|forecast|temperature|rain|snow|sunny|climate|humidity|wind)\b/i.test(q))
-      return { kind: "weather", label: "🌦️ Place & weather" };
+      return { kind: "weather", label: "Place & weather" };
     if (/\b(who is|who was|biography|born|scientist|artist|author|president|actor|singer|inventor)\b/i.test(q))
-      return { kind: "person", label: "👤 Person / topic" };
-    return { kind: "general", label: "🧩 General topic" };
+      return { kind: "person", label: "Person / topic" };
+    return { kind: "general", label: "General topic" };
   }
   function placeFromQuery(q) {
     var m = q.match(/\b(?:in|at|for)\s+([A-Za-z][A-Za-z .'-]{1,40})$/i);
@@ -320,7 +320,7 @@
     mount.innerHTML =
       '<div class="fs-row">' +
         '<input class="fs-input fl-stitch-q" type="text" placeholder="Stitch anything — a place, a stock, a person…" aria-label="Reality-Stitcher query">' +
-        '<button type="button" class="fs-btn fl-stitch-go">🧩 Stitch it</button>' +
+        '<button type="button" class="fs-btn fl-stitch-go">Stitch it</button>' +
         '<button type="button" class="fs-btn ghost small fl-stitch-copy">Copy deep link</button>' +
       "</div>" +
       '<div class="fl-chip-row">' + examples.map(function (s) {
@@ -368,12 +368,12 @@
       out.innerHTML = "";
       out.appendChild(grid);
 
-      var aiP = panel("✨ Nexus AI® stitch", "Nexus AI® · live search", true);
-      var wikiP = panel("📚 Wikipedia", "Wikipedia");
-      var geoP = panel("🗺️ Map & weather", "OpenStreetMap · Open-Meteo");
-      var stockP = tickers.length ? panel("📈 Stocks", "Yahoo / Stooq · delayed") : null;
-      var webP = panel("🌐 Web results", "Nexus search");
-      var imgP = panel("🖼️ Images", "Nexus image search", true);
+      var aiP = panel("Nexus AI stitch", "Nexus AI · live search", true);
+      var wikiP = panel("Wikipedia", "Wikipedia");
+      var geoP = panel("Map & weather", "OpenStreetMap · Open-Meteo");
+      var stockP = tickers.length ? panel("Stocks", "Yahoo / Stooq · delayed") : null;
+      var webP = panel("Web results", "Nexus search");
+      var imgP = panel("Images", "Nexus image search", true);
       [aiP, wikiP, geoP, stockP, webP, imgP].forEach(function (p) { if (p) grid.appendChild(p.el); });
 
       var facts = [];   /* short facts handed to the AI stitch */
@@ -466,7 +466,7 @@
             var rain = num((daily.precipitation_probability_max || [])[i], NaN);
             return '<div class="fl-weather-day"><strong>' + esc(String(t).slice(5)) + "</strong>" +
               (Number.isFinite(lo) ? Math.round(lo) + "°" : "–") + " / " + (Number.isFinite(hi) ? Math.round(hi) + "°" : "–") +
-              (Number.isFinite(rain) ? "<br>🌧 " + Math.round(rain) + "%" : "") + "</div>";
+              (Number.isFinite(rain) ? "<br>" + Math.round(rain) + "%" : "") + "</div>";
           }).join("");
           slot.innerHTML =
             (standalone ? "<p><strong>" + esc(w.place || place) + "</strong></p>" : "") +
@@ -541,7 +541,7 @@
       Promise.allSettled(jobs).then(function () {
         if (!alive()) return null;
         return withTimeout(FS.aiJson({
-          system: "You are Nexus AI®, stitching live panels into one short briefing. Use ONLY the panel facts given plus live search. " +
+          system: "You are Nexus AI, stitching live panels into one short briefing. Use ONLY the panel facts given plus live search. " +
             "Write 4-7 sentences tying the panels together, plain and concrete. Never invent prices, temperatures or dates not in the facts. " +
             "If panels disagree or are thin, say so honestly. No trading advice.",
           user: "Query: " + q + "\nDetected type: " + type.label + "\nPanel facts:\n" +
@@ -563,7 +563,7 @@
         /* Honest local fallback: stitch the facts ourselves, labeled as such. */
         aiP.body.innerHTML = '<div class="fl-ai-text">' +
           esc(facts.length ? facts.join(" ") : "The panels came back thin for “" + q + "” — try a more specific query.") +
-          '</div><p class="fs-note">Local stitch of the panels above (Nexus AI® summary unavailable right now).</p>';
+          '</div><p class="fs-note">Local stitch of the panels above (Nexus AI summary unavailable right now).</p>';
       });
     }
 
@@ -576,7 +576,7 @@
       var q = input.value.trim();
       var link = location.origin + "/flagship?f=stitcher" + (q ? "&q=" + encodeURIComponent(q) : "");
       var btn = this;
-      function done() { btn.textContent = "Link copied ✓"; setTimeout(function () { btn.textContent = "Copy deep link"; }, 1800); }
+      function done() { btn.textContent = "Link copied "; setTimeout(function () { btn.textContent = "Copy deep link"; }, 1800); }
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done, function () { window.prompt("Copy this link:", link); });
       else window.prompt("Copy this link:", link);
     });
@@ -692,7 +692,7 @@
     return mins + (mins === 1 ? " minute" : " minutes") + " old";
   }
   function moodEmoji(mood) {
-    return { sleeping: "😴", hungry: "🍓", playful: "🎈", wise: "🦉", curious: "👀", content: "😌" }[mood] || "🌱";
+    return { sleeping: "", hungry: "", playful: "", wise: "", curious: "", content: "" }[mood] || "";
   }
   /* SVG avatar: grows rings + appendages with level, eyes close at night. */
   function organismSvg(size) {
@@ -757,17 +757,17 @@
     return { pct: clamp((org.feeds - prev) / Math.max(1, next - prev) * 100, 0, 100), next: next };
   }
   var FALLBACK_LINES = {
-    sleeping: ["Zzz… *sleepy blink* …five more minutes. Feed me a search in the morning? 🌙",
+    sleeping: ["Zzz… *sleepy blink* …five more minutes. Feed me a search in the morning? ",
                "*yawns* It's my night-time. I'm a simulated organism, but even simulations dream."],
-    hungry: ["My energy is low — feed me a search, a question, anything tasty! 🍓",
+    hungry: ["My energy is low — feed me a search, a question, anything tasty! ",
              "Rumble rumble. That's my simulated tummy. One search would fix it."],
-    playful: ["Wheee! I feel bouncy today. Ask me something fun, or press Pet! 🎈",
+    playful: ["Wheee! I feel bouncy today. Ask me something fun, or press Pet! ",
               "*does a little spin* Your searches make me grow. Keep them coming!"],
-    wise: ["I have absorbed many questions. Ask, and I shall ponder with you. 🦉",
+    wise: ["I have absorbed many questions. Ask, and I shall ponder with you. ",
            "Every search you feed me becomes a ring around my body. Wisdom, literally."],
-    curious: ["Ooh, what are we exploring today? Feed me a topic! 👀",
+    curious: ["Ooh, what are we exploring today? Feed me a topic! ",
               "I wonder about everything you search. That's literally my job here."],
-    content: ["Just vibing in my little corner of Nexus. 🌱",
+    content: ["Just vibing in my little corner of Nexus. ",
               "All fed, all calm. A new search would still be lovely, though."]
   };
 
@@ -778,23 +778,23 @@
         '<div class="fl-org-stage">' +
           '<div class="fl-org-zzz" aria-hidden="true"></div>' +
           '<span class="fl-org-avatar"></span>' +
-          '<div class="fl-org-name">Nexi 🌱</div>' +
+          '<div class="fl-org-name">Nexi </div>' +
           '<div class="fl-org-personality"></div>' +
         "</div>" +
         '<div class="fl-org-stats">' +
           '<div class="fl-org-meta"></div>' +
-          '<div class="fl-stat-row"><span>⚡ Energy</span><div class="fs-bar"><i class="fl-org-energy-bar" style="background:linear-gradient(90deg,#34d399,#78b2ff)"></i></div><strong class="fl-org-energy-val"></strong></div>' +
+          '<div class="fl-stat-row"><span>Energy</span><div class="fs-bar"><i class="fl-org-energy-bar" style="background:linear-gradient(90deg,#34d399,#78b2ff)"></i></div><strong class="fl-org-energy-val"></strong></div>' +
           '<div class="fl-stat-row"><span>⭐ Level progress</span><div class="fs-bar"><i class="fl-org-level-bar" style="background:linear-gradient(90deg,#fbbf24,#f472b6)"></i></div><strong class="fl-org-level-val"></strong></div>' +
-          '<div class="fl-stat-row"><span>👀 Curiosity</span><div class="fs-bar"><i class="fl-org-t-curiosity" style="background:#c084fc"></i></div><strong class="fl-org-t-curiosity-val"></strong></div>' +
-          '<div class="fl-stat-row"><span>🎈 Playfulness</span><div class="fs-bar"><i class="fl-org-t-playfulness" style="background:#f472b6"></i></div><strong class="fl-org-t-playfulness-val"></strong></div>' +
-          '<div class="fl-stat-row"><span>🦉 Wisdom</span><div class="fs-bar"><i class="fl-org-t-wisdom" style="background:#78b2ff"></i></div><strong class="fl-org-t-wisdom-val"></strong></div>' +
+          '<div class="fl-stat-row"><span>Curiosity</span><div class="fs-bar"><i class="fl-org-t-curiosity" style="background:#c084fc"></i></div><strong class="fl-org-t-curiosity-val"></strong></div>' +
+          '<div class="fl-stat-row"><span>Playfulness</span><div class="fs-bar"><i class="fl-org-t-playfulness" style="background:#f472b6"></i></div><strong class="fl-org-t-playfulness-val"></strong></div>' +
+          '<div class="fl-stat-row"><span>Wisdom</span><div class="fs-bar"><i class="fl-org-t-wisdom" style="background:#78b2ff"></i></div><strong class="fl-org-t-wisdom-val"></strong></div>' +
           '<div class="fs-row" style="margin-top:4px">' +
-            '<button type="button" class="fs-btn fl-org-feed">🍓 Feed Nexi</button>' +
-            '<button type="button" class="fs-btn ghost fl-org-pet">🫳 Pet</button>' +
+            '<button type="button" class="fs-btn fl-org-feed">Feed Nexi</button>' +
+            '<button type="button" class="fs-btn ghost fl-org-pet">Pet</button>' +
           "</div>" +
           '<div class="fs-row">' +
             '<input class="fs-input fl-org-ask" type="text" placeholder="Say something to Nexi…" aria-label="Talk to Nexi">' +
-            '<button type="button" class="fs-btn fl-org-talk">💬 Talk</button>' +
+            '<button type="button" class="fs-btn fl-org-talk">Talk</button>' +
           "</div>" +
         "</div>" +
       "</div>" +
@@ -821,9 +821,9 @@
       mount.querySelector(".fl-org-meta").innerHTML =
         "<span>" + moodEmoji(mood) + " Mood <strong>" + esc(mood) + "</strong></span>" +
         "<span>⭐ Level <strong>" + org.level + "</strong></span>" +
-        "<span>🎂 <strong>" + esc(ageLabel()) + "</strong></span>" +
-        "<span>🍽️ Fed <strong>" + org.feeds + "</strong> times</span>" +
-        "<span>🕐 Last seen <strong>" + esc(new Date(org.lastSeen).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) + "</strong></span>";
+        "<span><strong>" + esc(ageLabel()) + "</strong></span>" +
+        "<span>Fed <strong>" + org.feeds + "</strong> times</span>" +
+        "<span>Last seen <strong>" + esc(new Date(org.lastSeen).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) + "</strong></span>";
       var prog = levelProgress();
       bar(".fl-org-energy-bar", ".fl-org-energy-val", org.energy, Math.round(org.energy) + "%");
       bar(".fl-org-level-bar", ".fl-org-level-val", prog.pct, org.feeds + " / " + prog.next);
@@ -834,7 +834,7 @@
       var recent = (Array.isArray(log) ? log : []).slice(-5).reverse();
       mount.querySelector(".fl-org-log").innerHTML = recent.length
         ? recent.map(function (e) {
-            return "<li>🍽️ <strong>" + esc(e.kind || "search") + "</strong>" +
+            return "<li><strong>" + esc(e.kind || "search") + "</strong>" +
               (e.detail ? " — " + esc(FS.clip(e.detail, 80)) : "") +
               ' <span class="fs-note">' + esc(new Date(num(e.at, Date.now())).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) + "</span></li>";
           }).join("")
@@ -846,12 +846,12 @@
     mount.querySelector(".fl-org-feed").addEventListener("click", function () {
       FS.feed("snack", "a tasty strawberry");   /* event handler digests it */
       speech.textContent = deriveMood() === "sleeping"
-        ? "*sleepy munch* …thank you… Zzz 🌙"
-        : "Nom nom! Thank you — energy up, curiosity up. 🍓";
+        ? "*sleepy munch* …thank you… Zzz "
+        : "Nom nom! Thank you — energy up, curiosity up. ";
     });
     mount.querySelector(".fl-org-pet").addEventListener("click", function () {
       FS.feed("play", "a gentle pet");
-      speech.textContent = "*happy wiggle* Hehe, that tickles my appendages! 🎈";
+      speech.textContent = "*happy wiggle* Hehe, that tickles my appendages! ";
     });
 
     var talking = false;
@@ -899,7 +899,7 @@
       home.innerHTML =
         '<a class="fl-org-home" href="/flagship?f=organism">' +
           '<span class="fl-org-avatar">' + organismSvg(64) + "</span>" +
-          '<span class="fl-org-home-text"><strong>Nexi 🌱 · Level ' + org.level + "</strong>" +
+          '<span class="fl-org-home-text"><strong>Nexi · Level ' + org.level + "</strong>" +
             moodEmoji(mood) + " " + esc(mood) + " · " + esc(derivePersonality()) +
             '<span class="fl-org-home-energy"><i style="width:' + clamp(org.energy, 0, 100).toFixed(0) + '%"></i></span>' +
             "Energy " + Math.round(org.energy) + "% — visit Nexi →</span>" +

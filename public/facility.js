@@ -18,7 +18,7 @@
     { id: "search", label: "🔍 Search",    x: 30,   w: 90,  h: 140, c: "#2b6cb0", roof: "#1d4e79" },
     { id: "mega",   label: "🚀 Mega",      x: 135,  w: 90,  h: 185, c: "#5b4bc4", roof: "#40348f" },
     { id: "ultra",  label: "✨ Ultra",     x: 240,  w: 90,  h: 120, c: "#8a5aa8", roof: "#623d78" },
-    { id: "ai",     label: "✦ Nexus AI®",  x: 345,  w: 300, h: 232, c: "#24507e", roof: "#173a5e", main: true },
+    { id: "ai",     label: "✦ Nexus AI",  x: 345,  w: 300, h: 232, c: "#24507e", roof: "#173a5e", main: true },
     { id: "tools",  label: "🛠 Tools",     x: 660,  w: 90,  h: 152, c: "#9a6a1f", roof: "#6f4c14" },
     { id: "galaxy", label: "🌌 Galaxy",    x: 765,  w: 90,  h: 198, c: "#33418f", roof: "#232e66" },
     { id: "city",   label: "🏙 City",      x: 870,  w: 90,  h: 132, c: "#2c7a6b", roof: "#1e564b" },
@@ -29,9 +29,9 @@
 
   /* ---- the 14 people who work at the facility ---- */
   var CHARACTERS = [
-    { name: "Maya Chen", role: "Lead Engineer · Nexus AI®", color: "#f2c14e",
-      greeting: "Hi! I'm Maya — I keep the Nexus AI® building humming. Ask me anything, or tap a building to explore.",
-      job: "I lead engineering in the big Nexus AI® building in the middle. Models, servers, the occasional 3 a.m. deploy — that's me.",
+    { name: "Maya Chen", role: "Lead Engineer · Nexus AI", color: "#f2c14e",
+      greeting: "Hi! I'm Maya — I keep the Nexus AI building humming. Ask me anything, or tap a building to explore.",
+      job: "I lead engineering in the big Nexus AI building in the middle. Models, servers, the occasional 3 a.m. deploy — that's me.",
       tip: "Nexus tip: in Nexus AI, ask follow-up questions in the same chat — it remembers the conversation, so 'make it shorter' just works.",
       today: "We're load-testing the AI servers today, so if the lights flicker, that's science.",
       persona: "warm, precise, a little nerdy; loves explaining how things work",
@@ -306,7 +306,7 @@
 
     host.classList.add("nexus-facility");
     host.innerHTML =
-      '<div class="nexus-facility-head"><span class="nexus-facility-title">🏭 NEXUS® Facility</span>' +
+      '<div class="nexus-facility-head"><span class="nexus-facility-title">🏭 NEXUS Facility</span>' +
       '<span class="nexus-facility-hint">Tap a person → Go first-person: walk to cars 🚗, drone 🛸, doors 🏢 or rocket 🚀 and press E.</span>' +
       '<span class="nexus-facility-controls">' +
       '<label class="nexus-facility-picker">Background <select class="nexus-facility-bg" aria-label="Facility background">' +
@@ -358,11 +358,11 @@
       '<div class="nfpc-head"><span class="nfpc-title">🖥️ Facility Computer</span><span class="nfpc-sim">Simulated terminal · RAM/CPU stats are simulated, not your real device</span>' +
       '<button type="button" class="nfpc-close">✕ Esc</button></div>' +
       '<div class="nfpc-tabs">' +
-      ["search:🔍 Search","ai:✦ Nexus AI®","apps:🧩 Mini Apps","monitor:📊 System Monitor","files:🗂️ Files"].map(function(x){var a=x.split(":");return '<button type="button" data-tab="'+a[0]+'">'+a[1]+"</button>";}).join("") + "</div>" +
-      '<div class="nfpc-pane" data-pane="search"><p>Search the real web with Nexus. Blue links open websites in this same tab, like Google or Bing.</p><form class="nfpc-search-form"><input class="nfpc-search-q" placeholder="Search Nexus…" aria-label="Search query"><button>Search</button></form></div>' +
-      '<div class="nfpc-pane" data-pane="ai" hidden><div class="nfpc-ai-log"></div><form class="nfpc-ai-form"><input class="nfpc-ai-q" placeholder="Ask Nexus AI®…" aria-label="Ask Nexus AI"><button>Ask</button></form></div>' +
+      ["search:🔍 Search","ai:✦ Nexus AI","apps:🧩 Mini Apps","monitor:📊 System Monitor","files:🗂️ Files"].map(function(x){var a=x.split(":");return '<button type="button" data-tab="'+a[0]+'">'+a[1]+"</button>";}).join("") + "</div>" +
+      '<div class="nfpc-pane" data-pane="search"><p>Search the real web with Nexus. Blue links open websites in this same tab, like Google or Bing.</p><form class="nfpc-search-form"><input class="nfpc-search-q" placeholder="Search the web" aria-label="Search the web"><button>Search</button></form></div>' +
+      '<div class="nfpc-pane" data-pane="ai" hidden><div class="nfpc-ai-log"></div><form class="nfpc-ai-form"><input class="nfpc-ai-q" placeholder="Ask Nexus AI…" aria-label="Ask Nexus AI"><button>Ask</button></form></div>' +
       '<div class="nfpc-pane" data-pane="apps" hidden><div class="nfpc-apps">' +
-      [["🚀 Flagship","/flagship"],["🪐 Playground","/playground"],["🌌 Reality","/reality"],["🏎️ Drift Racer","/game"],["🛍️ Store","/store"],["🎬 Why Nexus","/why"]].map(function(a){return '<a href="'+a[1]+'">'+a[0]+"</a>";}).join("") + "</div></div>" +
+      [["🚀 Flagship","/flagship"],["🪐 Playground","/playground"],["🌌 Reality","/reality"],["🛍️ Store","/store"],["🎬 Why Nexus","/why"]].map(function(a){return '<a href="'+a[1]+'">'+a[0]+"</a>";}).join("") + "</div></div>" +
       '<div class="nfpc-pane" data-pane="monitor" hidden><div class="nfpc-stats"></div><p class="nfpc-note">Live-looking simulated facility telemetry for role-play. It does not read your computer, RAM or files.</p></div>' +
       '<div class="nfpc-pane" data-pane="files" hidden><ul class="nfpc-files"><li>📁 facility-map.txt <span>(simulated)</span></li><li>📁 ram-rack-inventory.csv <span>(simulated)</span></li><li>📁 launch-checklist.md <span>(simulated)</span></li></ul>' +
       '<label>Your note (saved only in this browser)<textarea class="nfpc-note-text" rows="4" placeholder="Type a note…"></textarea></label><button type="button" class="nfpc-note-save">Save note</button> <span class="nfpc-note-status"></span></div>' +
@@ -946,9 +946,9 @@
         if (z.main) {
           ctx.fillStyle = lit ? "#ffe9a8" : "#ffffff";
           ctx.font = "800 44px system-ui, Arial, sans-serif";
-          ctx.fillText("NEXUS®", z.doorX, z.y + 52);
+          ctx.fillText("NEXUS", z.doorX, z.y + 52);
           ctx.font = "600 17px system-ui, Arial, sans-serif";
-          ctx.fillText("Nexus AI®", z.doorX, BASE - 44);
+          ctx.fillText("Nexus AI", z.doorX, BASE - 44);
         } else {
           ctx.fillStyle = lit ? "#ffe9a8" : "#ffffff";
           ctx.font = "700 14px system-ui, Arial, sans-serif";
@@ -1254,7 +1254,7 @@
       if (/tip|advice|secret|trick|help/.test(q)) return ch.tip;
       if (/today|happening|news|going on/.test(q)) return todayLine(p);
       if (/^(hi|hello|hey|yo|hola)\b/.test(q)) return "Hey! Good to see you. " + ch.greeting.split(". ").slice(1).join(". ");
-      if (/who are you|your name/.test(q)) return "I'm " + p.name + ", " + p.role.split("·")[0].trim().toLowerCase() + " here at the NEXUS® Facility.";
+      if (/who are you|your name/.test(q)) return "I'm " + p.name + ", " + p.role.split("·")[0].trim().toLowerCase() + " here at the NEXUS Facility.";
       if (/weather|rain|sunny|cold|hot/.test(q)) return "The facility sky follows your local time in Auto mode — try the Background picker up top if you fancy Space or the Beach instead.";
       if (/holiday|christmas|halloween|firework|easter|valentine|thanksgiving|patrick|pi day/.test(q)) {
         var hol = effHoliday();
@@ -1262,7 +1262,7 @@
           : "No holiday on campus today, but you can preview any of them with the Holiday picker up top. Christmas has a snowball fight!";
       }
       if (/thank/.test(q)) return "Anytime! That's what neighbours are for.";
-      var zones = { search: "Search is the blue building on the far left — click it and start typing.", mega: "Mega is the tall purple one near the left. Big launches live there.", ultra: "Ultra is our design studio, third from the left.", ai: "Nexus AI® is the big building in the middle — Maya's domain. Click it to chat.", tools: "Tools is just right of the main building. Sam keeps it stocked.", galaxy: "Galaxy is the deep-blue tower — Nova and her telescope.", city: "City is the teal building. June plans every street.", racing: "Racing is the red building — Leo will happily talk lap times.", media: "Media is on the far right. Kai makes everything sound good." };
+      var zones = { search: "Search is the blue building on the far left — click it and start typing.", mega: "Mega is the tall purple one near the left. Big launches live there.", ultra: "Ultra is our design studio, third from the left.", ai: "Nexus AI is the big building in the middle — Maya's domain. Click it to chat.", tools: "Tools is just right of the main building. Sam keeps it stocked.", galaxy: "Galaxy is the deep-blue tower — Nova and her telescope.", city: "City is the teal building. June plans every street.", racing: "Racing is the red building — Leo will happily talk lap times.", media: "Media is on the far right. Kai makes everything sound good." };
       for (var k in zones) if (q.indexOf(k) >= 0) return zones[k];
       var line = ch.lines[p.lineIdx % ch.lines.length];
       p.lineIdx++;
@@ -1287,8 +1287,8 @@
     }
     function personaPrompt(p) {
       var hol = effHoliday();
-      return "You are " + p.name + ", " + p.role + " at the NEXUS® Facility, a friendly campus with buildings: " +
-        "Search, Mega, Ultra, Nexus AI® (the big one in the middle), Tools, Galaxy, City, Racing and Media. " +
+      return "You are " + p.name + ", " + p.role + " at the NEXUS Facility, a friendly campus with buildings: " +
+        "Search, Mega, Ultra, Nexus AI (the big one in the middle), Tools, Galaxy, City, Racing and Media. " +
         "Personality: " + p.char.persona + ". Your job: " + p.char.job + " " +
         "Today is " + new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" }) +
         (hol ? ". The campus is decorated for " + HOLIDAYS[hol].replace(/^\S+\s/, "") + "." : ".") +
@@ -1845,9 +1845,9 @@
           ctx.fillStyle = lit ? "#ffe9a8" : "#ffffff";
           if (z.main) {
             ctx.font = "800 " + clamp(15 * sign.scale, 12, 56) + "px system-ui, Arial, sans-serif";
-            ctx.fillText("NEXUS®", sign.x, sign.y);
+            ctx.fillText("NEXUS", sign.x, sign.y);
             ctx.font = "600 " + clamp(6.5 * sign.scale, 10, 24) + "px system-ui, Arial, sans-serif";
-            ctx.fillText("Nexus AI®", sign.x, sign.y + clamp(8 * sign.scale, 13, 30));
+            ctx.fillText("Nexus AI", sign.x, sign.y + clamp(8 * sign.scale, 13, 30));
           } else {
             ctx.font = "700 " + clamp(7 * sign.scale, 10, 30) + "px system-ui, Arial, sans-serif";
             ctx.fillText(z.label.replace(/^\S+\s/, ""), sign.x, sign.y);
@@ -2147,7 +2147,7 @@
       drone.x = drone.homeX; drone.z = drone.homeZ; drone.alt = 0; drone.vx = 0; drone.vz = 0; drone.valt = 0; drone.battery = 100;
       space.phase = "pad"; space.body = "earth"; space.target = null; space.fuel = 100; space.alt = 0; space.speed = 0;
       visitor = null; fp.keys = {}; touchState = {};
-      toast("↺ Respawned at Nexus AI® building — world reset, no glitch.");
+      toast("↺ Respawned at Nexus AI building — world reset, no glitch.");
       updateWorldHud();
     }
     /* ---- prompts / interact ---- */
@@ -2658,7 +2658,7 @@
       el.hidden = !show;
     }
     var FAST_TRAVEL = [
-      ["🏢 Nexus AI® door", 495, 70], ["🅿️ Parking / cars", 560, 215], ["🛸 Drone pad", 995, 232],
+      ["🏢 Nexus AI door", 495, 70], ["🅿️ Parking / cars", 560, 215], ["🛸 Drone pad", 995, 232],
       ["🚀 Rocket pad", 165, 232], ["🏠 Your house", 880, 222], ["🔍 Search building", 75, 70],
       ["🏎️ Racing building", 1020, 70], ["🏁 Grand Circuit gate", 1020, 96], ["🌌 Galaxy building", 810, 70]
     ];
@@ -2828,7 +2828,7 @@
         var input = computerEl.querySelector(".nfpc-ai-q"), q = input.value.trim(); if (!q) return;
         input.value = "";
         var log = computerEl.querySelector(".nfpc-ai-log");
-        log.innerHTML += '<div class="nfpc-ai-me"></div><div class="nfpc-ai-them">Nexus AI® is thinking…</div>';
+        log.innerHTML += '<div class="nfpc-ai-me"></div><div class="nfpc-ai-them">Nexus AI is thinking…</div>';
         log.children[log.children.length - 2].textContent = q;
         var out = log.children[log.children.length - 1];
         applySearchToWorld(q);
@@ -2843,7 +2843,7 @@
             out.textContent = acc.trim() || raw.trim().slice(0, 1200) || "No reply — try again.";
             log.scrollTop = log.scrollHeight;
           })
-          .catch(function () { out.textContent = "Nexus AI® unavailable right now (guest limits/offline). Search tab still works."; });
+          .catch(function () { out.textContent = "Nexus AI unavailable right now (guest limits/offline). Search tab still works."; });
       });
       var noteText = computerEl.querySelector(".nfpc-note-text");
       try { noteText.value = localStorage.getItem("nexus2-facility-note") || ""; } catch (e) {}

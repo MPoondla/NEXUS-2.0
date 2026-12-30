@@ -1,6 +1,6 @@
-/* 🦎 Chameleon UI — the Nexus palette adapts automatically, always dark.
+/* Chameleon UI — the Nexus palette adapts automatically, always dark.
    Drivers (Auto): search-topic mood > holiday > weather > time of day.
-   Manual palettes + Off in the 🦎 menu. Choice persists in localStorage. */
+   Manual palettes + Off in the menu. Choice persists in localStorage. */
 (function () {
   "use strict";
   var KEY = "nexus2-chameleon";
@@ -47,7 +47,7 @@
   ];
 
   function mode() {
-    try { var m = localStorage.getItem(KEY); return m || "auto"; } catch (e) { return "auto"; }
+    try { var m = localStorage.getItem(KEY); return m || "off"; } catch (e) { return "off"; }
   }
   function timePalette(d) {
     var h = d.getHours();
@@ -118,13 +118,7 @@
     var palKey, reason;
     if (m === "off") { palKey = "classic"; reason = "off"; }
     else if (MANUAL.indexOf(m) >= 0) { palKey = m; reason = "manual"; }
-    else if (mood && Date.now() < moodUntil) { palKey = mood; reason = "topic mood"; }
-    else {
-      var hol = holidayPalette(new Date());
-      if (hol) { palKey = hol; reason = "holiday"; }
-      else if (weatherPal) { palKey = weatherPal; reason = "weather"; }
-      else { palKey = timePalette(new Date()); reason = "time of day"; }
-    }
+    else { palKey = timePalette(new Date()); reason = "time of day"; }
     var p = PALETTES[palKey] || PALETTES.morning;
     var root = document.documentElement.style;
     root.setProperty("--ch-accent", p.accent);
@@ -152,7 +146,7 @@
     currentName = p.label;
     if (chip) {
       chip.hidden = m === "off";
-      chip.textContent = "🦎 Chameleon: " + p.label + (m === "auto" ? " · " + reason : "");
+      chip.textContent = ""; chip.hidden = true;
     }
     syncMenu();
   }
@@ -166,7 +160,7 @@
     }
   }
 
-  /* ---- 🦎 button + menu ---- */
+  /* ---- button + menu ---- */
   var menu, btn;
   function buildUI() {
     var wrap = document.querySelector("#chameleonWrap");
@@ -174,21 +168,21 @@
     if (!wrap || !btn) {
       wrap = document.createElement("span"); wrap.className = "chameleon-wrap";
       btn = document.createElement("button");
-      btn.type = "button"; btn.className = "chameleon-btn"; btn.textContent = "🦎";
-      btn.title = "Chameleon UI — adaptive dark colors";
-      btn.setAttribute("aria-label", "Chameleon UI color mode");
+      btn.type = "button"; btn.className = "chameleon-btn"; btn.textContent = "";
+      btn.title = "Appearance";
+      btn.setAttribute("aria-label", "Appearance");
       btn.setAttribute("aria-haspopup", "true"); btn.setAttribute("aria-expanded", "false");
       wrap.appendChild(btn);
     }
     menu = document.createElement("div"); menu.className = "chameleon-menu"; menu.hidden = true;
-    menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Chameleon color mode");
-    var html = "<h4>🦎 Chameleon UI</h4>";
-    html += '<button type="button" role="menuitem" data-ch="auto"><span class="ch-dot" style="background:linear-gradient(135deg,#78b2ff,#f472b6)"></span>Auto (time · holiday · weather · topic)<span class="ch-check" hidden>✓</span></button>';
+    menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Appearance");
+    var html = "<h4>Appearance</h4>";
+    html += '<button type="button" role="menuitem" data-ch="auto"><span class="ch-dot" style="background:linear-gradient(135deg,#78b2ff,#f472b6)"></span>Auto (time of day)<span class="ch-check" hidden></span></button>';
     MANUAL.forEach(function (k) {
       var p = PALETTES[k];
-      html += '<button type="button" role="menuitem" data-ch="' + k + '"><span class="ch-dot" style="background:linear-gradient(135deg,' + p.accent + "," + p.accent2 + ')"></span>' + p.label + '<span class="ch-check" hidden>✓</span></button>';
+      html += '<button type="button" role="menuitem" data-ch="' + k + '"><span class="ch-dot" style="background:linear-gradient(135deg,' + p.accent + "," + p.accent2 + ')"></span>' + p.label + '<span class="ch-check" hidden></span></button>';
     });
-    html += '<button type="button" role="menuitem" data-ch="off"><span class="ch-dot" style="background:#202124"></span>Off (classic dark)<span class="ch-check" hidden>✓</span></button>';
+    html += '<button type="button" role="menuitem" data-ch="off"><span class="ch-dot" style="background:#202124"></span>Standard dark<span class="ch-check" hidden></span></button>';
     menu.innerHTML = html;
     wrap.appendChild(menu);
 
@@ -221,7 +215,7 @@
       var check = b.querySelector(".ch-check");
       if (check) check.hidden = b.getAttribute("data-ch") !== m;
     });
-    if (btn) btn.title = "Chameleon UI: " + currentName + " (" + m + ")";
+    if (btn) btn.title = "Appearance: " + currentName;
   }
 
   function init() {

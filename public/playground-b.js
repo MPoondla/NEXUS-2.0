@@ -1,4 +1,4 @@
-/* Nexus Playground B — Echo / Sonic / Ink / Portal. Dark, one Nexus AI®, free. */
+/* Nexus Playground B — Echo / Sonic / Ink / Portal. Dark, one Nexus AI, free. */
 (function () {
   "use strict";
   if (!window.FS) return;
@@ -103,7 +103,7 @@
       if (counterLoadedFor === query) return Promise.resolve();
       var q = query;
       back.innerHTML = '<span class="pgb-label pgb-label-b">Side B — the other side</span>' +
-        '<p class="pgb-status"><span class="pgb-spin"></span>Nexus AI® is building the strongest counter-case…</p>';
+        '<p class="pgb-status"><span class="pgb-spin"></span>Nexus AI is building the strongest counter-case…</p>';
       return FS.aiJson({
         system: "You are Nexus AI. Given a topic and how one side presents it, give the strongest fair opposite perspective. Reply with ONLY JSON: {\"counterSummary\":\"2-3 sentences\",\"counterArguments\":[\"...\"],\"blindSpots\":[\"what side A tends to miss\"],\"counterQuery\":\"a web search query that finds the critical/opposing view\",\"balanceScore\":0-100 how one-sided side A was}. No markdown.",
         user: "Topic: " + q,
@@ -186,7 +186,7 @@
         var results = pair[0], ai = pair[1];
         var parsed = FS.parseJson(ai.text, null) || {};
         front.innerHTML = faceHtml("A", q,
-          parsed.summary || ai.text || "Nexus AI® summary was unavailable — the sources below still show side A.",
+          parsed.summary || ai.text || "Nexus AI summary was unavailable — the sources below still show side A.",
           "Key claims of this side", parsed.keyClaims || [],
           "Echo score (one-sidedness)", parsed.echoScore != null ? parsed.echoScore : 50,
           results.slice(0, 6));
@@ -217,10 +217,10 @@
     var soundOn = true, ctx = null, master = null, pads = [], mood = null, playTimer = null, lastHover = 0;
 
     var MOODS = {
-      calm:    { name: "🌊 Calm / science", scaleName: "C major pentatonic", scale: [0, 2, 4, 7, 9], base: 261.63, wave: "sine", tempo: 460, drum: false },
-      volatile:{ name: "⚡ Volatile / breaking", scaleName: "A minor, tense", scale: [0, 2, 3, 5, 7, 8, 10], base: 220, wave: "sawtooth", tempo: 215, drum: true },
-      playful: { name: "🎈 Playful", scaleName: "G major bounce", scale: [0, 2, 4, 5, 7, 9, 11], base: 392, wave: "triangle", tempo: 300, drum: false },
-      neutral: { name: "🎵 Neutral", scaleName: "D dorian", scale: [0, 2, 3, 5, 7, 9, 10], base: 293.66, wave: "triangle", tempo: 360, drum: false }
+      calm:    { name: "Calm / science", scaleName: "C major pentatonic", scale: [0, 2, 4, 7, 9], base: 261.63, wave: "sine", tempo: 460, drum: false },
+      volatile:{ name: "Volatile / breaking", scaleName: "A minor, tense", scale: [0, 2, 3, 5, 7, 8, 10], base: 220, wave: "sawtooth", tempo: 215, drum: true },
+      playful: { name: "Playful", scaleName: "G major bounce", scale: [0, 2, 4, 5, 7, 9, 11], base: 392, wave: "triangle", tempo: 300, drum: false },
+      neutral: { name: "Neutral", scaleName: "D dorian", scale: [0, 2, 3, 5, 7, 9, 10], base: 293.66, wave: "triangle", tempo: 360, drum: false }
     };
     function detectMood(q, results) {
       var text = (q + " " + results.map(function (r) { return (r.title || "") + " " + (r.snippet || ""); }).join(" ")).toLowerCase();
@@ -253,7 +253,7 @@
       return mood.base * Math.pow(2, semis / 12);
     }
     function noteName(i) {
-      var names = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+      var names = ["C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B"];
       var f = freqFor(i), midi = Math.round(69 + 12 * Math.log2(f / 440));
       return names[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1);
     }
@@ -325,7 +325,7 @@
         padsEl.innerHTML = results.map(function (r, i) {
           var url = safeUrl(r.url);
           return '<div class="pgb-pad" role="button" tabindex="0" data-i="' + i + '" aria-label="Play pad ' + (i + 1) + ": " + esc(r.title || "") + '">' +
-            '<span class="pgb-note">♪ ' + esc(noteName(i)) + "</span>" +
+            '<span class="pgb-note">' + esc(noteName(i)) + "</span>" +
             "<strong>" + esc(r.title || "Untitled") + "</strong>" +
             '<span class="pgb-dom">' + esc(r.domain || r.url || "") + "</span>" +
             (r.snippet ? "<p>" + esc(FS.clip(r.snippet, 180)) + "</p>" : "") +
@@ -358,10 +358,10 @@
   FS.mount("pg-ink", function (section) {
     var el = section.querySelector(".fs-mount") || section;
     el.innerHTML = '<div class="pgb">' +
-      searchRow("Ask Nexus AI® anything…", "Get answer",
+      searchRow("Ask Nexus AI anything…", "Get answer",
         ["Should cities ban cars?", "Is a four-day work week a good idea?"]) +
       '<div class="pgb-ink-tools">' +
-        '<button type="button" class="fs-btn small ghost pgb-toggle pgb-laser-btn" aria-pressed="false" disabled>🔴 Laser eraser: off</button>' +
+        '<button type="button" class="fs-btn small ghost pgb-toggle pgb-laser-btn" aria-pressed="false" disabled>Laser eraser: off</button>' +
         '<button type="button" class="fs-btn small ghost pgb-undo" disabled>↩ Undo stroke</button>' +
         '<button type="button" class="fs-btn small ghost pgb-reset" disabled>Reset erasures</button>' +
         '<div class="pgb-ink-meterwrap"><div class="pgb-score-head"><span>Erased</span><b class="pgb-pct">0%</b></div>' +
@@ -407,7 +407,7 @@
     function setLaser(on) {
       laser = on;
       doc.classList.toggle("pgb-laser", on);
-      laserBtn.textContent = "🔴 Laser eraser: " + (on ? "ON — scribble over words" : "off");
+      laserBtn.textContent = "Laser eraser: " + (on ? "ON — scribble over words" : "off");
       laserBtn.setAttribute("aria-pressed", String(on));
       if (on) status(st, "Laser on: drag / scribble across words to black them out with ink bleed. Turn it off to select text normally.");
     }
@@ -471,7 +471,7 @@
       var phrases = erasedPhrases();
       if (!phrases.length || busy) return;
       busy = true; refresh();
-      status(st, "Nexus AI® is rewriting around the erased angle…", false, true);
+      status(st, "Nexus AI is rewriting around the erased angle…", false, true);
       FS.aiJson({
         system: "You are Nexus AI. Rewrite the answer so the erased angle/viewpoint is completely removed. Keep only what remains, join it coherently, do not mention the erased material or that anything was removed, and do not smuggle the removed viewpoint back in. Similar length or shorter.",
         user: "Question: " + question + "\n\nOriginal answer:\n" + FS.clip(original, 4500) +
@@ -497,7 +497,7 @@
       FS.feed("ink", q);
       setLaser(false); ba.hidden = true;
       doc.hidden = false; doc.textContent = "";
-      status(st, "Nexus AI® is answering…", false, true);
+      status(st, "Nexus AI is answering…", false, true);
       var streamed = "";
       FS.aiStream({
         messages: [
@@ -511,7 +511,7 @@
           .then(function (d) { return d.text || ""; });
       }).then(function (full) {
         original = (full || streamed || "").trim();
-        if (!original) throw new Error("Nexus AI® returned an empty answer. Try again.");
+        if (!original) throw new Error("Nexus AI returned an empty answer. Try again.");
         renderWords(original);
         status(st, "Answer ready (" + words.length + " words). Turn on the laser eraser and scribble over the angle you want removed.");
       }).catch(function (e) {
@@ -528,7 +528,7 @@
       searchRow("Search, then throw a result into the portal…", "Open portal",
         ["black holes", "ancient Rome", "how vaccines work"]) +
       '<div class="pgb-sonic-bar">' +
-        '<button type="button" class="fs-btn small ghost pgb-send-sel">🌀 Send selected text to portal</button>' +
+        '<button type="button" class="fs-btn small ghost pgb-send-sel">Send selected text to portal</button>' +
         '<span class="pgb-muted">Drag a card (or its ⠿ handle on touch), drag selected text, or use a card’s button.</span>' +
       "</div>" +
       '<p class="pgb-status" role="status"></p>' +
@@ -538,7 +538,7 @@
         '<div class="pgb-portal-side">' +
           '<div class="pgb-portal" aria-label="Portal drop target"><canvas width="460" height="460"></canvas>' +
           '<div class="pgb-portal-core">DROP HERE<br>to open a<br>new dimension</div></div>' +
-          '<p class="pgb-muted">Whatever falls in becomes a new search dimension, with its own Nexus AI® brief.</p>' +
+          '<p class="pgb-muted">Whatever falls in becomes a new search dimension, with its own Nexus AI brief.</p>' +
         "</div>" +
       "</div></div>";
 
@@ -583,7 +583,7 @@
         attrs: 'draggable="true" data-frag="' + esc(frag) + '"',
         img: isImage ? (r.image || r.thumbnail || r.url) : "",
         foot: '<div class="fs-row" style="margin-top:10px">' +
-          '<button type="button" class="fs-btn small ghost pgb-send" data-frag="' + esc(frag) + '">🌀 Send to portal</button>' +
+          '<button type="button" class="fs-btn small ghost pgb-send" data-frag="' + esc(frag) + '">Send to portal</button>' +
           '<span class="pgb-muted pgb-handle" title="Drag me" style="cursor:grab;padding:6px" data-frag="' + esc(frag) + '">⠿ drag</span></div>'
       });
     }
@@ -634,7 +634,7 @@
         if (seq !== dimensionSeq) return;
         dimWrap.innerHTML = '<div class="pgb-dim"><span class="pgb-label pgb-label-b">Dimension ' + (trail.length - 1) +
           " — you are here</span><h3>“" + esc(fragment) + '”</h3>' +
-          '<div class="pgb-brief">' + esc(parts[2].text || "Nexus AI® brief was unavailable — the results below are still live.") + "</div>" +
+          '<div class="pgb-brief">' + esc(parts[2].text || "Nexus AI brief was unavailable — the results below are still live.") + "</div>" +
           cardsHtml(parts[0], parts[1]) +
           '<p class="pgb-muted">Drag any card above back into the portal to go one dimension deeper, or use Back / the breadcrumb trail.</p></div>';
         status(st, "Dimension opened: “" + FS.clip(fragment, 80) + "”. Depth " + (trail.length - 1) + ".");
@@ -701,7 +701,7 @@
       dragFrag = handle.dataset.frag || "";
       ghost = document.createElement("div");
       ghost.className = "pgb-ghost";
-      ghost.textContent = "🌀 " + FS.clip(dragFrag, 90);
+      ghost.textContent = "" + FS.clip(dragFrag, 90);
       document.body.appendChild(ghost);
       moveGhost(e);
     });

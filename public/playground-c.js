@@ -1,5 +1,5 @@
-/* 🎡🐜 Nexus Playground C — Time-Scrubber Wheel + Living Swarm Cursors.
-   Dark only, one Nexus AI®, free APIs, no payments. Uses window.FS helpers. */
+/* Nexus Playground C — Time-Scrubber Wheel + Living Swarm Cursors.
+   Dark only, one Nexus AI, free APIs, no payments. Uses window.FS helpers. */
 (function () {
   "use strict";
   if (!window.FS) return;
@@ -19,7 +19,7 @@
   }
 
   /* ================================================================
-     1) 🎡 TIME-SCRUBBER WHEEL  (#pg-wheel)
+     1) TIME-SCRUBBER WHEEL  (#pg-wheel)
      ================================================================ */
   var ERA_DEFS = [
     { label: "Ancient", year: -500 },
@@ -36,14 +36,14 @@
   function fallbackEras(topic) {
     var t = topic || "this topic";
     var rows = [
-      ["Before records", "Long before written records, " + t + " existed only as raw materials, natural forces and human curiosity. People observed, improvised and passed knowledge by story and craft.", "🏺 🌾 ☀️"],
-      ["Craft and trade", "By the year 1000, " + t + " was shaped by skilled hands and slow trade routes. Knowledge travelled with merchants and monks, and every region had its own way of doing things.", "🛠️ 🐴 📜"],
-      ["Print and proof", "Around 1600, printing, instruments and early science began to systematise " + t + ". Ideas could finally be copied, compared and argued about across continents.", "🖨️ 🔭 📐"],
-      ["Industry arrives", "By 1900, factories, electricity and mass production transformed " + t + " from a craft into an industry — faster, cheaper and suddenly available to millions.", "🏭 ⚙️ 💡"],
-      ["The web era", "In 1998, " + t + " met the early internet: dial-up modems, first websites and the first hints that everything would soon be connected, searchable and instant.", "💾 🌐 📟"],
-      ["Right now", "Today, " + t + " is global, digital and changing fast — shaped by AI, instant information and billions of connected people. See the live sources below for what's happening right now.", "📱 🤖 🌍"],
-      ["Near future", "By 2035, " + t + " could be largely automated and personalised by AI, with today's experimental ideas becoming everyday infrastructure.", "🚀 🧠 ✨"],
-      ["Far future", "By 2050, " + t + " may be unrecognisable — merged with new materials, new energy and machine intelligence in ways we can only simulate today.", "🌌 🔮 🛸"]
+      ["Before records", "Long before written records, " + t + " existed only as raw materials, natural forces and human curiosity. People observed, improvised and passed knowledge by story and craft.", ""],
+      ["Craft and trade", "By the year 1000, " + t + " was shaped by skilled hands and slow trade routes. Knowledge travelled with merchants and monks, and every region had its own way of doing things.", ""],
+      ["Print and proof", "Around 1600, printing, instruments and early science began to systematise " + t + ". Ideas could finally be copied, compared and argued about across continents.", ""],
+      ["Industry arrives", "By 1900, factories, electricity and mass production transformed " + t + " from a craft into an industry — faster, cheaper and suddenly available to millions.", ""],
+      ["The web era", "In 1998, " + t + " met the early internet: dial-up modems, first websites and the first hints that everything would soon be connected, searchable and instant.", ""],
+      ["Right now", "Today, " + t + " is global, digital and changing fast — shaped by AI, instant information and billions of connected people. See the live sources below for what's happening right now.", ""],
+      ["Near future", "By 2035, " + t + " could be largely automated and personalised by AI, with today's experimental ideas becoming everyday infrastructure.", ""],
+      ["Far future", "By 2050, " + t + " may be unrecognisable — merged with new materials, new energy and machine intelligence in ways we can only simulate today.", ""]
     ];
     return ERA_DEFS.map(function (d, i) {
       return { label: d.label, year: d.year, title: rows[i][0], text: rows[i][1], visual: rows[i][2] };
@@ -56,7 +56,7 @@
       '<div class="pgc-wheel">' +
         '<div class="fs-row">' +
           '<input class="fs-input pgc-topic" type="text" maxlength="120" placeholder="Pick a topic — e.g. the telephone, money, space travel…" aria-label="Topic to scrub through time">' +
-          '<button class="fs-btn pgc-gen" type="button">🎡 Build timeline</button>' +
+          '<button class="fs-btn pgc-gen" type="button">Build timeline</button>' +
           '<button class="fs-btn ghost pgc-play" type="button" aria-label="Play through the eras">▶ Play</button>' +
         "</div>" +
         '<div class="pgc-chips" role="group" aria-label="Example topics"></div>' +
@@ -82,7 +82,7 @@
           "</div>" +
         "</div>" +
         '<div class="pgc-dial" tabindex="0" role="slider" aria-label="Scrub through time" aria-valuemin="0" aria-valuemax="7" aria-valuenow="5" aria-valuetext="Today">' +
-          '<div class="pgc-track"><div class="pgc-track-fill"></div><div class="pgc-handle">🎡</div></div>' +
+          '<div class="pgc-track"><div class="pgc-track-fill"></div><div class="pgc-handle"></div></div>' +
           '<div class="pgc-ticks"></div>' +
         "</div>" +
         '<div class="pgc-dial-row">' +
@@ -91,7 +91,7 @@
           '<button class="fs-btn ghost small pgc-next" type="button">Later ▶</button>' +
         "</div>" +
         '<p class="fs-note">Drag the wheel, use the slider, tap an era, or press ← → on the dial. Future eras are AI simulations, not predictions. ' +
-          'Want real dated sources for a moment in time? Try <a class="pgc-chrono" href="/flagship?f=chrono">🕰️ Chrono-Search</a>.</p>' +
+          'Want real dated sources for a moment in time? Try <a class="pgc-chrono" href="/flagship?f=chrono">Chrono-Search</a>.</p>' +
       "</div>";
 
     var topicEl = $(mount, ".pgc-topic"), genBtn = $(mount, ".pgc-gen"), playBtn = $(mount, ".pgc-play");
@@ -136,7 +136,7 @@
 
     function renderToday() {
       if (!state.todayResults.length) { todayEl.innerHTML = ""; return; }
-      todayEl.innerHTML = '<div class="pgc-today-head">📰 Live today — real top results for “' + esc(state.topic) + '”</div>' +
+      todayEl.innerHTML = '<div class="pgc-today-head">Live today — real top results for “' + esc(state.topic) + '”</div>' +
         state.todayResults.slice(0, 3).map(function (r) {
           var url = safeUrl(r.url);
           var title = esc(FS.clip(r.title || r.domain || "Result", 120));
@@ -155,11 +155,11 @@
       state.shownIdx = idx;
       panel.className = "pgc-panel pgc-era-" + idx;
       eraLabelEl.textContent = era.label + (idx > TODAY_IDX ? " · simulated" : "");
-      visualEl.textContent = FS.clip(era.visual || "✨", 24);
+      visualEl.textContent = FS.clip(era.visual || "", 24);
       titleEl.textContent = FS.clip(era.title || era.label, 120);
       textEl.textContent = FS.clip(era.text || "", 900);
       badgeEl.innerHTML = idx > TODAY_IDX
-        ? '<span class="pgc-future-badge">🔮 AI simulation — imagined, not a prediction</span>'
+        ? '<span class="pgc-future-badge">AI simulation — imagined, not a prediction</span>'
         : (idx === TODAY_IDX ? '<span class="pgc-live-badge">● Live era — augmented with real search results</span>' : "");
       todayEl.style.display = idx === TODAY_IDX ? "" : "none";
       tickBtns.forEach(function (b, i) { b.classList.toggle("pgc-tick-on", i === idx); });
@@ -301,7 +301,7 @@
       state.topic = topic;
       chrono.href = "/flagship?f=chrono&q=" + encodeURIComponent(topic);
       genBtn.disabled = true; genBtn.textContent = "⏳ Building eras…";
-      setStatus("Nexus AI® is writing 8 era snapshots for “" + topic + "” and fetching today's real results…");
+      setStatus("Nexus AI is writing 8 era snapshots for “" + topic + "” and fetching today's real results…");
       FS.feed("wheel", topic);
 
       var cache = FS.store.get("nexus2-wheel-cache", {}) || {};
@@ -311,7 +311,7 @@
       var searchP = FS.search(topic).then(function (r) { return r || []; }).catch(function () { return []; });
       var aiP = cached ? Promise.resolve({ eras: cached, fromCache: true }) : FS.aiJson({
         system: "You write vivid, accurate era snapshots for a time-scrubber. Reply with ONLY valid JSON, no markdown fences.",
-        user: "Topic: \"" + topic + "\"\nReturn JSON exactly like {\"eras\":[{\"label\":\"Ancient\",\"year\":-500,\"title\":\"...\",\"text\":\"...\",\"visual\":\"🏺 🌾\"}, ...]} with EXACTLY 8 eras in this order: Ancient (c. 500 BCE), 1000, 1600, 1900, 1998, Today (" + ERA_DEFS[TODAY_IDX].year + "), 2035, 2050. " +
+        user: "Topic: \"" + topic + "\"\nReturn JSON exactly like {\"eras\":[{\"label\":\"Ancient\",\"year\":-500,\"title\":\"...\",\"text\":\"...\",\"visual\":\"\"}, ...]} with EXACTLY 8 eras in this order: Ancient (c. 500 BCE), 1000, 1600, 1900, 1998, Today (" + ERA_DEFS[TODAY_IDX].year + "), 2035, 2050. " +
           "Each text: 2-3 sentences, concrete and specific to this topic (real inventions, people, turning points where known; honest generalities where not). " +
           "2035 and 2050 are imaginative simulations — write them as plausible futures. visual: 2-4 emojis only. title: max 6 words.",
         task: "standard", maxTokens: 1600
@@ -336,7 +336,7 @@
             "Scrub the wheel — Today shows " + state.todayResults.length + " real result" + (state.todayResults.length === 1 ? "" : "s") + ".");
         } else {
           state.eras = fallbackEras(topic);
-          setStatus("Nexus AI® couldn't build that timeline (" + ((ai.error && ai.error.message) || "unknown error") +
+          setStatus("Nexus AI couldn't build that timeline (" + ((ai.error && ai.error.message) || "unknown error") +
             "), so here's an honest template version — scrubbing still works, and Today's real results are below.", true);
         }
         state.shownIdx = -1;
@@ -345,7 +345,7 @@
         setTimeout(function () { if (!state.playing && state.pos < 0.6) animateTo(TODAY_IDX); }, FS.reduced ? 60 : 1400);
       }).then(function () {
         state.busy = false;
-        genBtn.disabled = false; genBtn.textContent = "🎡 Build timeline";
+        genBtn.disabled = false; genBtn.textContent = "Build timeline";
       });
     }
     genBtn.addEventListener("click", generate);
@@ -357,12 +357,12 @@
   });
 
   /* ================================================================
-     2) 🐜 LIVING SWARM CURSORS  (#pg-swarm)
+     2) LIVING SWARM CURSORS  (#pg-swarm)
      ================================================================ */
   var ROLES = [
-    { role: "Scout", n: 8, color: "#78b2ff", glyph: "➤" },
-    { role: "Checker", n: 6, color: "#fbbf24", glyph: "➤" },
-    { role: "Builder", n: 6, color: "#34d399", glyph: "➤" }
+    { role: "Scout", n: 8, color: "#78b2ff", glyph: "" },
+    { role: "Checker", n: 6, color: "#fbbf24", glyph: "" },
+    { role: "Builder", n: 6, color: "#34d399", glyph: "" }
   ];
 
   FS.mount("pg-swarm", function (section) {
@@ -371,7 +371,7 @@
       '<div class="pgc-swarm">' +
         '<div class="fs-row">' +
           '<input class="fs-input pgc-q" type="text" maxlength="300" placeholder="Ask something complex — the swarm will research it live…" aria-label="Complex question for the swarm">' +
-          '<button class="fs-btn pgc-run" type="button">🐜 Release the swarm</button>' +
+          '<button class="fs-btn pgc-run" type="button">Release the swarm</button>' +
           '<button class="fs-btn ghost pgc-stop" type="button" disabled>■ Stop</button>' +
         "</div>" +
         '<div class="pgc-chips" role="group" aria-label="Example questions"></div>' +
@@ -384,16 +384,16 @@
         "</div>" +
         '<div class="pgc-swarm-wrap">' +
           '<div class="pgc-stage" aria-label="Swarm stage">' +
-            '<div class="pgc-stage-empty">🐜 20 worker cursors are idling here.<br>Ask a question and watch Scouts fetch sources, Checkers cross-check them, and Builders assemble the answer.</div>' +
+            '<div class="pgc-stage-empty">20 worker cursors are idling here.<br>Ask a question and watch Scouts fetch sources, Checkers cross-check them, and Builders assemble the answer.</div>' +
             '<div class="pgc-cards"></div>' +
           "</div>" +
           '<div class="pgc-cross" hidden></div>' +
-          '<div class="pgc-answer" hidden><div class="pgc-answer-head">🧩 Swarm answer <span class="pgc-answer-live"></span></div><div class="pgc-answer-body"></div></div>' +
+          '<div class="pgc-answer" hidden><div class="pgc-answer-head">Swarm answer <span class="pgc-answer-live"></span></div><div class="pgc-answer-body"></div></div>' +
           '<div class="pgc-cursors" aria-hidden="true"></div>' +
         "</div>" +
         '<div class="pgc-swarm-cols">' +
-          '<div class="pgc-log-wrap"><div class="pgc-col-head">📋 Swarm log</div><ul class="pgc-log" aria-live="polite"></ul></div>' +
-          '<div class="pgc-sources-wrap"><div class="pgc-col-head">🔗 Sources</div><div class="pgc-sources"><span class="pgc-dim">Sources the Scouts fetch will land here.</span></div></div>' +
+          '<div class="pgc-log-wrap"><div class="pgc-col-head">Swarm log</div><ul class="pgc-log" aria-live="polite"></ul></div>' +
+          '<div class="pgc-sources-wrap"><div class="pgc-col-head">Sources</div><div class="pgc-sources"><span class="pgc-dim">Sources the Scouts fetch will land here.</span></div></div>' +
         "</div>" +
       "</div>";
 
@@ -567,7 +567,7 @@
     function setRunning(on) {
       running = on;
       runBtn.disabled = on;
-      runBtn.textContent = on ? "🐜 Swarm working…" : "🐜 Release the swarm";
+      runBtn.textContent = on ? "Swarm working…" : "Release the swarm";
       stopBtn.disabled = !on;
     }
     stopBtn.addEventListener("click", function () {
@@ -623,7 +623,7 @@
           sources.length ? "ok" : "warn");
         if (!sources.length) {
           stageEmpty.style.display = "";
-          stageEmpty.innerHTML = "🕸️ The Scouts found no live sources (search may be unavailable).<br>The swarm will still cross-check and answer from Nexus AI® knowledge — treat it with extra care.";
+          stageEmpty.innerHTML = "The Scouts found no live sources (search may be unavailable).<br>The swarm will still cross-check and answer from Nexus AI knowledge — treat it with extra care.";
         }
         cardEls = renderCards(sources, q);
         var scouts = byRole("Scout");
@@ -655,7 +655,7 @@
           log("Cross-check failed (" + (out.error.message || "unknown error") + ") — Builders will note the evidence is unchecked.", "warn");
           crossText = "(cross-check unavailable)";
           crossEl.hidden = false;
-          crossEl.innerHTML = '<div class="pgc-cross-head">⚖️ Cross-check</div><p class="fs-error">Checkers couldn\'t complete the cross-check. The sources above are shown unchecked.</p>';
+          crossEl.innerHTML = '<div class="pgc-cross-head">Cross-check</div><p class="fs-error">Checkers couldn\'t complete the cross-check. The sources above are shown unchecked.</p>';
         } else {
           var data = FS.parseJson(out.res && out.res.text, null) || {};
           var agree = Array.isArray(data.agreements) ? data.agreements.slice(0, 4) : [];
@@ -663,10 +663,10 @@
           var verdict = FS.clip(data.verdict || "", 400);
           crossText = "Agreements: " + agree.join(" | ") + "\nConflicts: " + conflict.join(" | ") + "\nVerdict: " + verdict;
           crossEl.hidden = false;
-          crossEl.innerHTML = '<div class="pgc-cross-head">⚖️ Cross-check — what the Checkers found</div>' +
-            (agree.length ? '<div class="pgc-cross-sec"><strong class="pgc-agree">✓ Sources agree</strong><ul>' +
+          crossEl.innerHTML = '<div class="pgc-cross-head">Cross-check — what the Checkers found</div>' +
+            (agree.length ? '<div class="pgc-cross-sec"><strong class="pgc-agree">Sources agree</strong><ul>' +
               agree.map(function (a) { return "<li>" + esc(FS.clip(a, 300)) + "</li>"; }).join("") + "</ul></div>" : "") +
-            (conflict.length ? '<div class="pgc-cross-sec"><strong class="pgc-conflict">⚠ Sources conflict / gaps</strong><ul>' +
+            (conflict.length ? '<div class="pgc-cross-sec"><strong class="pgc-conflict">Sources conflict / gaps</strong><ul>' +
               conflict.map(function (c) { return "<li>" + esc(FS.clip(c, 300)) + "</li>"; }).join("") + "</ul></div>" : "") +
             (verdict ? '<p class="pgc-verdict">' + esc(verdict) + "</p>" : "") +
             (!agree.length && !conflict.length && !verdict ? '<p class="pgc-dim">Checkers returned no structured findings.</p>' : "");
@@ -689,7 +689,7 @@
         var full = "";
         return FS.aiStream({
           messages: [
-            { role: "system", content: "You are Nexus AI® synthesising a swarm research run. Answer clearly with short headings or bullets. Cite sources as [1], [2] matching the supplied list. Acknowledge conflicts honestly. Never invent citations." },
+            { role: "system", content: "You are Nexus AI synthesising a swarm research run. Answer clearly with short headings or bullets. Cite sources as [1], [2] matching the supplied list. Acknowledge conflicts honestly. Never invent citations." },
             { role: "user", content: "Question: \"" + q + "\"\n\nSources the Scouts fetched:\n" + (digest || "(none — live search returned nothing; say so and answer from general knowledge)") +
               "\n\nCross-check findings:\n" + (crossText || "(none)") +
               "\n\nWrite the final answer: direct answer first, then evidence, then caveats/conflicts, then a bottom line." }
@@ -705,7 +705,7 @@
         if (out.error && !out.partial) {
           log("Answer stream failed (" + (out.error.message || "unknown error") + "). Trying one non-streaming attempt…", "warn");
           return FS.aiJson({
-            system: "You are Nexus AI®. Answer clearly and honestly, noting where evidence is thin.",
+            system: "You are Nexus AI. Answer clearly and honestly, noting where evidence is thin.",
             user: "Question: \"" + q + "\"\nCross-check: " + (crossText || "(none)") + "\nGive a direct answer, evidence, caveats and a bottom line.",
             task: "standard", maxTokens: 1100, liveSearch: true
           }).then(function (res) {

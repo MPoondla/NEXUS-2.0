@@ -93,8 +93,8 @@
     "Phone (loose)": ["\\+?\\d[\\d\\s().-]{7,}\\d", "g", "Call +1 (555) 123-4567 or 020 7946 0958."],
     "Words x3": ["\\b(\\w+)\\s+\\1\\s+\\1\\b", "gi", "ha ha ha and no no yes"],
   };
-  tool("regex-tester", "🔎 Regex tester", () => {
-    const body = M.modal("🔎 Regex tester", `
+  tool("regex-tester", "Regex tester", () => {
+    const body = M.modal("Regex tester", `
       <div class="mega-row"><select id="rxPreset"><option value="">Common patterns…</option>${Object.keys(REGEX_PRESETS).map((k) => `<option>${E(k)}</option>`).join("")}</select></div>
       <div class="mega-row"><span class="muted">/</span><input id="rxPattern" placeholder="pattern" spellcheck="false" value="\\b(\\w+)@(\\w+)\\.com\\b"><span class="muted">/</span>
       <input id="rxFlags" value="gi" maxlength="8" style="flex:0 0 70px;min-width:70px" spellcheck="false" title="Flags: g i m s u y"></div>
@@ -107,7 +107,7 @@
       const status = q("#rxStatus", body), hl = q("#rxHl", body), groups = q("#rxGroups", body);
       let re;
       try { re = new RegExp(pat, flags); } catch (err) {
-        status.textContent = "⚠ " + err.message; hl.textContent = text; groups.textContent = ""; return;
+        status.textContent = "" + err.message; hl.textContent = text; groups.textContent = ""; return;
       }
       const matches = [];
       let m, guard = 0;
@@ -187,9 +187,9 @@
     }
     return out.join("\n");
   }
-  tool("markdown-preview", "📝 Markdown previewer", () => {
+  tool("markdown-preview", "Markdown previewer", () => {
     const draft = M.store("nexus2-md-draft", "# Hello Nexus\n\nWrite **bold**, *italic*, `code`, and [links](https://example.com).\n\n- one\n- two\n\n> A quote\n\n```\ncode block\n```\n");
-    const body = M.modal("📝 Markdown live previewer", `
+    const body = M.modal("Markdown live previewer", `
       <div class="mega-row"><button class="btn ghost" id="mdDlMd">⬇ Download .md</button>
       <button class="btn ghost" id="mdDlHtml">⬇ Download .html</button>
       <button class="btn ghost" id="mdCopyHtml">Copy HTML</button><span class="muted small" id="mdCount"></span></div>
@@ -213,13 +213,13 @@
   });
 
   /* ================= 3. Kanban board ================= */
-  tool("kanban-board", "🗂 Kanban board", () => {
-    const COLS = [["todo", "📥 To Do"], ["doing", "🔨 Doing"], ["done", "✅ Done"]];
+  tool("kanban-board", "Kanban board", () => {
+    const COLS = [["todo", "To Do"], ["doing", "Doing"], ["done", "Done"]];
     let board = M.store("nexus2-kanban", null);
     if (!board || !Array.isArray(board.todo)) {
       board = { todo: [{ id: uid(), text: "Try dragging this card →" }], doing: [], done: [{ id: uid(), text: "Opened the Kanban board" }] };
     }
-    const body = M.modal("🗂 Kanban board", `
+    const body = M.modal("Kanban board", `
       <p class="muted small">Drag cards between columns, or use ◀ ▶. Saved in this browser.</p>
       <div class="mega-kanban" id="kbBoard"></div>`);
     const save = () => M.setStore("nexus2-kanban", board);
@@ -245,8 +245,8 @@
               <div class="mega-row" style="margin:4px 0 0">
                 ${ci > 0 ? `<button class="btn ghost" data-kb="left" data-id="${c.id}" title="Move left">◀</button>` : ""}
                 ${ci < 2 ? `<button class="btn ghost" data-kb="right" data-id="${c.id}" title="Move right">▶</button>` : ""}
-                <button class="btn ghost" data-kb="edit" data-id="${c.id}" title="Edit">✎</button>
-                <button class="btn ghost" data-kb="del" data-id="${c.id}" title="Delete">✕</button>
+                <button class="btn ghost" data-kb="edit" data-id="${c.id}" title="Edit"></button>
+                <button class="btn ghost" data-kb="del" data-id="${c.id}" title="Delete"></button>
               </div>
             </div>`).join("")}
           <div class="mega-row"><input data-kbinput="${col}" placeholder="Add card…" style="min-width:80px"><button class="btn ghost" data-kbadd="${col}">＋</button></div>
@@ -288,8 +288,8 @@
   });
 
   /* ================= 4. Base converter ================= */
-  tool("base-converter", "🔢 Base & unit converter", () => {
-    const body = M.modal("🔢 Base & unit converter", `
+  tool("base-converter", "Base & unit converter", () => {
+    const body = M.modal("Base & unit converter", `
       <h4>Number bases (live sync, big integers OK)</h4>
       ${[["bin", "Binary (2)"], ["oct", "Octal (8)"], ["dec", "Decimal (10)"], ["hex", "Hexadecimal (16)"]].map(([id, label]) =>
         `<div class="mega-row"><label style="flex:0 0 150px">${label}</label><input id="bc-${id}" spellcheck="false" placeholder="0"><button class="btn ghost" data-bccopy="${id}">Copy</button></div>`).join("")}
@@ -326,7 +326,7 @@
           Object.entries(BASES).forEach(([other, base]) => {
             if (other !== id) q("#bc-" + other, body).value = v === null ? "" : v.toString(base).toUpperCase();
           });
-        } catch (ex) { err.textContent = "⚠ " + ex.message; }
+        } catch (ex) { err.textContent = "" + ex.message; }
       });
     });
     q("#bc-dec", body).value = "255";
@@ -352,10 +352,10 @@
   });
 
   /* ================= 5. Habit contribution grid ================= */
-  tool("habit-grid", "🟩 Habit contribution grid", () => {
+  tool("habit-grid", "Habit contribution grid", () => {
     let habits = M.store("nexus2-habitgrid", null);
     if (!Array.isArray(habits) || !habits.length) habits = [{ id: uid(), name: "Exercise", days: {} }];
-    const body = M.modal("🟩 Habit contribution grid", `
+    const body = M.modal("Habit contribution grid", `
       <div class="mega-row"><input id="hgName" placeholder="New habit e.g. Read 20 min"><button class="btn" id="hgAdd">Add habit</button></div>
       <p class="muted small">Last 26 weeks. Click any day to toggle it; “Check in today” marks today.</p>
       <div id="hgList"></div>`);
@@ -376,15 +376,15 @@
         for (let row = 0; row < 7; row++) for (let col = 0; col < 26; col++) {
           const d = new Date(start); d.setDate(start.getDate() + col * 7 + row);
           const k = keyOf(d), future = d > today;
-          cells += `<i data-hgcell="${h.id}|${k}" title="${k}${future ? "" : h.days[k] ? " ✓" : ""}" class="${h.days[k] ? "on" : ""}" style="${future ? "opacity:.25" : "cursor:pointer"}${k === keyOf(today) ? ";outline:2px solid var(--accent)" : ""}"></i>`;
+          cells += `<i data-hgcell="${h.id}|${k}" title="${k}${future ? "" : h.days[k] ? " " : ""}" class="${h.days[k] ? "on" : ""}" style="${future ? "opacity:.25" : "cursor:pointer"}${k === keyOf(today) ? ";outline:2px solid var(--accent)" : ""}"></i>`;
         }
         const total = Object.keys(h.days).filter((k) => h.days[k]).length;
         return `<div style="margin:14px 0">
           <div class="mega-row" style="justify-content:space-between">
             <strong>${E(h.name)}</strong>
-            <span class="muted small">🔥 ${streak(h.days)}-day streak · ${total} total check-ins</span>
-            <span><button class="btn ghost" data-hgtoday="${h.id}">${h.days[keyOf(today)] ? "✓ Done today" : "Check in today"}</button>
-            <button class="btn ghost" data-hgdel="${h.id}" title="Delete habit">✕</button></span>
+            <span class="muted small">${streak(h.days)}-day streak · ${total} total check-ins</span>
+            <span><button class="btn ghost" data-hgtoday="${h.id}">${h.days[keyOf(today)] ? "Done today" : "Check in today"}</button>
+            <button class="btn ghost" data-hgdel="${h.id}" title="Delete habit"></button></span>
           </div>
           <div class="mega-gridhabit">${cells}</div>
         </div>`;
@@ -432,8 +432,8 @@
       { name: "PBKDF2", salt, iterations: 150000, hash: "SHA-256" },
       km, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   }
-  tool("encrypted-vault", "🛡 Encrypted vault notes", () => {
-    const body = M.modal("🛡 Encrypted vault notes", `
+  tool("encrypted-vault", "Encrypted vault notes", () => {
+    const body = M.modal("Encrypted vault notes", `
       <p class="muted small">Separate from the PIN vault / lock screen. Notes are encrypted in your browser with
       AES-GCM; the key is derived from your password (PBKDF2, 150k rounds) and <strong>never stored</strong>.
       Only ciphertext is saved. Forget the password and the notes are unrecoverable.</p>
@@ -441,7 +441,7 @@
       <button class="btn ghost" id="evLock">Clear password</button></div>
       <input id="evTitle" placeholder="Note title" style="width:100%;margin:6px 0">
       <textarea id="evNote" placeholder="Secret note…"></textarea>
-      <div class="mega-row"><button class="btn" id="evSave">🔐 Encrypt &amp; save note</button><span id="evMsg" class="small muted"></span></div>
+      <div class="mega-row"><button class="btn" id="evSave">Encrypt &amp; save note</button><span id="evMsg" class="small muted"></span></div>
       <h4>Saved notes (ciphertext only)</h4><div id="evList"></div>
       <div id="evOut" class="mega-pre" hidden></div>`);
     const msg = (t) => { q("#evMsg", body).textContent = t; };
@@ -449,10 +449,10 @@
     function draw() {
       const list = notes();
       q("#evList", body).innerHTML = list.length ? list.map((n) => `
-        <div class="mega-row"><span>🔒 ${E(new Date(n.at).toLocaleString())}</span>
+        <div class="mega-row"><span>${E(new Date(n.at).toLocaleString())}</span>
         <span class="muted small">${Math.round(n.data.length * 3 / 4)} bytes cipher</span>
         <button class="btn ghost" data-evopen="${n.id}">Decrypt</button>
-        <button class="btn ghost" data-evdel="${n.id}">✕</button></div>`).join("")
+        <button class="btn ghost" data-evdel="${n.id}"></button></div>`).join("")
         : "<p class='muted'>No encrypted notes yet.</p>";
     }
     draw();
@@ -460,9 +460,9 @@
     q("#evSave", body).onclick = async () => {
       const pw = q("#evPw", body).value;
       const title = q("#evTitle", body).value.trim(), note = q("#evNote", body).value;
-      if (!window.crypto?.subtle) return msg("⚠ Web Crypto needs a secure context (https or localhost).");
-      if (pw.length < 6) return msg("⚠ Use a password of 6+ characters.");
-      if (!note.trim()) return msg("⚠ Write a note first.");
+      if (!window.crypto?.subtle) return msg("Web Crypto needs a secure context (https or localhost).");
+      if (pw.length < 6) return msg("Use a password of 6+ characters.");
+      if (!note.trim()) return msg("Write a note first.");
       try {
         const salt = crypto.getRandomValues(new Uint8Array(16));
         const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -473,8 +473,8 @@
         list.unshift({ id: uid(), at: new Date().toISOString(), salt: b64enc(salt), iv: b64enc(iv), data: b64enc(cipher) });
         M.setStore("nexus2-enc-vault", list);
         q("#evTitle", body).value = ""; q("#evNote", body).value = "";
-        msg("✓ Encrypted & saved."); draw();
-      } catch (err) { msg("⚠ " + err.message); }
+        msg("Encrypted & saved."); draw();
+      } catch (err) { msg("" + err.message); }
     };
     body.addEventListener("click", async (e) => {
       const del = e.target.closest("[data-evdel]");
@@ -482,7 +482,7 @@
       const open = e.target.closest("[data-evopen]");
       if (!open) return;
       const pw = q("#evPw", body).value;
-      if (!pw) return msg("⚠ Enter the vault password first.");
+      if (!pw) return msg("Enter the vault password first.");
       const n = notes().find((x) => x.id === open.dataset.evopen); if (!n) return;
       try {
         const key = await deriveKey(pw, b64dec(n.salt));
@@ -490,8 +490,8 @@
         const obj = JSON.parse(new TextDecoder().decode(plain));
         const out = q("#evOut", body);
         out.hidden = false; out.textContent = obj.title + "\n\n" + obj.body;
-        msg("✓ Decrypted.");
-      } catch { msg("⚠ Wrong password (or corrupted note). Nothing was revealed."); }
+        msg("Decrypted.");
+      } catch { msg("Wrong password (or corrupted note). Nothing was revealed."); }
     });
   });
 
@@ -518,8 +518,8 @@
     if (row.length > 1 || row[0] !== "") rows.push(row);
     return rows;
   }
-  tool("csv-viewer", "📊 CSV table viewer", () => {
-    const body = M.modal("📊 CSV table viewer", `
+  tool("csv-viewer", "CSV table viewer", () => {
+    const body = M.modal("CSV table viewer", `
       <div id="csvDrop" style="border:2px dashed var(--line);border-radius:14px;padding:14px;text-align:center" class="muted">
         Drop a .csv file here, or <label style="cursor:pointer;text-decoration:underline">choose a file<input id="csvFile" type="file" accept=".csv,.tsv,.txt" hidden></label>
       </div>
@@ -582,8 +582,8 @@ Linus,Kernel,87</textarea>
   });
 
   /* ================= 8. Mini console panel ================= */
-  tool("mini-console", "🖥 Mini console", () => {
-    const body = M.modal("🖥 Mini console", `
+  tool("mini-console", "Mini console", () => {
+    const body = M.modal("Mini console", `
       <p class="muted small">Capturing console output, window errors, and fetch timing since page load (${consoleEntries.length} entries buffered).</p>
       <div class="mega-row">
         <select id="mcFilter"><option value="">All levels</option><option value="log">log</option><option value="warn">warn</option><option value="error">error</option><option value="fetch">fetch</option></select>
@@ -617,9 +617,9 @@ Linus,Kernel,87</textarea>
   });
 
   /* ================= 9. API request tester ================= */
-  tool("api-tester", "🌐 API request tester", () => {
+  tool("api-tester", "API request tester", () => {
     const saved = M.store("nexus2-api-tester", {});
-    const body = M.modal("🌐 API request tester", `
+    const body = M.modal("API request tester", `
       <p class="muted small">Sent through the Nexus server proxy (<code>POST /api/proxy</code>), so no CORS limits. Private/internal addresses are blocked server-side.</p>
       <div class="mega-row">
         <select id="atMethod" style="flex:0 0 110px;min-width:110px">${["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].map((m) => `<option ${saved.method === m ? "selected" : ""}>${m}</option>`).join("")}</select>
@@ -641,10 +641,10 @@ Linus,Kernel,87</textarea>
       const method = q("#atMethod", body).value, url = q("#atUrl", body).value.trim();
       const headersText = q("#atHeaders", body).value.trim(), reqBody = q("#atBody", body).value;
       const status = q("#atStatus", body);
-      if (!/^https?:\/\//i.test(url)) { status.textContent = "⚠ Enter a full http(s) URL."; return; }
+      if (!/^https?:\/\//i.test(url)) { status.textContent = "Enter a full http(s) URL."; return; }
       let headers = {};
       if (headersText) {
-        try { headers = JSON.parse(headersText); } catch { status.textContent = "⚠ Headers must be valid JSON."; return; }
+        try { headers = JSON.parse(headersText); } catch { status.textContent = "Headers must be valid JSON."; return; }
       }
       M.setStore("nexus2-api-tester", { method, url, headers: headersText, body: reqBody });
       status.textContent = "Sending…";
@@ -664,7 +664,7 @@ Linus,Kernel,87</textarea>
         q("#atRespBody", body).textContent = pretty.slice(0, 60000) || "(empty body)";
         q("#atCopy", body).disabled = false; q("#atDl", body).disabled = false;
       } catch (err) {
-        status.textContent = "⚠ " + err.message;
+        status.textContent = "" + err.message;
         q("#atRespBody", body).textContent = "Request failed. The proxy blocks private/internal addresses and non-http(s) URLs.";
       }
     };
@@ -762,7 +762,7 @@ Linus,Kernel,87</textarea>
           Intl.DateTimeFormat().resolvedOptions().timeZone + "):\n" +
           (next.length ? next.map((d) => "• " + d.toLocaleString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })).join("\n")
             : "• none in the next 5 years");
-      } catch (err) { out.textContent = "⚠ " + err.message; }
+      } catch (err) { out.textContent = "" + err.message; }
     };
     q("#cronGo", body).onclick = run;
     q("#cronExpr", body).addEventListener("input", run);
@@ -802,8 +802,8 @@ Linus,Kernel,87</textarea>
     a.slice(endA).forEach((t) => out.push([" ", t]));
     return out;
   }
-  tool("diff-checker", "🔀 Diff checker", () => {
-    const body = M.modal("🔀 Diff checker", `
+  tool("diff-checker", "Diff checker", () => {
+    const body = M.modal("Diff checker", `
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
         <div><label class="small muted">Original</label><textarea id="diffA" spellcheck="false" style="min-height:180px">the quick brown fox
 jumps over
@@ -850,10 +850,10 @@ new line</textarea></div>
     const bytes = Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
     return JSON.parse(new TextDecoder().decode(bytes));
   }
-  tool("jwt-decoder", "🎫 JWT decoder", () => {
-    const body = M.modal("🎫 JWT decoder", `
+  tool("jwt-decoder", "JWT decoder", () => {
+    const body = M.modal("JWT decoder", `
       <p class="muted small">Decoded locally in your browser — nothing is sent anywhere.
-      ⚠ The signature is <strong>not verified</strong>; anyone can forge the contents shown here.</p>
+      The signature is <strong>not verified</strong>; anyone can forge the contents shown here.</p>
       <textarea id="jwtIn" placeholder="Paste a JWT (header.payload.signature)" spellcheck="false"></textarea>
       <div class="mega-row"><button class="btn ghost" id="jwtSample">Insert sample token</button>
       <button class="btn ghost" id="jwtCopy">Copy payload JSON</button><span id="jwtMsg" class="small muted"></span></div>
@@ -867,7 +867,7 @@ new line</textarea></div>
       payloadJson = "";
       if (!token) { out.innerHTML = ""; msg.textContent = ""; return; }
       const parts = token.split(".");
-      if (parts.length !== 3) { msg.textContent = "⚠ A JWT has 3 dot-separated parts; found " + parts.length + "."; out.innerHTML = ""; return; }
+      if (parts.length !== 3) { msg.textContent = "A JWT has 3 dot-separated parts; found " + parts.length + "."; out.innerHTML = ""; return; }
       try {
         const header = b64urlDecodeJson(parts[0]);
         const payload = b64urlDecodeJson(parts[1]);
@@ -881,8 +881,8 @@ new line</textarea></div>
             : Math.abs(diff) > 3600 ? Math.round(Math.abs(diff) / 3600) + " hours"
             : Math.round(Math.abs(diff) / 60) + " minutes";
           expiry = diff > 0
-            ? `<p>✅ Expires ${E(fmtTime(payload.exp))} — in ~${human}.</p>`
-            : `<p>⛔ <strong>Expired</strong> ${E(fmtTime(payload.exp))} — ~${human} ago.</p>`;
+            ? `<p>Expires ${E(fmtTime(payload.exp))} — in ~${human}.</p>`
+            : `<p><strong>Expired</strong> ${E(fmtTime(payload.exp))} — ~${human} ago.</p>`;
         }
         const claims = ["iat", "nbf", "exp"].filter((k) => fmtTime(payload[k]))
           .map((k) => `<div class="mega-row"><strong>${k}</strong><span>${E(fmtTime(payload[k]))}</span></div>`).join("");
@@ -893,7 +893,7 @@ new line</textarea></div>
           <p class="muted small">Algorithm: ${E(header.alg || "?")} · Type: ${E(header.typ || "?")} ·
           Signature segment: ${parts[2].length} chars (not verified).</p>`;
       } catch (err) {
-        msg.textContent = "⚠ Could not decode: " + err.message;
+        msg.textContent = "Could not decode: " + err.message;
         out.innerHTML = "";
       }
     };
@@ -928,8 +928,8 @@ new line</textarea></div>
     }
     return sentences.join(" ");
   }
-  tool("dummy-data", "🧪 Lorem & dummy data", () => {
-    const body = M.modal("🧪 Lorem & dummy data", `
+  tool("dummy-data", "Lorem & dummy data", () => {
+    const body = M.modal("Lorem & dummy data", `
       <div class="mega-row">
         <select id="ddMode"><option value="lorem">Lorem paragraphs</option><option value="users">Fake users (JSON)</option></select>
         <label>Count <input id="ddCount" type="number" value="3" min="1" max="500" style="flex:0 0 90px;min-width:90px"></label>
@@ -995,7 +995,7 @@ new line</textarea></div>
       <div id="megaRulerReadout" style="position:absolute;top:34px;left:34px;background:rgba(5,10,20,.88);color:#fff;
         border:1px solid #4cc2ff;border-radius:8px;padding:5px 10px;font:13px monospace">x: 0 · y: 0</div>
       <button id="megaRulerClose" style="position:absolute;top:34px;right:14px;pointer-events:auto;cursor:pointer;
-        background:rgba(5,10,20,.88);color:#fff;border:1px solid #4cc2ff;border-radius:8px;padding:6px 12px">✕ Ruler off (Esc)</button>`;
+        background:rgba(5,10,20,.88);color:#fff;border:1px solid #4cc2ff;border-radius:8px;padding:6px 12px">Ruler off (Esc)</button>`;
     document.body.appendChild(el);
     const canvas = q("#megaRulerCanvas", el);
     const drawRulers = () => {
@@ -1029,10 +1029,10 @@ new line</textarea></div>
     window.addEventListener("resize", drawRulers);
     q("#megaRulerClose", el).onclick = () => { rulerOff(); M.toast("Ruler off"); };
   }
-  tool("screen-ruler", "📏 Screen ruler & grid", () => {
-    const body = M.modal("📏 Screen ruler & grid overlay", `
+  tool("screen-ruler", "Screen ruler & grid", () => {
+    const body = M.modal("Screen ruler & grid overlay", `
       <p class="muted small">Overlays pixel rulers (top/left), a grid, crosshairs, and a live mouse-coordinate readout.
-      The overlay doesn't block clicks. Press <kbd>Esc</kbd> or the ✕ button to turn it off.</p>
+      The overlay doesn't block clicks. Press <kbd>Esc</kbd> or the button to turn it off.</p>
       <div class="mega-row"><label>Grid size
         <select id="rulerGrid"><option value="25">25 px</option><option value="50" selected>50 px</option><option value="100">100 px</option></select></label>
       <button class="btn" id="rulerToggle">${rulerState ? "Turn ruler OFF" : "Turn ruler ON"}</button></div>
@@ -1045,19 +1045,19 @@ new line</textarea></div>
 
   /* ================= 15. Plugin / module loader ================= */
   const loadedPlugins = [];
-  tool("plugin-loader", "🧩 Plugin loader", () => {
-    const body = M.modal("🧩 Plugin / module loader", `
+  tool("plugin-loader", "Plugin loader", () => {
+    const body = M.modal("Plugin / module loader", `
       <p class="muted small">Load a local .js plugin that registers Mega tools. Plugins run with the
       <code>Mega</code> API passed in (<code>registerTool</code>, <code>registerCommand</code>, <code>modal</code>, …).
-      ⚠ This is <strong>not a real sandbox</strong> — plugin code runs in this page with full access, like any script.
+      This is <strong>not a real sandbox</strong> — plugin code runs in this page with full access, like any script.
       Only load code you trust. Plugins are <strong>never auto-run</strong> on page load; remembered plugins still ask first.</p>
       <div id="plDrop" style="border:2px dashed var(--line);border-radius:14px;padding:12px;text-align:center" class="muted">
         Drop a .js file here, or <label style="cursor:pointer;text-decoration:underline">choose a file<input id="plFile" type="file" accept=".js,.txt" hidden></label>
       </div>
       <div class="mega-row"><input id="plName" placeholder="Plugin name"></div>
       <textarea id="plCode" spellcheck="false" style="min-height:150px;font-family:monospace" placeholder="// Example:
-registerTool('hello-plugin', '👋 Hello plugin', () => {
-  Mega.modal('👋 Hello', '<p>It works!</p>');
+registerTool('hello-plugin', 'Hello plugin', () => {
+  Mega.modal('Hello', '<p>It works!</p>');
 });"></textarea>
       <div class="mega-row">
         <label class="mega-row" style="margin:0"><input type="checkbox" id="plRemember" style="width:auto"> Remember code in this browser (still confirms before each run)</label>
@@ -1069,20 +1069,20 @@ registerTool('hello-plugin', '👋 Hello plugin', () => {
     const remembered = () => M.store("nexus2-plugins", []);
     function draw() {
       q("#plLoaded", body).innerHTML = loadedPlugins.length ? loadedPlugins.map((p, i) => `
-        <div class="mega-row"><span>🧩 <strong>${E(p.name)}</strong></span>
+        <div class="mega-row"><span><strong>${E(p.name)}</strong></span>
         <span class="muted small">tools: ${E(p.tools.join(", ") || "none")} · ${E(p.at)}</span>
         <button class="btn ghost" data-plremove="${i}">Remove</button></div>`).join("")
         : "<p class='muted'>None loaded.</p>";
       const rem = remembered();
       q("#plRemembered", body).innerHTML = rem.length ? rem.map((p, i) => `
-        <div class="mega-row"><span>💾 <strong>${E(p.name)}</strong></span>
+        <div class="mega-row"><span><strong>${E(p.name)}</strong></span>
         <span class="muted small">${p.code.length.toLocaleString()} chars</span>
         <button class="btn ghost" data-plload="${i}">Load…</button>
         <button class="btn ghost" data-plforget="${i}">Forget</button></div>`).join("")
         : "<p class='muted'>None remembered.</p>";
     }
     function runPlugin(name, code) {
-      const ok = confirm("⚠ Run plugin \"" + name + "\"?\n\nPlugin code runs inside Nexus with full page access " +
+      const ok = confirm("Run plugin \"" + name + "\"?\n\nPlugin code runs inside Nexus with full page access " +
         "(it can read local storage, call APIs, and change the page). This is not a sandbox.\n\nOnly continue if you trust this code.");
       if (!ok) { msg("Cancelled — plugin not run."); return; }
       const before = new Set(M.tools ? M.tools.keys() : []);
@@ -1091,10 +1091,10 @@ registerTool('hello-plugin', '👋 Hello plugin', () => {
         fn(M, M.registerTool, M.registerCommand, console);
         const newTools = M.tools ? [...M.tools.keys()].filter((k) => !before.has(k)) : [];
         loadedPlugins.push({ name, code, tools: newTools, at: new Date().toLocaleTimeString() });
-        msg("✓ Loaded \"" + name + "\"" + (newTools.length ? " — registered: " + newTools.join(", ") : " (no tools registered)"));
+        msg("Loaded \"" + name + "\"" + (newTools.length ? " — registered: " + newTools.join(", ") : " (no tools registered)"));
         M.toast("Plugin loaded: " + name);
       } catch (err) {
-        msg("⚠ Plugin error: " + err.message);
+        msg("Plugin error: " + err.message);
         console.error("Plugin \"" + name + "\" failed:", err);
       }
       draw();
@@ -1102,7 +1102,7 @@ registerTool('hello-plugin', '👋 Hello plugin', () => {
     q("#plRun", body).onclick = () => {
       const code = q("#plCode", body).value;
       const name = q("#plName", body).value.trim() || "Untitled plugin";
-      if (!code.trim()) return msg("⚠ Paste or drop plugin code first.");
+      if (!code.trim()) return msg("Paste or drop plugin code first.");
       if (q("#plRemember", body).checked) {
         const rem = remembered().filter((p) => p.name !== name);
         rem.push({ name, code });

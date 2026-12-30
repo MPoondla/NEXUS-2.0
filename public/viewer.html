@@ -7,7 +7,7 @@
 <meta name="description" content="Optional Nexus preview — search results open websites in the same tab like Google or Bing.">
 <meta property="og:site_name" content="Nexus">
 <title>Nexus Viewer</title>
-<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png?v=20261230-logo1">
 <style>
   *{box-sizing:border-box}
   body{margin:0;background:#202124;color:#e8eaed;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;height:100dvh}
@@ -59,14 +59,14 @@
   .reader-open{text-align:center;margin-top:36px}
   @media(max-width:640px){.v-btn{padding:7px 10px;font-size:13px}.reader-inner{font-size:16px}}
 </style>
-</head>
+<link rel="manifest" href="/manifest.webmanifest?v=20261230-logo1"></head>
 <body>
 <header>
   <button type="button" class="v-btn" id="backBtn" title="Back to Nexus results">← Back</button>
   <a class="v-logo" href="/" title="Nexus home"><b>N</b><b>E</b><b>X</b><b>U</b><b>S</b></a>
   <form id="addrForm" role="search"><input id="addr" type="text" autocomplete="off" spellcheck="false" aria-label="Address or search"></form>
-  <button type="button" class="v-btn" id="previewBtn" aria-pressed="true" title="Preview inside Nexus">👁️ Preview</button>
-  <button type="button" class="v-btn" id="readerBtn" aria-pressed="false" title="Nexus reader view">📖 Reader</button>
+  <button type="button" class="v-btn" id="previewBtn" aria-pressed="true" title="Preview inside Nexus">Preview</button>
+  <button type="button" class="v-btn" id="readerBtn" aria-pressed="false" title="Nexus reader view">Reader</button>
   <a class="v-btn" id="externalBtn" href="#" rel="noopener" title="Open website in this tab">Open same tab ↗</a>
   <div id="pageTitle"></div>
 </header>
@@ -84,7 +84,7 @@ const qParam = params.get("q") || "";
 if (!target) {
   $("#status").textContent = "";
   $("#addr").value = params.get("url") || "";
-  $("#stage").innerHTML = '<div class="open-wrap"><div class="open-card"><div style="font-size:44px">🔎</div><h1>Check the address</h1><p>That does not look like a complete website address. Try something like youtube.com.</p><a class="open-btn" href="/">Back to Nexus search</a></div></div>';
+  $("#stage").innerHTML = '<div class="open-wrap"><div class="open-card"><div style="font-size:44px"></div><h1>Check the address</h1><p>That does not look like a complete website address. Try something like youtube.com.</p><a class="open-btn" href="/">Back to Nexus search</a></div></div>';
 } else {
   init();
 }
@@ -102,19 +102,35 @@ function currentEmbed() {
 }
 function openUrl() { return (readerData && readerData.finalUrl) || target; }
 function showOpenCard(message) {
+  stopLoading();
   setMode("preview");
   const host = (() => { try { return new URL(openUrl()).hostname; } catch { return openUrl(); } })();
-  $("#stage").innerHTML = '<div class="open-wrap"><div class="open-card"><div style="font-size:44px">🌐</div>' +
+  $("#stage").innerHTML = '<div class="open-wrap"><div class="open-card"><div style="font-size:44px"></div>' +
     "<h1>" + esc(titleParam || host) + "</h1><p>" + esc(message || "Open this website in the same tab — it always works, and Back returns to Nexus.") + "</p>" +
     '<p>' + esc(openUrl()) + '</p><a class="open-btn" href="' + esc(openUrl()) + '">Open same tab ↗</a></div></div>';
   $("#status").textContent = "";
 }
+let loadTimer = null;
 function showLoading() {
   setMode("preview");
-  $("#stage").innerHTML = '<div class="open-wrap"><div class="open-card"><div style="font-size:44px">✦</div><h1>Loading preview…</h1><p>' + esc(titleParam || target) + '</p></div></div>';
+  const started = Date.now();
+  $("#stage").innerHTML = '<div class="open-wrap"><div class="open-card"><h1>Loading preview…</h1><p>' + esc(titleParam || target) + '</p>' +
+    '<div style="height:6px;background:#3c4043;border-radius:99px;overflow:hidden;margin:18px 0"><div id="loadBar" style="height:100%;width:8%;background:#8ab4f8;border-radius:99px;transition:width .4s"></div></div>' +
+    '<p id="loadSecs">0s — reader view is being prepared. You can open the site right now instead:</p>' +
+    '<a class="open-btn" href="' + esc(target) + '">Open same tab ↗</a></div></div>';
   $("#status").textContent = "";
+  clearInterval(loadTimer);
+  loadTimer = setInterval(() => {
+    const bar = $("#loadBar"), secs = $("#loadSecs");
+    if (!bar) { clearInterval(loadTimer); return; }
+    const el = (Date.now() - started) / 1000;
+    bar.style.width = Math.min(92, 8 + el * 14) + "%";
+    if (secs) secs.textContent = el.toFixed(0) + "s — reader view is being prepared. You can open the site right now instead:";
+  }, 400);
 }
+function stopLoading() { clearInterval(loadTimer); }
 function showEmbed() {
+  stopLoading();
   const e = currentEmbed(); if (!e) return showReader();
   setMode("preview");
   $("#stage").innerHTML = "";
@@ -137,6 +153,7 @@ function showEmbed() {
   $("#status").textContent = "";
 }
 function showReader() {
+  stopLoading();
   setMode("reader");
   const r = readerData && readerData.reader;
   const e = currentEmbed();
@@ -194,8 +211,21 @@ async function init() {
   if (embedInfo) showEmbed(); // official embed plays instantly, no reader fetch wait
   else showLoading(); // clean reader next — never a blank frame
   $("#readerBtn").onclick = showReader;
+  const cacheKey = "nx-viewer:" + target;
   try {
-    const res = await fetch("/api/reader?url=" + encodeURIComponent(target), { credentials: "same-origin" });
+    const cached = JSON.parse(sessionStorage.getItem(cacheKey) || "null");
+    if (cached && Date.now() - cached.at < 10 * 60 * 1000) {
+      readerData = cached.data;
+      if (readerData.embed) embedInfo = readerData.embed;
+      if (currentEmbed()) { if (!$("#stage iframe")) showEmbed(); }
+      else showReader();
+      return;
+    }
+  } catch {}
+  try {
+    const ctrl = new AbortController();
+    const abortT = setTimeout(() => ctrl.abort(), 9000);
+    const res = await fetch("/api/reader?url=" + encodeURIComponent(target), { credentials: "same-origin", signal: ctrl.signal }).finally(() => clearTimeout(abortT));
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
     readerData = data;
@@ -205,10 +235,11 @@ async function init() {
     }
     if (data.finalUrl) { $("#addr").value = data.finalUrl; $("#externalBtn").href = data.finalUrl; }
     if (data.embed) embedInfo = data.embed;
-    if (currentEmbed()) { if ($("#previewBtn").getAttribute("aria-pressed") === "true") showEmbed(); }
+    try { sessionStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), data })); } catch {}
+    if (currentEmbed()) { if ($("#previewBtn").getAttribute("aria-pressed") === "true" && !$("#stage iframe")) showEmbed(); else stopLoading(); }
     else showReader(); // clean reader, or Open same tab card if nothing readable
   } catch (err) {
-    if (currentEmbed()) showEmbed();
+    if (currentEmbed()) { if (!$("#stage iframe")) showEmbed(); else stopLoading(); }
     else showOpenCard(NexusEmbed.friendlyError(err));
   }
 }

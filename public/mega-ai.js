@@ -210,17 +210,17 @@
   const selStyle = "background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px;max-width:100%";
   bar.innerHTML =
     `<select id="megaAiPersona" title="AI persona" style="${selStyle}">${PERSONAS.map((p) => `<option value="${p}">${p.charAt(0).toUpperCase() + p.slice(1)}</option>`).join("")}</select>` +
-    `<label class="muted small" title="How fast Nexus AI speaks replies aloud">🔊 Voice <input type="range" id="megaAiTtsRate" min="0.6" max="1.2" step="0.05" value="0.85" style="width:90px;vertical-align:middle"> <span id="megaAiTtsRateVal">0.85×</span></label>` +
+    `<label class="muted small" title="How fast Nexus AI speaks replies aloud">Voice <input type="range" id="megaAiTtsRate" min="0.6" max="1.2" step="0.05" value="0.85" style="width:90px;vertical-align:middle"> <span id="megaAiTtsRateVal">0.85×</span></label>` +
     `<label class="muted small" title="How fast reply text appears">⌨ Text <select id="megaAiReveal" style="${selStyle}"><option value="slow">Slow</option><option value="normal" selected>Normal</option><option value="fast">Fast</option></select></label>` +
     `<button type="button" class="btn ghost" data-ai-act="stop" id="megaAiStop" hidden>⏹ Stop</button>` +
-    `<label class="muted small" title="Fetch live web results and cite sources"><input type="checkbox" id="megaAiLive" style="width:auto"> 🌐 Live search</label>` +
-    `<label class="muted small" title="Nexus AI intelligence level: Auto picks by question difficulty. Mega = multi-model ensemble + judge. Super = plan, research, reflect, verify. Strongest free models combined.">🧠 <select id="megaAiIntel" style="${selStyle}"><option value="auto">Auto intelligence</option><option value="normal">Normal</option><option value="mega">Mega Intelligence</option><option value="super">Super Intelligence</option></select></label>` +
-    `<button type="button" class="btn ghost" data-ai-act="memory">🧠 Memory</button>` +
-    `<button type="button" class="btn ghost" data-ai-act="prompts">✨ Prompts</button>` +
-    `<button type="button" class="btn ghost" data-ai-act="chats">🗂 Chats</button>` +
-    `<button type="button" class="btn ghost" data-ai-act="file" title="Attach a .txt/.json/.csv/.js file (or drag one onto the chat)">📎 File</button>` +
+    `<label class="muted small" title="Fetch live web results and cite sources"><input type="checkbox" id="megaAiLive" style="width:auto"> Live search</label>` +
+    `<label class="muted small" title="Nexus AI intelligence level: Auto picks by question difficulty. Mega = multi-model ensemble + judge. Super = plan, research, reflect, verify. Strongest free models combined."><select id="megaAiIntel" style="${selStyle}"><option value="auto">Auto intelligence</option><option value="normal">Normal</option><option value="mega">Mega Intelligence</option><option value="super">Super Intelligence</option></select></label>` +
+    `<button type="button" class="btn ghost" data-ai-act="memory">Memory</button>` +
+    `<button type="button" class="btn ghost" data-ai-act="prompts">Prompts</button>` +
+    `<button type="button" class="btn ghost" data-ai-act="chats">Chats</button>` +
+    `<button type="button" class="btn ghost" data-ai-act="file" title="Attach a .txt/.json/.csv/.js file (or drag one onto the chat)">File</button>` +
     `<button type="button" class="btn ghost" data-ai-act="export">⬇ Export MD</button>` +
-    `<button type="button" class="btn ghost" data-ai-act="clear">🧹 Clear chat</button>` +
+    `<button type="button" class="btn ghost" data-ai-act="clear">Clear chat</button>` +
     `<span id="megaAiLocal" class="muted small"></span>` +
     `<input type="file" id="megaAiFile" accept=".txt,.json,.csv,.js,text/plain,application/json,text/csv,text/javascript" multiple hidden>`;
   chatEl.before(bar);
@@ -262,20 +262,20 @@
   window.NexusAiTtsRate = () => clampRate(ttsRateEl.value);
   function refreshLocalBadge() {
     const local = localAi();
-    q("#megaAiLocal", bar).textContent = local.enabled ? "🏠 Local AI" : "";
+    q("#megaAiLocal", bar).textContent = local.enabled ? "Local AI" : "";
   }
   refreshLocalBadge();
   window.addEventListener("focus", refreshLocalBadge);
   setInterval(refreshLocalBadge, 5000);
   inputEl.removeAttribute("required"); /* allow sending with only a file attached */
-  inputEl.placeholder = "Message Nexus AI®… (/prompts for templates, drop a file to analyze)";
+  inputEl.placeholder = "Message Nexus AI… (/prompts for templates, drop a file to analyze)";
 
   /* ---------- file drop / picker ---------- */
   function renderChips() {
     chipsEl.hidden = !pendingFiles.length;
     chipsEl.innerHTML = pendingFiles.map((f, i) =>
-      `<span class="mega-chip">📎 ${esc(f.name)} (${f.content.length.toLocaleString()} chars${f.truncated ? ", truncated" : ""}) ` +
-      `<button type="button" data-chip-remove="${i}" aria-label="Remove ${esc(f.name)}" style="border:none;background:none;color:inherit;cursor:pointer">✕</button></span>`).join("");
+      `<span class="mega-chip">${esc(f.name)} (${f.content.length.toLocaleString()} chars${f.truncated ? ", truncated" : ""}) ` +
+      `<button type="button" data-chip-remove="${i}" aria-label="Remove ${esc(f.name)}" style="border:none;background:none;color:inherit;cursor:pointer"></button></span>`).join("");
   }
   chipsEl.addEventListener("click", (e) => {
     const b = e.target.closest("[data-chip-remove]");
@@ -293,7 +293,7 @@
       } catch { bad.push(file.name); }
     }
     renderChips();
-    if (pendingFiles.length) Mega.toast("📎 Attached — it will be included in your next message");
+    if (pendingFiles.length) Mega.toast("Attached — it will be included in your next message");
     if (bad.length) Mega.toast("Only .txt/.json/.csv/.js files: skipped " + bad.join(", "));
     inputEl.focus();
   }
@@ -352,14 +352,14 @@
     renderChips();
     try { speechSynthesis.cancel(); } catch {}
     renderChat();
-    Mega.toast("Chat cleared (saved chats are kept in 🗂 Chats)");
+    Mega.toast("Chat cleared (saved chats are kept in Chats)");
   }
   function exportChat(messages, titleHint) {
     const msgs = (messages || history).filter((m) => m && m.content);
     if (!msgs.length) { Mega.toast("Nothing to export yet"); return; }
     const firstUser = msgs.find((m) => m.role === "user");
     const title = titleHint || autoTitle(firstUser?.content);
-    const md = `# ${title}\n\n_Exported ${new Date().toLocaleString()} · Nexus AI® · persona: ${personaSel.value}_\n\n` +
+    const md = `# ${title}\n\n_Exported ${new Date().toLocaleString()} · Nexus AI · persona: ${personaSel.value}_\n\n` +
       msgs.map((m) => `## ${m.role === "user" ? "You" : "Nexus AI"}\n\n${m.content}`).join("\n\n") + "\n";
     Mega.download(`${slug(title)}-${new Date().toISOString().slice(0, 10)}.md`, md, "text/markdown");
   }
@@ -381,14 +381,14 @@
 
     const remember = text.match(/^remember(?: that)?[: ]\s*(.+)$/i);
     if (remember) {
-      if (Mega.incognito) Mega.toast("🕶 Incognito: not saved to memory");
-      else Mega.toast(addMemory(remember[1]) ? "🧠 Saved to AI memory" : "🧠 Already in AI memory");
+      if (Mega.incognito) Mega.toast("Incognito: not saved to memory");
+      else Mega.toast(addMemory(remember[1]) ? "Saved to AI memory" : "Already in AI memory");
     }
 
     const files = pendingFiles;
     pendingFiles = [];
     renderChips();
-    bubble(displayText + (files.length ? "\n📎 " + files.map((f) => f.name).join(", ") : ""), "user");
+    bubble(displayText + (files.length ? "\n" + files.map((f) => f.name).join(", ") : ""), "user");
     history.push({ role: "user", content: displayText });
 
     /* Sent copy: memory system message + file contents on the last user turn.
@@ -402,7 +402,7 @@
 
     refreshLocalBadge();
     const local = localAi();
-    const label = local.enabled ? "🏠 Local AI" : "";
+    const label = local.enabled ? "Local AI" : "";
     const out = bubble("Thinking…", "ai");
     const gen = chatGen;
     busy = true;
@@ -464,9 +464,9 @@
         out.innerHTML = renderMd(reveal.acc);
         history.push({ role: "assistant", content: reveal.acc });
         const meta = window.__nexusAiMeta || {};
-        const metaLabel = [meta.intelligence && meta.intelligence !== "normal" ? (meta.intelligence === "super" ? "🚀 Super Intelligence" : "🧠 Mega Intelligence") + (meta.models?.length ? ` (${meta.models.length} models)` : "") : "",
-          meta.model ? "🧭 " + meta.model : "",
-          meta.sources?.length ? "🌐 " + meta.sources.map((x) => x.domain).filter(Boolean).slice(0, 4).join(", ") : ""]
+        const metaLabel = [meta.intelligence && meta.intelligence !== "normal" ? (meta.intelligence === "super" ? "Super Intelligence" : "Mega Intelligence") + (meta.models?.length ? ` (${meta.models.length} models)` : "") : "",
+          meta.model ? "" + meta.model : "",
+          meta.sources?.length ? "" + meta.sources.map((x) => x.domain).filter(Boolean).slice(0, 4).join(", ") : ""]
           .filter(Boolean).join(" · ");
         statsLine(out, reveal.acc, streamMs || performance.now() - t0,
           (label ? label + " · " : "") + (metaLabel ? metaLabel + (reveal.stopped ? " · " : "") : "") + (reveal.stopped ? "⏹ stopped" : ""));
@@ -502,8 +502,8 @@
 
   /* ---------- memory vault modal ---------- */
   function openMemory() {
-    const body = Mega.modal("🧠 AI memory vault", `
-      <p class="muted small">Facts Nexus AI remembers in every chat (this browser only${Mega.incognito ? " — 🕶 incognito is ON, so memory is neither used nor saved right now" : ""}).
+    const body = Mega.modal("AI memory vault", `
+      <p class="muted small">Facts Nexus AI remembers in every chat (this browser only${Mega.incognito ? " — incognito is ON, so memory is neither used nor saved right now" : ""}).
       Tip: type <code>remember that …</code> in chat to save one instantly.</p>
       <div class="mega-row"><input id="memNew" placeholder="Add a fact, e.g. My favorite stock is NVDA"><button class="btn" id="memAdd">Add</button></div>
       <div id="memList"></div>
@@ -513,14 +513,14 @@
       const facts = memoryFacts();
       q("#memList", body).innerHTML = facts.length ? facts.map((f, i) => i === editing
         ? `<div class="mega-row"><input data-mem-edit="${i}" value="${esc(f)}"><button class="btn" data-mem-save="${i}">Save</button><button class="btn ghost" data-mem-cancel>Cancel</button></div>`
-        : `<div class="mega-row"><span style="flex:1">• ${esc(f)}</span><button class="btn ghost" data-mem-editbtn="${i}">Edit</button><button class="btn ghost" data-mem-del="${i}">✕</button></div>`
+        : `<div class="mega-row"><span style="flex:1">• ${esc(f)}</span><button class="btn ghost" data-mem-editbtn="${i}">Edit</button><button class="btn ghost" data-mem-del="${i}"></button></div>`
       ).join("") : "<p class='muted'>No memories yet.</p>";
       q("[data-mem-edit]", body)?.focus();
     };
     draw();
     const add = () => {
       const v = q("#memNew", body).value;
-      if (addMemory(v)) { q("#memNew", body).value = ""; draw(); Mega.toast("🧠 Memory saved"); }
+      if (addMemory(v)) { q("#memNew", body).value = ""; draw(); Mega.toast("Memory saved"); }
     };
     q("#memAdd", body).onclick = add;
     q("#memNew", body).addEventListener("keydown", (e) => { if (e.key === "Enter") add(); });
@@ -536,7 +536,7 @@
       else if (save) {
         const v = q(`[data-mem-edit="${save.dataset.memSave}"]`, body).value.trim();
         if (v) facts[Number(save.dataset.memSave)] = v;
-        Mega.setStore("nexus2-ai-memory", facts); editing = -1; draw(); Mega.toast("🧠 Memory updated");
+        Mega.setStore("nexus2-ai-memory", facts); editing = -1; draw(); Mega.toast("Memory updated");
       } else if (cancel) { editing = -1; draw(); }
     });
   }
@@ -547,7 +547,7 @@
     return Array.isArray(v) ? v.filter((p) => p && p.name && p.text) : [];
   }
   function openPrompts(filter) {
-    const body = Mega.modal("✨ Prompt templates", `
+    const body = Mega.modal("Prompt templates", `
       <input id="promptQ" placeholder="Filter templates…" style="width:100%;margin-bottom:10px" value="${esc(filter || "")}">
       <div id="promptList"></div>
       <h4>Add your own</h4>
@@ -562,7 +562,7 @@
       ].filter((p) => !needle || p.name.toLowerCase().includes(needle) || p.text.toLowerCase().includes(needle));
       q("#promptList", body).innerHTML = all.length ? all.map((p, i) =>
         `<div class="mega-row"><button class="mega-tool" data-prompt="${i}" style="flex:1"><strong>${esc(p.name)}</strong><br><span class="muted small">${esc(p.text.slice(0, 90))}</span></button>` +
-        (p.custom >= 0 ? `<button class="btn ghost" data-prompt-del="${p.custom}" aria-label="Delete template">✕</button>` : "") + "</div>"
+        (p.custom >= 0 ? `<button class="btn ghost" data-prompt-del="${p.custom}" aria-label="Delete template"></button>` : "") + "</div>"
       ).join("") : "<p class='muted'>No templates match.</p>";
       q("#promptList", body)._items = all;
     };
@@ -574,7 +574,7 @@
       const list = customPrompts(); list.push({ name, text });
       Mega.setStore("nexus2-ai-prompts", list.slice(-50));
       q("#promptName", body).value = ""; q("#promptText", body).value = "";
-      draw(); Mega.toast("✨ Template saved");
+      draw(); Mega.toast("Template saved");
     };
     body.addEventListener("click", (e) => {
       const del = e.target.closest("[data-prompt-del]");
@@ -596,7 +596,7 @@
 
   /* ---------- saved chats modal ---------- */
   function openChats() {
-    const body = Mega.modal("🗂 Saved chats", `<div id="chatList"></div>
+    const body = Mega.modal("Saved chats", `<div id="chatList"></div>
       <div class="mega-row"><button class="btn ghost" id="chatsClear">Delete all saved chats</button></div>`);
     const draw = () => {
       const chats = savedChats();
@@ -605,7 +605,7 @@
         `<span class="muted small">${esc(c.at ? new Date(c.at).toLocaleString() : "")} · ${(c.messages || []).length} messages</span></span>` +
         `<button class="btn ghost" data-chat-load="${i}">Load</button>` +
         `<button class="btn ghost" data-chat-export="${i}">⬇ MD</button>` +
-        `<button class="btn ghost" data-chat-del="${i}">✕</button></div>`
+        `<button class="btn ghost" data-chat-del="${i}"></button></div>`
       ).join("") : "<p class='muted'>No saved chats yet — chat with Nexus AI and it saves here automatically.</p>";
     };
     draw();
@@ -627,7 +627,7 @@
         renderChat();
         Mega.closeModal();
         $("#ai")?.scrollIntoView({ behavior: "smooth" });
-        Mega.toast("🗂 Chat loaded");
+        Mega.toast("Chat loaded");
       } else if (del) {
         const [gone] = chats.splice(Number(del.dataset.chatDel), 1);
         if (gone && gone.id === currentChatId) currentChatId = null;
@@ -652,13 +652,13 @@
     else if (act === "export") exportChat();
     else if (act === "clear") clearChat();
   });
-  Mega.registerTool("ai-memory", "🧠 AI memory vault", openMemory);
-  Mega.registerTool("ai-prompts", "✨ AI prompt templates", () => openPrompts(""));
-  Mega.registerTool("ai-chats", "🗂 Saved AI chats", openChats);
+  Mega.registerTool("ai-memory", "AI memory vault", openMemory);
+  Mega.registerTool("ai-prompts", "AI prompt templates", () => openPrompts(""));
+  Mega.registerTool("ai-chats", "Saved AI chats", openChats);
   Mega.registerTool("ai-export", "⬇ Export AI chat (Markdown)", () => exportChat());
-  Mega.registerCommand("🧠 AI memory vault", openMemory);
-  Mega.registerCommand("✨ AI prompt templates", () => openPrompts(""));
-  Mega.registerCommand("🗂 Saved AI chats", openChats);
+  Mega.registerCommand("AI memory vault", openMemory);
+  Mega.registerCommand("AI prompt templates", () => openPrompts(""));
+  Mega.registerCommand("Saved AI chats", openChats);
   Mega.registerCommand("⬇ Export AI chat (Markdown)", () => exportChat());
 
   window.MegaAi = { openMemory, openPrompts, openChats, exportChat, clearChat, autoTitle, renderMd, stopReply: () => { if (activeStop) activeStop(); } };

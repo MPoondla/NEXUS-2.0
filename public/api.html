@@ -9,19 +9,19 @@
 
 <link rel="stylesheet" href="/edge.css">
 <link rel="stylesheet" href="/chameleon.css">
-<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png"><link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png"><link rel="shortcut icon" href="/favicon.ico"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"><link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/developers"><meta property="og:type" content="website"><meta property="og:site_name" content="Nexus"><meta property="og:title" content="Nexus API — free keys that work anywhere"><meta property="og:description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever."><meta property="og:url" content="https://nexus-2-0-xwhb.onrender.com/developers"><meta property="og:image" content="https://nexus-2-0-xwhb.onrender.com/favicon-512.png"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="Nexus API — free keys that work anywhere"><meta name="twitter:description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever."><meta name="twitter:image" content="https://nexus-2-0-xwhb.onrender.com/favicon-512.png"></head>
+<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png?v=20261230-logo1"><link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png?v=20261230-logo1"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-logo1"><link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png?v=20261230-logo1"><link rel="shortcut icon" href="/favicon.ico?v=20261230-logo1"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-logo1"><link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/developers"><meta property="og:type" content="website"><meta property="og:site_name" content="Nexus"><meta property="og:title" content="Nexus API — free keys that work anywhere"><meta property="og:description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever."><meta property="og:url" content="https://nexus-2-0-xwhb.onrender.com/developers"><meta property="og:image" content="https://nexus-2-0-xwhb.onrender.com/favicon-512.png?v=20261230-logo1"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="Nexus API — free keys that work anywhere"><meta name="twitter:description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever."><meta name="twitter:image" content="https://nexus-2-0-xwhb.onrender.com/favicon-512.png?v=20261230-logo1"><link rel="manifest" href="/manifest.webmanifest?v=20261230-logo1"></head>
 <body class="edge-page">
 <header class="edge-top">
   <a class="edge-logo" href="/" aria-label="Nexus home"><span class="b">N</span><span class="r">E</span><span class="y">X</span><span class="b">U</span><span class="g">S</span></a>
   <nav class="edge-nav" aria-label="Nexus sections">
-    <a href="/">Search</a><a href="/#ai">Nexus AI®</a><a href="/agent">🤖 Agent</a>
-    <a href="/memory">🧠 Memory</a><a href="/developers" class="on">🔑 API</a><a href="/tools">Tools</a>
+    <a href="/">Search</a><a href="/#ai">Nexus AI</a><a href="/agent">Agent</a>
+    <a href="/memory">Memory</a><a href="/developers" class="on">API</a><a href="/tools">Tools</a>
   </nav>
 </header>
 <main class="edge-wrap">
   <div class="edge-hero">
-    <h1>🔑 Nexus API</h1>
-    <p>Generate a key and call Nexus AI from <b>any</b> website or app — CORS is open, streaming included, multi-model routing and live web search built in. <b>100% free, forever.</b> No payment, ever.</p>
+    <h1>Nexus API</h1>
+    <p>Generate a key and call Nexus AI from <b>any</b> website or app — CORS is open, streaming included, multi-model routing and live web search built in. <b>Free.</b> No payment step.</p>
   </div>
 
   <section class="edge-card">
@@ -29,17 +29,17 @@
     <div class="edge-row">
       <input id="keyName" class="edge-input" style="flex:1;min-width:200px" placeholder="Key name, e.g. My website">
       <button id="createKey" class="edge-btn" type="button">Generate key</button>
-      <button id="restockKeys" class="edge-btn" type="button" title="Mint 5 fresh free keys at once — handy after the free host restarts and wipes old keys">🔄 Restock API keys (5)</button>
+      <button id="restockKeys" class="edge-btn" type="button" title="Mint 5 fresh free keys at once — handy after the free host restarts and wipes old keys">Restock API keys (5)</button>
     </div>
     <div id="restockOut" style="margin-top:14px" hidden>
-      <p class="edge-muted">⚠ Save them now — shown once, stored hashed on the server:</p>
+      <p class="edge-muted">Save them now — shown once, stored hashed on the server:</p>
       <div id="restockList"></div>
       <div class="edge-row" style="margin-top:10px">
-        <button id="copyAllKeys" class="edge-btn" type="button">📋 Copy all keys</button>
+        <button id="copyAllKeys" class="edge-btn" type="button">Copy all keys</button>
       </div>
     </div>
     <div id="newKey" style="margin-top:14px" hidden>
-      <p class="edge-muted">⚠ Copy it now — shown once, stored hashed on the server:</p>
+      <p class="edge-muted">Copy it now — shown once, stored hashed on the server:</p>
       <div class="edge-keybox" id="newKeyText"></div>
       <div class="edge-row" style="margin-top:10px">
         <button id="copyKey" class="edge-btn ghost" type="button">Copy key</button>
@@ -52,17 +52,17 @@
       <thead><tr><th>Name</th><th>Key</th><th>Plan</th><th>Today</th><th>Total</th><th>~Tokens</th><th>Last used</th><th></th></tr></thead>
       <tbody><tr><td colspan="8" class="edge-muted">Loading…</td></tr></tbody>
     </table></div>
-    <p class="edge-muted">Honest note: keys live in server storage, which can reset when the free host restarts — if keys stop working, hit <b>🔄 Restock API keys</b> above to mint 5 fresh free ones in one click.</p>
+    <p class="edge-muted">Honest note: keys live in server storage, which can reset when the free host restarts — if keys stop working, hit <b>Restock API keys</b> above to mint 5 fresh free ones in one click.</p>
   </section>
 
   <section class="edge-card">
-    <h2>♾️ Unlimited keys · Unlimited usage · Free forever</h2>
+    <h2>API keys and usage</h2>
     <p class="edge-muted"><b>No key limit. No daily quota. No tiers. No paywall — ever.</b> Generate as many real API keys as you want and use them as much as you want. The only guard is anti-abuse: max 600 requests/minute per key so one runaway script can't kill the site (you'll get a clear 429 and can retry seconds later).</p>
     <table class="edge-table">
       <thead><tr><th>Plan</th><th>Per minute</th><th>Per day</th><th>Cost</th></tr></thead>
       <tbody>
-        <tr><td><b>Unlimited</b></td><td>600 requests (burst guard)</td><td>♾️ Unlimited</td><td>Free forever</td></tr>
-        <tr><td><b>Keys per account</b></td><td colspan="2">♾️ Unlimited — restock mints 5 more anytime</td><td>Free forever</td></tr>
+        <tr><td><b>Unlimited</b></td><td>600 requests (burst guard)</td><td>Unlimited</td><td>Free</td></tr>
+        <tr><td><b>Keys per account</b></td><td colspan="2">Unlimited — restock mints 5 more anytime</td><td>Free</td></tr>
       </tbody>
     </table>
     <p class="edge-muted">Keys are real and working: <code>POST /api/v1/chat</code> with <code>Authorization: Bearer nxk_…</code> from anywhere (CORS open). Usage counts below are just stats — they never block you.</p>
@@ -159,12 +159,12 @@ for (;;) {
       const d = await api("/api/keys");
       const tb = document.querySelector("#keysTable tbody");
       tb.innerHTML = d.keys.length ? d.keys.map((k) =>
-        `<tr><td><b>${esc(k.name)}</b></td><td><code>${esc(k.prefix)}</code></td><td>${esc(k.tierLabel)}<br><span class="edge-muted">♾️ unlimited usage · ${k.limits.perMinute}/min burst guard</span></td>` +
+        `<tr><td><b>${esc(k.name)}</b></td><td><code>${esc(k.prefix)}</code></td><td>${esc(k.tierLabel)}<br><span class="edge-muted">unlimited usage · ${k.limits.perMinute}/min burst guard</span></td>` +
         `<td>${k.usageToday}</td><td>${k.usageTotal}</td><td>${k.tokensApprox}</td>` +
         `<td>${k.lastUsedAt ? esc(new Date(k.lastUsedAt).toLocaleString()) : "never"}</td>` +
         `<td><button type="button" class="edge-btn danger" data-revoke="${esc(k.id)}">Revoke</button></td></tr>`).join("")
         : `<tr><td colspan="8" class="edge-muted">No keys yet — generate your first free key above.</td></tr>`;
-    } catch (e) { msg.textContent = "⚠ " + e.message; }
+    } catch (e) { msg.textContent = "" + e.message; }
   }
   document.querySelector("#createKey").onclick = async () => {
     try {
@@ -174,17 +174,17 @@ for (;;) {
       document.querySelector("#newKeyText").textContent = d.key;
       document.querySelector("#tryOut").hidden = true;
       examples(d.key);
-      msg.textContent = "✅ Real unlimited key created — free forever. Examples below now use your real key.";
+      msg.textContent = "Real unlimited key created — free forever. Examples below now use your real key.";
       loadKeys();
-    } catch (e) { msg.textContent = "⚠ " + e.message; }
+    } catch (e) { msg.textContent = "" + e.message; }
   };
-  /* 🔄 restock: mint 5 fresh keys at once */
+  /* restock: mint 5 fresh keys at once */
   let restocked = [];
   const restockBtn = document.querySelector("#restockKeys");
   restockBtn.onclick = async () => {
     restockBtn.disabled = true;
     const label = restockBtn.textContent;
-    restockBtn.textContent = "🔄 Restocking…";
+    restockBtn.textContent = "Restocking…";
     try {
       const d = await api("/api/keys/restock", {});
       restocked = d.keys || [];
@@ -196,9 +196,9 @@ for (;;) {
         const name = document.createElement("b"); name.textContent = item.name;
         const box = document.createElement("div"); box.className = "edge-keybox"; box.style.marginTop = "4px"; box.textContent = item.key;
         const copy = document.createElement("button");
-        copy.type = "button"; copy.className = "edge-btn ghost"; copy.style.marginTop = "6px"; copy.textContent = "📋 Copy";
+        copy.type = "button"; copy.className = "edge-btn ghost"; copy.style.marginTop = "6px"; copy.textContent = "Copy";
         copy.onclick = async () => {
-          try { await navigator.clipboard.writeText(item.key); msg.textContent = `📋 Copied ${item.name}.`; }
+          try { await navigator.clipboard.writeText(item.key); msg.textContent = `Copied ${item.name}.`; }
           catch { msg.textContent = "Select the key text and copy it manually."; }
         };
         row.append(name, box, copy);
@@ -206,20 +206,20 @@ for (;;) {
       }
       document.querySelector("#restockOut").hidden = restocked.length === 0;
       if (restocked.length) { lastKey = restocked[0].key; examples(lastKey); }
-      msg.textContent = "✅ " + (d.note || `${restocked.length} fresh keys restocked.`) + " Save them now — shown once.";
+      msg.textContent = "" + (d.note || `${restocked.length} fresh keys restocked.`) + " Save them now — shown once.";
       loadKeys();
-    } catch (e) { msg.textContent = "⚠ " + e.message; }
+    } catch (e) { msg.textContent = "" + e.message; }
     finally { restockBtn.disabled = false; restockBtn.textContent = label; }
   };
   document.querySelector("#copyAllKeys").onclick = async () => {
     if (!restocked.length) return;
     try {
       await navigator.clipboard.writeText(restocked.map((k) => `${k.name}: ${k.key}`).join("\n"));
-      msg.textContent = `📋 All ${restocked.length} keys copied.`;
+      msg.textContent = `All ${restocked.length} keys copied.`;
     } catch { msg.textContent = "Select the key text and copy it manually."; }
   };
   document.querySelector("#copyKey").onclick = async () => {
-    try { await navigator.clipboard.writeText(lastKey); msg.textContent = "📋 Key copied."; }
+    try { await navigator.clipboard.writeText(lastKey); msg.textContent = "Key copied."; }
     catch { msg.textContent = "Select the key text and copy it manually."; }
   };
   document.querySelector("#tryKey").onclick = async () => {
@@ -234,13 +234,13 @@ for (;;) {
       const d = await r.json();
       out.textContent = JSON.stringify(d, null, 2);
       loadKeys();
-    } catch (e) { out.textContent = "⚠ " + e.message; }
+    } catch (e) { out.textContent = "" + e.message; }
   };
   document.querySelector("#keysTable").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-revoke]");
     if (!b || !confirm("Revoke this key? Apps using it will stop working.")) return;
     try { await api("/api/keys/revoke", { id: b.dataset.revoke }); msg.textContent = "Key revoked."; loadKeys(); }
-    catch (err) { msg.textContent = "⚠ " + err.message; }
+    catch (err) { msg.textContent = "" + err.message; }
   });
 
   /* admin free-tier assignment */
@@ -248,18 +248,18 @@ for (;;) {
   async function loadAdmin() {
     const d = await api("/api/admin/keys", null, "GET");
     adminKeys.innerHTML = d.keys.length ? d.keys.map((k) =>
-      `<div class="edge-mem-item"><span class="txt"><b>${esc(k.name)}</b> <code>${esc(k.prefix)}</code> — ♾️ Unlimited, ${k.usageToday} today</span>` +
-      `<span class="edge-muted">♾️ Unlimited</span></div>`).join("")
+      `<div class="edge-mem-item"><span class="txt"><b>${esc(k.name)}</b> <code>${esc(k.prefix)}</code> — Unlimited, ${k.usageToday} today</span>` +
+      `<span class="edge-muted">Unlimited</span></div>`).join("")
       : `<p class="edge-muted">No keys yet.</p>`;
   }
   async function refreshAdminStatus() {
     try {
       const d = await api("/api/admin/status", null, "GET");
       const ind = document.querySelector("#adminConfigured");
-      if (ind) ind.textContent = d.adminConfigured ? "Admin configured on server: yes ✅" + (d.admin ? " · 🔓 You are unlocked." : " · 🔒 Locked — unlock with the exact NEXUS_ADMIN_PASSWORD from Render Environment.") : "Admin configured on server: NO ❌ — set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.";
+      if (ind) ind.textContent = d.adminConfigured ? "Admin configured on server: yes " + (d.admin ? " · You are unlocked." : " · Locked — unlock with the exact NEXUS_ADMIN_PASSWORD from Render Environment.") : "Admin configured on server: NO — set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.";
       if (d.admin) loadAdmin();
       return d;
-    } catch (e) { adminMsg.textContent = "⚠ Could not check admin status: " + e.message; }
+    } catch (e) { adminMsg.textContent = "Could not check admin status: " + e.message; }
   }
   document.querySelector("#adminUnlockForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -267,14 +267,14 @@ for (;;) {
     try {
       await api("/api/admin/unlock", { password: document.querySelector("#adminPw").value.trim() });
       document.querySelector("#adminPw").value = "";
-      adminMsg.textContent = "🔓 Admin unlocked.";
+      adminMsg.textContent = "Admin unlocked.";
       refreshAdminStatus();
-    } catch (err) { adminMsg.textContent = "⚠ " + err.message; refreshAdminStatus(); }
+    } catch (err) { adminMsg.textContent = "" + err.message; refreshAdminStatus(); }
   });
   refreshAdminStatus();
   loadKeys();
 })();
 </script>
 <script src="/chameleon.js"></script>
-<p class="edge-muted" style="text-align:center">🛡️ Protected by Nexus Anti-Abuse — crash attempts are eliminated and hammering is auto-blocked, so Nexus stays up. Normal use: unlimited keys, unlimited usage, free forever.</p></body>
+<p class="edge-muted" style="text-align:center">Protected by Nexus Anti-Abuse — crash attempts are eliminated and hammering is auto-blocked, so Nexus stays up. Normal use: unlimited keys, unlimited usage, free forever.</p></body>
 </html>

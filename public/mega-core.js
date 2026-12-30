@@ -10,7 +10,7 @@
   function modal(title, html) {
     closeModal();
     modalEl = document.createElement("div"); modalEl.className = "mega-modal"; modalEl.id = "megaModal";
-    modalEl.innerHTML = `<div class="mega-card" role="dialog" aria-label="${escM(title)}"><div class="mega-row" style="justify-content:space-between"><h3>${escM(title)}</h3><button class="btn ghost" id="megaClose" type="button">✕</button></div><div id="megaBody">${html || ""}</div></div>`;
+    modalEl.innerHTML = `<div class="mega-card" role="dialog" aria-label="${escM(title)}"><div class="mega-row" style="justify-content:space-between"><h3>${escM(title)}</h3><button class="btn ghost" id="megaClose" type="button"></button></div><div id="megaBody">${html || ""}</div></div>`;
     document.body.appendChild(modalEl);
     $m("#megaClose").onclick = closeModal;
     modalEl.addEventListener("click", (e) => { if (e.target === modalEl) closeModal(); });
@@ -33,7 +33,7 @@
 
   /* ---------- hub ---------- */
   function openHub() {
-    const body = modal("🚀 Nexus Mega Hub", `<input id="megaHubQ" placeholder="Filter tools…" style="width:100%;margin-bottom:12px"><div class="mega-grid" id="megaHubGrid"></div>`);
+    const body = modal("Workspace tools", `<input id="megaHubQ" placeholder="Filter tools…" style="width:100%;margin-bottom:12px"><div class="mega-grid" id="megaHubGrid"></div>`);
     const render = (q) => {
       $m("#megaHubGrid", body).innerHTML = [...tools.entries()].filter(([, t]) => !q || t.label.toLowerCase().includes(q.toLowerCase()))
         .map(([id, t]) => `<button class="mega-tool" data-mega-tool="${id}">${escM(t.label)}</button>`).join("") || "<p class='muted'>No tools match.</p>";
@@ -44,8 +44,8 @@
   }
   window.Mega.openHub = openHub;
   const toolbar = $m(".nx-toolbar");
-  if (toolbar) { const b = document.createElement("button"); b.type = "button"; b.className = "g-btn"; b.id = "megaBtn"; b.textContent = "🚀 Mega"; b.onclick = openHub; toolbar.appendChild(b); }
-  registerCommand("🚀 Mega Hub (all new tools)", openHub);
+  if (toolbar) { const b = document.createElement("button"); b.type = "button"; b.className = "g-btn"; b.id = "megaBtn"; b.textContent = "Workspace tools"; b.onclick = openHub; toolbar.appendChild(b); }
+  registerCommand("Workspace tools", openHub);
 
   /* ---------- breadcrumbs + quick jump ---------- */
   const crumbs = [];
@@ -57,38 +57,36 @@
     let bar = $m("#megaCrumbs");
     if (!bar) { bar = document.createElement("div"); bar.id = "megaCrumbs"; bar.className = "mega-crumbs"; $m("#systemBar")?.after(bar); }
     bar.innerHTML = crumbs.map((c, i) => `<button data-crumb="${i}">${escM(c.label)}</button>`).join("<span class='muted'>›</span>") +
-      ["#search|Search", "#media|Media", "#dashboard|Dashboard", "#ai|AI®", "#discover|Discover"].map((s) => { const [h, l] = s.split("|"); return `<button data-jump="${h}">⚡${l}</button>`; }).join("");
+      ["#search|Search", "#media|Media", "#dashboard|Dashboard", "#ai|AI", "#discover|Discover"].map((s) => { const [h, l] = s.split("|"); return `<button data-jump="${h}">${l}</button>`; }).join("");
     bar.querySelectorAll("[data-crumb]").forEach((b) => b.onclick = () => crumbs[Number(b.dataset.crumb)]?.fn?.());
     bar.querySelectorAll("[data-jump]").forEach((b) => b.onclick = () => { document.querySelector(b.dataset.jump)?.scrollIntoView({ behavior: "smooth" }); pushCrumb(b.textContent, () => document.querySelector(b.dataset.jump)?.scrollIntoView({ behavior: "smooth" })); });
   }
-  renderCrumbs();
   document.addEventListener("click", (e) => { const a = e.target.closest("a[href^='#']"); if (a) pushCrumb(a.textContent.trim().slice(0, 24) || a.hash, () => document.querySelector(a.hash)?.scrollIntoView({ behavior: "smooth" })); });
 
   /* ---------- dock ---------- */
   const DOCK_ACTIONS = {
-    search: ["🔍", "Search", () => { $m("#q")?.focus(); window.scrollTo({ top: 0, behavior: "smooth" }); }],
+    search: ["", "Search", () => { $m("#q")?.focus(); window.scrollTo({ top: 0, behavior: "smooth" }); }],
     media: ["▶️", "Media", () => $m("#media")?.scrollIntoView({ behavior: "smooth" })],
-    ai: ["✦", "Nexus AI®", () => $m("#ai")?.scrollIntoView({ behavior: "smooth" })],
-    tools: ["🛠", "Tools", () => location.href = "/tools"],
-    racing: ["🏎", "Racing", () => location.href = "/game"],
-    hub: ["🚀", "Mega Hub", openHub],
-    os: ["🧰", "Nexus OS", () => typeof openOs === "function" && openOs()],
-    vault: ["🔐", "Vault", () => typeof openVault === "function" && openVault()],
+    ai: ["", "Nexus AI", () => $m("#ai")?.scrollIntoView({ behavior: "smooth" })],
+    tools: ["", "Tools", () => location.href = "/tools"],
+    hub: ["", "Workspace tools", openHub],
+    os: ["", "Nexus OS", () => typeof openOs === "function" && openOs()],
+    vault: ["", "Vault", () => typeof openVault === "function" && openVault()],
     palette: ["⌘", "Command palette", () => typeof openPalette === "function" && openPalette()],
-    dashboard: ["☀", "Dashboard", () => $m("#dashboard")?.scrollIntoView({ behavior: "smooth" })],
+    dashboard: ["", "Dashboard", () => $m("#dashboard")?.scrollIntoView({ behavior: "smooth" })],
   };
   function renderDock() {
     $m("#megaDock")?.remove();
-    const ids = store("nexus2-dock", ["search", "media", "ai", "hub", "tools", "racing"]).filter((i) => DOCK_ACTIONS[i]).slice(0, 6);
+    const ids = store("nexus2-dock", ["search", "media", "ai", "hub", "tools", "dashboard"]).filter((i) => DOCK_ACTIONS[i]).slice(0, 6);
     const dock = document.createElement("nav"); dock.id = "megaDock"; dock.className = "mega-dock"; dock.setAttribute("aria-label", "Pinned dock");
-    dock.innerHTML = ids.map((id) => `<button data-dock="${id}" title="${DOCK_ACTIONS[id][1]}">${DOCK_ACTIONS[id][0]}</button>`).join("");
+    dock.innerHTML = ids.map((id) => `<button data-dock="${id}" title="${DOCK_ACTIONS[id][1]}">${DOCK_ACTIONS[id][1]}</button>`).join("");
     dock.addEventListener("click", (e) => { const b = e.target.closest("[data-dock]"); if (b) { pushCrumb(DOCK_ACTIONS[b.dataset.dock][1], DOCK_ACTIONS[b.dataset.dock][2]); DOCK_ACTIONS[b.dataset.dock][2](); } });
     document.body.appendChild(dock);
   }
-  renderDock();
-  registerTool("dock", "📌 Pinned dock setup", () => {
-    const cur = store("nexus2-dock", ["search", "media", "ai", "hub", "tools", "racing"]);
-    const body = modal("📌 Pinned dock", `<p class="muted small">Pick up to 6 apps for the bottom dock.</p>` +
+  if (store("nexus2-dock", null)) renderDock();
+  registerTool("dock", "Pinned dock setup", () => {
+    const cur = store("nexus2-dock", ["search", "media", "ai", "hub", "tools", "dashboard"]);
+    const body = modal("Pinned dock", `<p class="muted small">Pick up to 6 apps for the bottom dock.</p>` +
       Object.entries(DOCK_ACTIONS).map(([id, [icon, label]]) => `<label class="mega-row"><input type="checkbox" data-dockpick="${id}" ${cur.includes(id) ? "checked" : ""} style="width:auto"> ${icon} ${label}</label>`).join("") +
       `<button class="btn" id="dockSave">Save dock</button>`);
     $m("#dockSave", body).onclick = () => { const picked = [...body.querySelectorAll("[data-dockpick]:checked")].map((c) => c.dataset.dockpick).slice(0, 6); setStore("nexus2-dock", picked.length ? picked : ["search", "hub"]); renderDock(); toast("Dock saved"); closeModal(); };
@@ -104,14 +102,14 @@
     if (name === "chill") { document.body.classList.remove("mega-compact", "mega-font-mono"); $m("#media")?.scrollIntoView({ behavior: "smooth" }); }
     toast(name[0].toUpperCase() + name.slice(1) + " Mode on");
   }
-  registerTool("profiles", "🧭 Workspace profiles", () => {
-    const body = modal("🧭 Workspace profiles", `<div class="mega-grid">
-      <button class="mega-tool" data-profile="study">📚 Study Mode<br><span class="muted small">Cozy, AI first</span></button>
-      <button class="mega-tool" data-profile="coding">💻 Coding Mode<br><span class="muted small">Compact, mono font</span></button>
-      <button class="mega-tool" data-profile="chill">🌴 Chill Mode<br><span class="muted small">Media first</span></button></div>`);
+  registerTool("profiles", "Workspace profiles", () => {
+    const body = modal("Workspace profiles", `<div class="mega-grid">
+      <button class="mega-tool" data-profile="study">Study Mode<br><span class="muted small">Cozy, AI first</span></button>
+      <button class="mega-tool" data-profile="coding">Coding Mode<br><span class="muted small">Compact, mono font</span></button>
+      <button class="mega-tool" data-profile="chill">Chill Mode<br><span class="muted small">Media first</span></button></div>`);
     body.addEventListener("click", (e) => { const b = e.target.closest("[data-profile]"); if (b) { applyProfile(b.dataset.profile); closeModal(); } });
   });
-  ["study", "coding", "chill"].forEach((p) => registerCommand("🧭 " + p[0].toUpperCase() + p.slice(1) + " Mode", () => applyProfile(p)));
+  ["study", "coding", "chill"].forEach((p) => registerCommand("" + p[0].toUpperCase() + p.slice(1) + " Mode", () => applyProfile(p)));
 
   /* ---------- hotkeys + aliases ---------- */
   function hotkeyMap() { return store("nexus2-hotkeys", { h: "hub", d: "dashboard", m: "media" }); }
@@ -127,8 +125,8 @@
       <h4>Command aliases (type in search, e.g. gh)</h4><div id="aliasList"></div>
       <div class="mega-row"><input id="aliasName" placeholder="Alias e.g. gh"><input id="aliasUrl" placeholder="URL or #section"><button class="btn ghost" id="aliasAdd">Add alias</button></div>`);
     const draw = () => {
-      $m("#hkList", body).innerHTML = Object.entries(hotkeyMap()).map(([k, a]) => `<div class="mega-row"><kbd>${escM(k)}</kbd> → ${escM(DOCK_ACTIONS[a]?.[1] || a)} <button class="btn ghost" data-hkdel="${escM(k)}">✕</button></div>`).join("") || "<p class='muted'>None</p>";
-      $m("#aliasList", body).innerHTML = Object.entries(store("nexus2-aliases", {})).map(([k, v]) => `<div class="mega-row"><code>${escM(k)}</code> → ${escM(v)} <button class="btn ghost" data-aliasdel="${escM(k)}">✕</button></div>`).join("") || "<p class='muted'>None</p>";
+      $m("#hkList", body).innerHTML = Object.entries(hotkeyMap()).map(([k, a]) => `<div class="mega-row"><kbd>${escM(k)}</kbd> → ${escM(DOCK_ACTIONS[a]?.[1] || a)} <button class="btn ghost" data-hkdel="${escM(k)}"></button></div>`).join("") || "<p class='muted'>None</p>";
+      $m("#aliasList", body).innerHTML = Object.entries(store("nexus2-aliases", {})).map(([k, v]) => `<div class="mega-row"><code>${escM(k)}</code> → ${escM(v)} <button class="btn ghost" data-aliasdel="${escM(k)}"></button></div>`).join("") || "<p class='muted'>None</p>";
     };
     draw();
     $m("#hkAdd", body).onclick = () => { const k = $m("#hkKey", body).value.trim().toLowerCase(); if (!k) return; const m = hotkeyMap(); m[k] = $m("#hkAction", body).value; setStore("nexus2-hotkeys", m); draw(); };
@@ -155,7 +153,7 @@
       $m(".mega-radial")?.remove();
       const menu = document.createElement("div"); menu.className = "mega-radial";
       menu.style.left = e.clientX + "px"; menu.style.top = e.clientY + "px";
-      const ids = ["search", "media", "ai", "hub", "tools", "racing"];
+      const ids = ["search", "media", "ai", "hub", "tools", "dashboard"];
       menu.innerHTML = ids.map((id, i) => { const a = i / ids.length * Math.PI * 2; return `<button data-radial="${id}" title="${DOCK_ACTIONS[id][1]}" style="left:${69 + Math.cos(a) * 68}px;top:${69 + Math.sin(a) * 68}px">${DOCK_ACTIONS[id][0]}</button>`; }).join("");
       document.body.appendChild(menu);
       menu.addEventListener("click", (ev) => { const b = ev.target.closest("[data-radial]"); if (b) DOCK_ACTIONS[b.dataset.radial][2](); menu.remove(); });
@@ -199,22 +197,22 @@
       matrixRaf = requestAnimationFrame(draw); };
     draw();
   }
-  registerTool("themes", "🎨 Theme engine & display", () => {
+  registerTool("themes", "Theme engine & display", () => {
     const s = store("nexus2-display", {});
-    const body = modal("🎨 Theme engine & display", `
-      <div class="mega-grid">${Object.keys(THEMES).map((t) => `<button class="mega-tool" data-theme="${t}">${t === "clean" ? "☀ Clean Light" : t === "oled" ? "🌑 Midnight OLED" : t === "cyberpunk" ? "🌆 Cyberpunk Neon" : "🖥 Retro 98"}</button>`).join("")}</div>
+    const body = modal("Theme engine & display", `
+      <div class="mega-grid">${Object.keys(THEMES).map((t) => `<button class="mega-tool" data-theme="${t}">${t === "clean" ? "Clean Light" : t === "oled" ? "Midnight" : t === "cyberpunk" ? "Neon" : "Classic"}</button>`).join("")}</div>
       <div class="mega-row"><label>Accent <input type="color" id="megaAccent" value="${escM(localStorage.getItem("nexus2-accent") || "#3f8cff")}"></label>
       <label>Glass blur <input type="range" id="megaBlur" min="0" max="24" value="${s.blur || 0}"></label></div>
-      <div class="mega-row"><select id="megaFont"><option value="">Sans font</option><option value="mega-font-mono">Monospace dev</option><option value="mega-font-pixel">Retro pixel</option></select>
+      <div class="mega-row"><select id="megaFont"><option value="">Sans font</option><option value="mega-font-mono">Monospace dev</option></select>
       <select id="megaDensity"><option value="">Cozy density</option><option value="mega-compact">Compact</option><option value="mega-cozy">Extra cozy</option></select></div>
-      <div class="mega-row"><button class="btn ghost" id="megaCrt">📺 CRT scanlines</button><button class="btn ghost" id="megaMatrixBtn">🟩 Matrix rain</button></div>
+      <div class="mega-row"><button class="btn ghost" id="megaCrt">CRT scanlines</button><button class="btn ghost" id="megaMatrixBtn">Matrix rain</button></div>
       <div class="mega-row"><input id="megaWallUrl" placeholder="Custom wallpaper image URL"><button class="btn ghost" id="megaWallBtn">Set wallpaper</button></div>
       <h4>Custom CSS injector</h4><textarea id="megaCss" placeholder="body { }">${escM(s.css || "")}</textarea>
       <button class="btn" id="megaCssApply">Apply CSS</button>`);
     body.addEventListener("click", (e) => { const b = e.target.closest("[data-theme]"); if (b) applyThemePreset(b.dataset.theme); });
     $m("#megaAccent", body).oninput = (e) => { localStorage.setItem("nexus2-accent", e.target.value); document.documentElement.style.setProperty("--accent", e.target.value); };
     $m("#megaBlur", body).oninput = (e) => { document.documentElement.style.setProperty("--mega-blur", e.target.value + "px"); const d = store("nexus2-display", {}); d.blur = e.target.value; setStore("nexus2-display", d); };
-    $m("#megaFont", body).onchange = (e) => { document.body.classList.remove("mega-font-mono", "mega-font-pixel"); if (e.target.value) document.body.classList.add(e.target.value); };
+    $m("#megaFont", body).onchange = (e) => { document.body.classList.remove("mega-font-mono"); if (e.target.value) document.body.classList.add(e.target.value); };
     $m("#megaDensity", body).onchange = (e) => { document.body.classList.remove("mega-compact", "mega-cozy"); if (e.target.value) document.body.classList.add(e.target.value); };
     $m("#megaCrt", body).onclick = () => document.body.classList.toggle("mega-crt");
     $m("#megaMatrixBtn", body).onclick = () => toggleMatrix(!$m("#megaMatrix"));
@@ -231,7 +229,7 @@
     if ($m(".mega-lock")) return;
     const has = !!localStorage.getItem("nexus2-lock-pin");
     const el = document.createElement("div"); el.className = "mega-lock";
-    el.innerHTML = `<div class="mega-card" style="width:min(380px,92vw);text-align:center"><h3>🔒 Nexus locked</h3>
+    el.innerHTML = `<div class="mega-card" style="width:min(380px,92vw);text-align:center"><h3>Nexus locked</h3>
       <p class="muted small">${has ? "Enter your PIN" : "Set a 4-digit PIN"}</p>
       <input id="megaPin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN" style="text-align:center;font-size:22px">
       <div class="mega-row" style="justify-content:center"><button class="btn" id="megaUnlock">${has ? "Unlock" : "Set PIN & lock"}</button></div><p id="megaPinMsg" class="small muted"></p></div>`;
@@ -265,13 +263,13 @@
     const years = Math.pow(2, entropy) / 1e10 / 31557600;
     return { entropy, label: entropy < 40 ? "Weak" : entropy < 65 ? "Okay" : entropy < 90 ? "Strong" : "Excellent", crack: years < 1 ? "under a year" : years > 1e6 ? "millions of years" : Math.round(years).toLocaleString() + " years" };
   }
-  registerTool("security", "🔒 Security & privacy", () => {
-    const body = modal("🔒 Security & privacy", `
+  registerTool("security", "Security & privacy", () => {
+    const body = modal("Security & privacy", `
       <div class="mega-grid">
-        <button class="mega-tool" id="secLock">🔒 Lock screen now</button>
-        <button class="mega-tool" id="secIncognito">${window.Mega.incognito ? "🕶 Incognito: ON" : "🕶 Incognito session"}</button>
-        <button class="mega-tool" id="secFake">🚫 Fake 404 camouflage</button>
-        <button class="mega-tool" id="secWipe">🧨 Panic wipe</button>
+        <button class="mega-tool" id="secLock">Lock screen now</button>
+        <button class="mega-tool" id="secIncognito">${window.Mega.incognito ? "Incognito: ON" : "Incognito session"}</button>
+        <button class="mega-tool" id="secFake">Fake 404 camouflage</button>
+        <button class="mega-tool" id="secWipe">Panic wipe</button>
       </div>
       <div class="mega-row"><label>Auto-lock after <select id="secAutoLock"><option value="0">Never</option><option value="1">1 min</option><option value="5">5 min</option><option value="15">15 min</option></select></label></div>
       <h4>Tracker-free link cleaner</h4><div class="mega-row"><input id="secCleanIn" placeholder="Paste a URL with utm_…"><button class="btn ghost" id="secCleanBtn">Clean</button></div><p id="secCleanOut" class="mega-pre" hidden></p>
@@ -282,7 +280,7 @@
       <button class="btn ghost" id="secLocalSave">Save local AI settings</button>
       <h4>Inspector & permissions</h4><div id="secInspect" class="mega-pre">Loading…</div>`);
     $m("#secLock", body).onclick = () => { closeModal(); lockScreen(); };
-    $m("#secIncognito", body).onclick = (e) => { window.Mega.incognito = !window.Mega.incognito; e.target.textContent = window.Mega.incognito ? "🕶 Incognito: ON" : "🕶 Incognito session"; toast(window.Mega.incognito ? "Incognito on — history/memory won't save" : "Incognito off"); };
+    $m("#secIncognito", body).onclick = (e) => { window.Mega.incognito = !window.Mega.incognito; e.target.textContent = window.Mega.incognito ? "Incognito: ON" : "Incognito session"; toast(window.Mega.incognito ? "Incognito on — history/memory won't save" : "Incognito off"); };
     $m("#secFake", body).onclick = () => { closeModal(); fake404(); };
     $m("#secWipe", body).onclick = () => { if (confirm("Panic wipe: clear all Nexus local data and session history?")) { localStorage.clear(); sessionStorage.clear(); location.reload(); } };
     const al = $m("#secAutoLock", body); al.value = String(store("nexus2-autolock", 0)); al.onchange = () => { setStore("nexus2-autolock", Number(al.value)); armAutoLock(); };
@@ -308,12 +306,12 @@
     document.addEventListener("keydown", exit);
     el.addEventListener("dblclick", () => el.remove());
   }
-  registerCommand("🔒 Lock Nexus", lockScreen);
-  registerCommand("🚫 Fake 404 camouflage", fake404);
+  registerCommand("Lock Nexus", lockScreen);
+  registerCommand("Fake 404 camouflage", fake404);
 
   /* ---------- feeds ---------- */
-  registerTool("feeds", "📡 Feeds, ticker & status", () => {
-    const body = modal("📡 Feeds, ticker & status", `
+  registerTool("feeds", "Feeds, ticker & status", () => {
+    const body = modal("Feeds, ticker & status", `
       <h4>Ticker strip content</h4><div class="mega-row"><select id="feedTicker"><option value="stocks">Stocks</option><option value="crypto">Crypto</option><option value="headlines">Tech headlines</option></select><button class="btn ghost" id="feedTickerApply">Apply ticker</button></div>
       <h4>GitHub repo tracker</h4><div class="mega-row"><input id="feedRepo" placeholder="owner/repo e.g. MPoondla/NEXUS-2.0"><button class="btn ghost" id="feedRepoBtn">Track</button></div><div id="feedRepoOut" class="mega-pre" hidden></div>
       <h4>Server status pinger</h4><div class="mega-row"><input id="feedPingUrl" placeholder="https://nexus-2-0-xwhb.onrender.com/health"><button class="btn ghost" id="feedPingBtn">Ping</button></div><div id="feedPingOut"></div>
@@ -338,23 +336,23 @@
       try { const d = await (await fetch("https://api.github.com/repos/" + repo)).json();
         if (!d.full_name) throw new Error(d.message || "Repo not found");
         const commits = await (await fetch(`https://api.github.com/repos/${repo}/commits?per_page=3`)).json();
-        out.textContent = `${d.full_name}\n⭐ ${d.stargazers_count} stars · 🍴 ${d.forks_count} forks · 🐛 ${d.open_issues_count} open issues\n${d.description || ""}\nLatest commits:\n` + (Array.isArray(commits) ? commits.map((c) => "• " + c.commit.message.split("\n")[0]).join("\n") : "");
+        out.textContent = `${d.full_name}\n⭐ ${d.stargazers_count} stars · ${d.forks_count} forks · ${d.open_issues_count} open issues\n${d.description || ""}\nLatest commits:\n` + (Array.isArray(commits) ? commits.map((c) => "• " + c.commit.message.split("\n")[0]).join("\n") : "");
       } catch (e) { out.textContent = e.message; }
     };
     const drawPings = async () => {
       const saved = store("nexus2-pingers", ["https://nexus-2-0-xwhb.onrender.com/health"]);
       const urls = [...new Set(saved.map((u) => String(u).replace("-0xe6.onrender.com", "-xwhb.onrender.com")))];
       if (JSON.stringify(urls) !== JSON.stringify(saved)) setStore("nexus2-pingers", urls);
-      $m("#feedPingOut", body).innerHTML = urls.map((u) => `<div class="mega-row"><span data-ping="${escM(u)}">⚪</span> ${escM(u)} <button class="btn ghost" data-pingdel="${escM(u)}">✕</button></div>`).join("");
+      $m("#feedPingOut", body).innerHTML = urls.map((u) => `<div class="mega-row"><span data-ping="${escM(u)}"></span> ${escM(u)} <button class="btn ghost" data-pingdel="${escM(u)}"></button></div>`).join("");
       for (const u of urls) { const dot = body.querySelector(`[data-ping="${CSS.escape(u)}"]`); const t0 = performance.now();
-        try { await fetch(u, { mode: "no-cors", cache: "no-store" }); if (dot) dot.textContent = `🟢 ${Math.round(performance.now() - t0)}ms`; }
-        catch { if (dot) dot.textContent = "🔴 down"; } }
+        try { await fetch(u, { mode: "no-cors", cache: "no-store" }); if (dot) dot.textContent = `${Math.round(performance.now() - t0)}ms`; }
+        catch { if (dot) dot.textContent = "down"; } }
     };
     drawPings();
     $m("#feedPingBtn", body).onclick = () => { const u = $m("#feedPingUrl", body).value.trim(); if (!u) return; const urls = store("nexus2-pingers", []); urls.push(u); setStore("nexus2-pingers", [...new Set(urls)].slice(0, 8)); drawPings(); };
     body.addEventListener("click", (e) => { const b = e.target.closest("[data-pingdel]"); if (b) { setStore("nexus2-pingers", store("nexus2-pingers", []).filter((u) => u !== b.dataset.pingdel)); drawPings(); } });
     const drawCd = () => { $m("#feedCdList", body).innerHTML = store("nexus2-countdowns", []).map((c, i) => { const ms = new Date(c.at) - Date.now();
-      return `<div class="mega-row">⏳ <strong>${escM(c.name)}</strong> ${ms > 0 ? Math.floor(ms / 864e5) + "d " + Math.floor(ms / 36e5) % 24 + "h left" : "done!"} <button class="btn ghost" data-cddel="${i}">✕</button></div>`; }).join("") || "<p class='muted'>No countdowns pinned.</p>"; };
+      return `<div class="mega-row">⏳ <strong>${escM(c.name)}</strong> ${ms > 0 ? Math.floor(ms / 864e5) + "d " + Math.floor(ms / 36e5) % 24 + "h left" : "done!"} <button class="btn ghost" data-cddel="${i}"></button></div>`; }).join("") || "<p class='muted'>No countdowns pinned.</p>"; };
     drawCd();
     $m("#feedCdAdd", body).onclick = () => { const name = $m("#feedCdName", body).value.trim(), at = $m("#feedCdDate", body).value; if (!name || !at) return; const list = store("nexus2-countdowns", []); list.push({ name, at }); setStore("nexus2-countdowns", list); drawCd(); };
     body.addEventListener("click", (e) => { const b = e.target.closest("[data-cddel]"); if (b) { const list = store("nexus2-countdowns", []); list.splice(Number(b.dataset.cddel), 1); setStore("nexus2-countdowns", list); drawCd(); } });
@@ -399,13 +397,13 @@
     try { const obj = JSON.parse(await file.text()); const n = restoreProfile(obj.profile || obj); toast(`Profile restored (${n} items). Reloading…`); setTimeout(() => location.reload(), 900); }
     catch { toast("That JSON backup could not be read."); }
   });
-  registerTool("data", "💾 Data, backup & transfer", () => {
-    const body = modal("💾 Data, backup & transfer", `
+  registerTool("data", "Data, backup & transfer", () => {
+    const body = modal("Data, backup & transfer", `
       <div class="mega-grid">
         <button class="mega-tool" id="dataExport">⬇ Export profile JSON</button>
         <label class="mega-tool">⬆ Restore backup<input id="dataImport" type="file" accept=".json" hidden></label>
-        <label class="mega-tool">🔖 Import bookmarks HTML<input id="dataBookmarks" type="file" accept=".html,.htm" hidden></label>
-        <button class="mega-tool" id="dataSnap">📸 Save layout snapshot</button>
+        <label class="mega-tool">Import bookmarks HTML<input id="dataBookmarks" type="file" accept=".html,.htm" hidden></label>
+        <button class="mega-tool" id="dataSnap">Save layout snapshot</button>
       </div>
       <p class="muted small">Tip: drag a backup .json anywhere onto Nexus to restore it.</p>
       <h4>QR profile transfer</h4><canvas id="dataQr" style="max-width:100%"></canvas><p id="dataQrMsg" class="muted small"></p>
@@ -435,7 +433,7 @@
     $m("#dataMeter", body).innerHTML = `<div style="background:var(--panel2);border-radius:8px;height:14px;overflow:hidden"><div style="height:100%;width:${Math.min(100, bytes / 5242880 * 100)}%;background:var(--accent)"></div></div>
       <p class="muted small">${(bytes / 1024).toFixed(1)} KB of ~5 MB · biggest: ${rows.slice(0, 5).map(([k, s]) => escM(k) + " " + Math.round(s / 1024) + "KB").join(", ")}</p>`;
     const drawSnaps = () => { $m("#dataSnaps", body).innerHTML = store("nexus2-snapshots", []).map((s, i) =>
-      `<div class="mega-row">📸 ${escM(s.at)} <button class="btn ghost" data-snaprestore="${i}">Restore</button> <button class="btn ghost" data-snapdel="${i}">✕</button></div>`).join("") || "<p class='muted'>No snapshots yet.</p>"; };
+      `<div class="mega-row">${escM(s.at)} <button class="btn ghost" data-snaprestore="${i}">Restore</button> <button class="btn ghost" data-snapdel="${i}"></button></div>`).join("") || "<p class='muted'>No snapshots yet.</p>"; };
     drawSnaps();
     $m("#dataSnap", body).onclick = () => { const snaps = store("nexus2-snapshots", []); snaps.unshift({ at: new Date().toLocaleString(), profile: collectProfile() }); setStore("nexus2-snapshots", snaps.slice(0, 5)); drawSnaps(); toast("Snapshot saved"); };
     body.addEventListener("click", (e) => {

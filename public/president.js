@@ -77,14 +77,6 @@
     goAI(q, !!q);
   });
 
-  /* Snowflake / doodle pill: next doodle, scroll it into view */
-  var doodlePill = $("#presidentDoodlePill");
-  if (doodlePill) doodlePill.addEventListener("click", function () {
-    var next = $("#doodleNext");
-    if (next) next.click();
-    var wrap = document.querySelector(".g-doodle-wrap");
-    if (wrap) wrap.scrollIntoView({ behavior: "smooth", block: "center" });
-  });
 
   /* App-grid Nexus OS entry */
   var osApp = $("#presidentOsApp");
@@ -114,7 +106,7 @@
   function syncThemeBtn() {
     if (!themeBtn) return;
     var dark = localStorage.getItem("nexus2-theme") !== "light";
-    themeBtn.textContent = dark ? "☀️" : "🌙";
+    themeBtn.textContent = dark ? "" : "";
     themeBtn.title = dark ? "Light mode" : "Dark mode";
     document.body.classList.toggle("president-dark", dark);
     document.body.classList.toggle("president-light", !dark);

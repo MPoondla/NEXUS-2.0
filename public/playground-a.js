@@ -1,5 +1,5 @@
-/* 🪐 Nexus Playground A — Gravity Well · X-Ray Truth Lens · Liquid Page Tear · Thought Clay
-   Real search + real Nexus AI® data. Dark only, free, pointer/touch friendly. */
+/* Nexus Playground A — Gravity Well · X-Ray Truth Lens · Liquid Page Tear · Thought Clay
+   Real search + real Nexus AI data. Dark only, free, pointer/touch friendly. */
 (function () {
   "use strict";
   if (!window.FS) return;
@@ -20,16 +20,16 @@
         '<button class="fs-btn pga-g-go" type="button">Launch cards</button>' +
       '</div>' +
       '<div class="fs-row pga-controls">' +
-        '<button class="fs-chip pga-g-grav" type="button" aria-pressed="true">🌍 Gravity: on</button>' +
-        '<button class="fs-chip pga-g-merge" type="button">✦ Merge selected (0/2)</button>' +
-        '<button class="fs-chip pga-g-scatter" type="button">🎲 Re-scatter</button>' +
+        '<button class="fs-chip pga-g-grav" type="button" aria-pressed="true">Gravity: on</button>' +
+        '<button class="fs-chip pga-g-merge" type="button">Merge selected (0/2)</button>' +
+        '<button class="fs-chip pga-g-scatter" type="button">Re-scatter</button>' +
         '<button class="fs-chip pga-g-reset" type="button">↺ Reset</button>' +
       '</div>' +
       '<div class="pga-arena" aria-label="Floating result cards arena">' +
         '<div class="pga-arena-empty">Search above — real results will float here.<br>Drag &amp; fling cards into each other to smash-merge them, or tap two cards and press “Merge selected”.<br>Tap a card title to open the site in a new window.</div>' +
       '</div>' +
       '<div class="pga-merge-panel" hidden></div>' +
-      '<p class="fs-note pga-g-status">Physics-lite DOM cards: velocity, friction, wall bounce, collisions. A hard smash (or the merge button) asks Nexus AI® to combine both sources.</p>';
+      '<p class="fs-note pga-g-status">Physics-lite DOM cards: velocity, friction, wall bounce, collisions. A hard smash (or the merge button) asks Nexus AI to combine both sources.</p>';
 
     var input = q(mount, ".pga-g-input"), goBtn = q(mount, ".pga-g-go"),
         gravBtn = q(mount, ".pga-g-grav"), mergeBtn = q(mount, ".pga-g-merge"),
@@ -37,12 +37,12 @@
         panel = q(mount, ".pga-merge-panel"), status = q(mount, ".pga-g-status");
 
     var cards = [], raf = 0, gravityOn = !FS.reduced, merging = false, lastMergeAt = 0, zTop = 1;
-    if (FS.reduced) { gravBtn.textContent = "🌍 Gravity: off (reduced motion)"; gravBtn.setAttribute("aria-pressed", "false"); }
+    if (FS.reduced) { gravBtn.textContent = "Gravity: off (reduced motion)"; gravBtn.setAttribute("aria-pressed", "false"); }
 
     function dims() { return { w: arena.clientWidth || 640, h: arena.clientHeight || 480 }; }
     function apply(c) { c.el.style.transform = "translate(" + c.x + "px," + c.y + "px)"; }
     function selected() { return cards.filter(function (c) { return c.selected; }); }
-    function syncMergeBtn() { mergeBtn.textContent = "✦ Merge selected (" + selected().length + "/2)"; }
+    function syncMergeBtn() { mergeBtn.textContent = "Merge selected (" + selected().length + "/2)"; }
 
     function toggleSelect(c) {
       if (!c.selected && selected().length >= 2) {
@@ -60,10 +60,10 @@
       node.className = "pga-gcard" + (merged ? " pga-gcard-merged" : "");
       node.style.width = w + "px";
       node.innerHTML =
-        '<div class="pga-gdomain">' + FS.esc(data.domain || (merged ? "Nexus AI® merge" : "web")) + "</div>" +
+        '<div class="pga-gdomain">' + FS.esc(data.domain || (merged ? "Nexus AI merge" : "web")) + "</div>" +
         '<strong class="pga-gtitle" title="Open in a new window">' + FS.esc(FS.clip(data.title || "Untitled", 110)) + "</strong>" +
         '<div class="pga-gsnip">' + FS.esc(FS.clip(data.snippet || "", 170)) + "</div>" +
-        '<div class="pga-ghint">' + (merged ? "✦ merged insight · tap title for source 1" : "tap = select · drag = fling · title = open") + "</div>";
+        '<div class="pga-ghint">' + (merged ? "merged insight · tap title for source 1" : "tap = select · drag = fling · title = open") + "</div>";
       arena.appendChild(node);
       var c = { el: node, data: data, x: x, y: y, w: w, h: node.offsetHeight || 130,
                 vx: FS.reduced ? 0 : (Math.random() * 2 - 1), vy: FS.reduced ? 0 : (Math.random() * 1.4 - 0.7),
@@ -185,7 +185,7 @@
       var midX = (a.x + b.x) / 2, midY = (a.y + b.y) / 2;
       a.el.classList.add("pga-smashing"); b.el.classList.add("pga-smashing");
       panel.hidden = false;
-      panel.innerHTML = '<div class="pga-panel-title">💥 Smash! Nexus AI® is merging…</div>' +
+      panel.innerHTML = '<div class="pga-panel-title">Smash! Nexus AI is merging…</div>' +
         '<p class="fs-note">Combining “' + FS.esc(FS.clip(a.data.title, 70)) + '” + “' + FS.esc(FS.clip(b.data.title, 70)) + '”</p>';
       FS.aiJson({
         system: "You are Nexus AI. Merge two web sources into one combined summary. Use only what the sources support, note where they agree or differ, and cite claims inline as [1] and [2]. Be concise (120-180 words).",
@@ -195,9 +195,9 @@
       }).then(function (res) {
         var text = (res && res.text) || "No merged summary returned.";
         removeCard(a); removeCard(b);
-        spawn({ title: "✦ Merged: " + FS.clip(a.data.title, 42) + " + " + FS.clip(b.data.title, 42),
-                domain: "Nexus AI® merge", snippet: FS.clip(text, 240), url: a.data.url }, midX, midY, true);
-        panel.innerHTML = '<div class="pga-panel-title">✦ Merged insight</div>' +
+        spawn({ title: "Merged: " + FS.clip(a.data.title, 42) + " + " + FS.clip(b.data.title, 42),
+                domain: "Nexus AI merge", snippet: FS.clip(text, 240), url: a.data.url }, midX, midY, true);
+        panel.innerHTML = '<div class="pga-panel-title">Merged insight</div>' +
           '<div class="fs-out pga-panel-text">' + FS.esc(text) + "</div>" +
           '<p class="fs-note">Sources: [1] <a class="pga-link" rel="noopener" href="' + FS.esc(a.data.url || "#") + '">' + FS.esc(a.data.domain || a.data.url || "source 1") + '</a>' +
           ' · [2] <a class="pga-link" rel="noopener" href="' + FS.esc(b.data.url || "#") + '">' + FS.esc(b.data.domain || b.data.url || "source 2") + "</a></p>";
@@ -239,7 +239,7 @@
     bindEnter(input, goBtn);
     gravBtn.addEventListener("click", function () {
       gravityOn = !gravityOn;
-      gravBtn.textContent = "🌍 Gravity: " + (gravityOn ? "on" : "off");
+      gravBtn.textContent = "Gravity: " + (gravityOn ? "on" : "off");
       gravBtn.setAttribute("aria-pressed", String(gravityOn));
       if (gravityOn && FS.reduced) status.textContent = "Reduced motion is on: cards stay put until you drag them, even with gravity toggled.";
       startLoop();
@@ -283,7 +283,7 @@
         '<button class="fs-btn pga-x-go" type="button">Search &amp; X-ray</button>' +
       '</div>' +
       '<div class="fs-row pga-controls">' +
-        '<button class="fs-chip pga-x-toggle" type="button" aria-pressed="false">🔦 Lens: off</button>' +
+        '<button class="fs-chip pga-x-toggle" type="button" aria-pressed="false">Lens: off</button>' +
         '<label class="pga-slider-label">Lens size <input class="fs-slider pga-x-size" type="range" min="120" max="340" step="10" value="210" aria-label="Lens size"></label>' +
       '</div>' +
       '<div class="fs-out pga-x-summary" hidden></div>' +
@@ -350,7 +350,7 @@
         var a = analyses[i] || heuristic(r);
         var bias = Array.isArray(a.biasWords) ? a.biasWords.slice(0, 8) : [];
         return '<div class="pga-x-card pga-x-card-xray">' +
-          '<span class="pga-x-domain">🩻 ' + FS.esc(r.domain || "web") + ' · ' + FS.esc(FS.clip(a.tone || "tone unknown", 60)) + "</span>" +
+          '<span class="pga-x-domain">' + FS.esc(r.domain || "web") + ' · ' + FS.esc(FS.clip(a.tone || "tone unknown", 60)) + "</span>" +
           "<strong>" + FS.esc(FS.clip(a.facts || r.title || "", 170)) + "</strong>" +
           '<span class="pga-x-snip">' + highlight(FS.clip(r.snippet || "", 190), bias) + "</span>" +
           (bias.length ? '<span class="pga-x-bias">Loaded: ' + FS.esc(bias.join(", ")) + "</span>"
@@ -370,7 +370,7 @@
     }
     function setLens(on) {
       lensOn = on;
-      toggle.textContent = "🔦 Lens: " + (on ? "on" : "off");
+      toggle.textContent = "Lens: " + (on ? "on" : "off");
       toggle.setAttribute("aria-pressed", String(on));
       stage.classList.toggle("pga-x-lens-on", on);
       lens.hidden = !on;
@@ -425,7 +425,7 @@
       goBtn.disabled = true; goBtn.textContent = "X-raying…";
       status.textContent = "Searching and analysing “" + query + "”…";
       summary.hidden = false;
-      summary.innerHTML = '<span class="pga-x-honest">Nexus AI® summary loading… (AI analysis — check sources)</span>';
+      summary.innerHTML = '<span class="pga-x-honest">Nexus AI summary loading… (AI analysis — check sources)</span>';
       FS.search(query).then(function (res) {
         results = (res || []).slice(0, 8);
         if (!results.length) {
@@ -491,7 +491,7 @@
         '<feColorMatrix in="b" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9"/></filter>' +
       "</defs></svg>" +
       '<div class="fs-row pga-controls">' +
-        '<button class="fs-chip pga-t-heal" type="button" hidden>🩹 Heal — merge panes back</button>' +
+        '<button class="fs-chip pga-t-heal" type="button" hidden>Heal — merge panes back</button>' +
         '<span class="fs-note pga-t-hint">Grab the liquid grip on the right edge and pull left to tear the page in two.</span>' +
       "</div>" +
       '<div class="pga-tear-wrap">' +
@@ -572,7 +572,7 @@
         paneB.input.value = paneA.input.value.trim();
       }
       setRatio(clamp(pct, 30, 65), true);
-      status.textContent = "💧 Torn! Pane B is live — edit its query and search. Heal merges the page back into one.";
+      status.textContent = "Torn! Pane B is live — edit its query and search. Heal merges the page back into one.";
     }
     function heal() {
       split = false;
@@ -580,7 +580,7 @@
       hint.textContent = "Grab the liquid grip on the right edge and pull left to tear the page in two.";
       wrap.style.setProperty("--pga-stretch", "0");
       setRatio(0, true);
-      status.textContent = "🩹 Healed — one pane again. Pane B keeps its query for your next tear.";
+      status.textContent = "Healed — one pane again. Pane B keeps its query for your next tear.";
     }
     healBtn.addEventListener("click", heal);
 
@@ -656,7 +656,7 @@
           return '<button type="button" class="fs-chip pga-c-chip" data-l="' + i + '">' + i + " · " + FS.esc(label.split(" ·")[0]) + "</button>";
         }).join("") +
       "</div>" +
-      '<div class="fs-out pga-c-out">Name a topic and press “Sculpt it”. Nexus AI® writes all five depths at once — then push the sphere in for ELI5 or pull it out for deep technical.</div>' +
+      '<div class="fs-out pga-c-out">Name a topic and press “Sculpt it”. Nexus AI writes all five depths at once — then push the sphere in for ELI5 or pull it out for deep technical.</div>' +
       '<p class="fs-note pga-c-status">Levels are cached per topic (this browser), so re-sculpting the same topic is instant and free.</p>';
 
     var input = q(mount, ".pga-c-input"), goBtn = q(mount, ".pga-c-go"),
@@ -714,7 +714,7 @@
         return;
       }
       goBtn.disabled = true; goBtn.textContent = "Sculpting…";
-      out.textContent = "Nexus AI® is sculpting “" + t + "” at five depths…";
+      out.textContent = "Nexus AI is sculpting “" + t + "” at five depths…";
       status.textContent = "One AI call writes ELI5 → deep technical together.";
       FS.feed("clay", t);
       FS.aiJson({
@@ -731,7 +731,7 @@
           /* Fallback: single AI text reused at every depth, honestly labelled. */
           var one = res.text.trim();
           show(t, [one, one, one, one, one],
-               "Note: Nexus AI® returned one explanation instead of five levels, so every depth shows the same text. Sculpt again to retry.");
+               "Note: Nexus AI returned one explanation instead of five levels, so every depth shows the same text. Sculpt again to retry.");
         } else {
           out.innerHTML = '<span class="fs-error">No explanation returned — try sculpting again.</span>';
         }

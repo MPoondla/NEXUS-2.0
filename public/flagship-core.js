@@ -1,5 +1,5 @@
-/* 🚀 Nexus Flagship core — shared helpers for the 12 flagship features.
-   Dark default, one Nexus AI®, free APIs only, no payments. */
+/* Nexus Flagship core — shared helpers for the 12 flagship features.
+   Dark default, one Nexus AI, free APIs only, no payments. */
 (function () {
   "use strict";
   var FS = {};

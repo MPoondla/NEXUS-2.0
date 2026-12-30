@@ -1,4 +1,4 @@
-/* 🚀 Nexus Launch layer: guest banner, owner-link hiding, Share Nexus,
+/* Nexus Launch layer: guest banner, owner-link hiding, Share Nexus,
    feedback button, aggregate feature beacon, Why-Nexus promo strip (home).
    Aggregate analytics only — no tracking cookies. */
 (function () {
@@ -24,13 +24,13 @@
   if (pageFeature) beacon(pageFeature);
 
   function inviteLink() { return location.origin + "/?ref=invite"; }
-  var shareText = "Nexus 2.0 — free search + Nexus AI®, 132 secret features, build your own apps, bend timelines. Try it as a guest, no account:";
+  var shareText = "Nexus — web search, Nexus AI, media, stocks and tools. Guest access, no account needed:";
 
   /* ---------- floating Share + Feedback ---------- */
   var fab = document.createElement("div");
   fab.className = "nx-launch-fab";
   fab.innerHTML = '<button type="button" id="nxLaunchShare">↗ Share Nexus</button>' +
-                  '<button type="button" id="nxLaunchFeedback">💬 Feedback</button>';
+                  '<button type="button" id="nxLaunchFeedback">Feedback</button>';
   var panel = null;
   function closePanel() { if (panel) { panel.remove(); panel = null; } }
   function openPanel(html) {
@@ -52,8 +52,8 @@
     var link = inviteLink();
     var p = openPanel("<h3>↗ Share Nexus</h3><p>Invite a friend — they can try everything as a guest, no password or account needed.</p>" +
       '<div class="nx-launch-row">' +
-      '<button type="button" data-act="copy">📋 Copy invite link</button>' +
-      (navigator.share ? '<button type="button" data-act="native">📤 Share…</button>' : "") +
+      '<button type="button" data-act="copy">Copy invite link</button>' +
+      (navigator.share ? '<button type="button" data-act="native">Share…</button>' : "") +
       '<a class="nx-launch-btn" rel="noopener" href="https://twitter.com/intent/tweet?text=' + encodeURIComponent(shareText) + "&url=" + encodeURIComponent(link) + '">𝕏 Post</a>' +
       '<a class="nx-launch-btn" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(shareText + " " + link) + '">WhatsApp</a>' +
       '</div><p class="nx-launch-msg" aria-live="polite"></p>');
@@ -71,7 +71,7 @@
 
   fab.querySelector("#nxLaunchFeedback").addEventListener("click", function () {
     beacon("feedback-open");
-    var p = openPanel("<h3>💬 Feedback</h3><p>What should Nexus do better? Murali reads these in Tools → Launch.</p>" +
+    var p = openPanel("<h3>Feedback</h3><p>What should Nexus do better? Feedback is reviewed in Tools.</p>" +
       '<input type="text" id="nxFbName" maxlength="40" placeholder="Name (optional)" autocomplete="name">' +
       '<textarea id="nxFbText" maxlength="1000" placeholder="Your feedback…"></textarea>' +
       '<input type="text" class="nx-launch-hp" id="nxFbWebsite" tabindex="-1" autocomplete="off" aria-hidden="true">' +
@@ -87,7 +87,7 @@
           page: location.pathname, website: p.querySelector("#nxFbWebsite").value }) })
         .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
         .then(function (r) {
-          msg.textContent = r.ok ? "✅ Thanks! Feedback sent." : (r.d.error || "Could not send — try again.");
+          msg.textContent = r.ok ? "Thanks! Feedback sent." : (r.d.error || "Could not send — try again.");
           if (r.ok) { beacon("feedback-sent"); setTimeout(closePanel, 1600); }
         })
         .catch(function () { msg.textContent = "Could not send — check your connection and try again."; });
@@ -101,21 +101,19 @@
     sec.className = "nx-launch-why";
     sec.setAttribute("aria-label", "Why Nexus");
     sec.innerHTML =
-      "<h2>Why Nexus? 🚀</h2>" +
-      '<p class="nx-launch-sub">Search engines show you links. Nexus lets you <b>play with the answer</b> — build apps from a sentence, ' +
-      "debate two AIs, bend timelines, find 132 secret features. Free, dark, and you can try it all as a guest.</p>" +
+      "<h2>Why Nexus?</h2>" +
+       '<p class="nx-launch-sub">Nexus combines web search with sources, Nexus AI, media, stocks and a large tools catalogue. Guest access, no account needed.</p>' +
       '<div class="nx-launch-counters">' +
       '<div class="nx-launch-counter"><b data-count="25006">0</b><span>updates &amp; tools</span></div>' +
-      '<div class="nx-launch-counter"><b data-count="132">0</b><span>secret features</span></div>' +
+       '<div class="nx-launch-counter"><b data-count="15">0</b><span>games in the launcher</span></div>' +
       '<div class="nx-launch-counter"><b data-count="12">0</b><span>flagship features</span></div>' +
       '<div class="nx-launch-counter"><b>∞</b><span>free API keys, unlimited</span></div></div>' +
       '<div class="nx-launch-cards">' +
-      '<a class="nx-launch-card" href="/flagship#fs-microapps"><span class="nx-launch-ico">🛠️</span><h3>App Builder</h3><p>Describe an app, Nexus AI® builds a working micro-app you can use and share.</p><span class="nx-launch-try">Try it →</span></a>' +
-      '<a class="nx-launch-card" href="/playground#pg-gravity"><span class="nx-launch-ico">🪐</span><h3>Gravity Well</h3><p>Search results become planets. Drag, fling and orbit real answers.</p><span class="nx-launch-try">Try it →</span></a>' +
-      '<a class="nx-launch-card" href="/reality#rx-butterfly"><span class="nx-launch-ico">🦋</span><h3>Bend a timeline</h3><p>What-if butterfly effects with live sliders — change history, watch it ripple.</p><span class="nx-launch-try">Try it →</span></a>' +
-      '<a class="nx-launch-card" href="/game"><span class="nx-launch-ico">🏎️</span><h3>Drift racer</h3><p>A full racing game hiding inside a search engine. Because why not?</p><span class="nx-launch-try">Race →</span></a>' +
+      '<a class="nx-launch-card" href="/flagship#fs-microapps"><h3>App Builder</h3><p>Describe an app, Nexus AI builds a working micro-app you can use and share.</p><span class="nx-launch-try">Try it →</span></a>' +
+      '<a class="nx-launch-card" href="/playground#pg-gravity"><h3>Result map</h3><p>View search results as an interactive map of related sources.</p><span class="nx-launch-try">Try it →</span></a>' +
+      '<a class="nx-launch-card" href="/reality#rx-butterfly"><h3>Scenario analysis</h3><p>Change one variable and see how the outcome shifts.</p><span class="nx-launch-try">Try it →</span></a>' +
       "</div>" +
-      '<a class="nx-launch-cta" href="/why">▶ Watch why Nexus wins</a>' +
+      '<a class="nx-launch-cta" href="/why">Why Nexus</a>' +
       '<p class="nx-launch-fine">No ads, no tracking cookies — aggregate visitor counts only.</p>';
     var main = document.querySelector("main") || document.body;
     main.appendChild(sec);
@@ -165,8 +163,8 @@
     var invited = /[?&]ref=invite\b/.test(location.search);
     var bar = document.createElement("div");
     bar.className = "nx-launch-banner";
-    bar.innerHTML = "<span>" + (invited ? "🎉 <b>You were invited!</b> " : "👋 <b>Guest mode:</b> ") +
-      "search, Nexus AI®, Flagship, Store &amp; games are free — no password needed. Owner tools stay locked.</span>" +
+    bar.innerHTML = "<span>" + (invited ? "<b>You were invited.</b> " : "<b>Guest mode:</b> ") +
+      "search, Nexus AI, media, stocks and tools are available without a password. Owner tools stay locked.</span>" +
       '<a href="/why">Why Nexus?</a><a href="/signin">Sign in</a>' +
       '<button type="button" class="nx-launch-x" aria-label="Dismiss">×</button>';
     bar.querySelector(".nx-launch-x").addEventListener("click", function () {

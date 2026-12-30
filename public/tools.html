@@ -1,9 +1,9 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Tools — Nexus 2.0</title>
-<meta name="description" content="Nexus Tools — admin and power tools."><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tools.css"><link rel="icon" type="image/png" sizes="96x96" href="/favicon.png"><link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png"><link rel="shortcut icon" href="/favicon.ico"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"><link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/tools"><meta property="og:type" content="website"><meta property="og:site_name" content="Nexus"><meta property="og:title" content="Tools — Nexus 2.0"><meta property="og:description" content="Nexus Tools — admin and power tools."><meta property="og:url" content="https://nexus-2-0-xwhb.onrender.com/tools"><meta property="og:image" content="https://nexus-2-0-xwhb.onrender.com/favicon-512.png"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="Tools — Nexus 2.0"><meta name="twitter:description" content="Nexus Tools — admin and power tools."><meta name="twitter:image" content="https://nexus-2-0-xwhb.onrender.com/favicon-512.png"></head>
+<meta name="description" content="Nexus Tools — admin and power tools."><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/tools.css"><link rel="icon" type="image/png" sizes="96x96" href="/favicon.png?v=20261230-logo1"><link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png?v=20261230-logo1"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-logo1"><link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png?v=20261230-logo1"><link rel="shortcut icon" href="/favicon.ico?v=20261230-logo1"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-logo1"><link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/tools"><meta property="og:type" content="website"><meta property="og:site_name" content="Nexus"><meta property="og:title" content="Tools — Nexus 2.0"><meta property="og:description" content="Nexus Tools — admin and power tools."><meta property="og:url" content="https://nexus-2-0-xwhb.onrender.com/tools"><meta property="og:image" content="https://nexus-2-0-xwhb.onrender.com/favicon-512.png?v=20261230-logo1"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="Tools — Nexus 2.0"><meta name="twitter:description" content="Nexus Tools — admin and power tools."><meta name="twitter:image" content="https://nexus-2-0-xwhb.onrender.com/favicon-512.png?v=20261230-logo1"><link rel="manifest" href="/manifest.webmanifest?v=20261230-logo1"></head>
 <body><div class="layout">
 <aside class="side"><div class="logo">NEXUS <span>2.0</span></div>
-<nav class="nav"><a href="/">Dashboard</a><a href="/#search">Search</a><a href="/#ai">Nexus AI®</a><a href="/tools" class="active">Tools</a><a href="/game">Racing</a><button id="logout">Sign out</button></nav></aside>
+<nav class="nav"><a href="/">Dashboard</a><a href="/#search">Search</a><a href="/#ai">Nexus AI</a><a href="/tools" class="active">Tools</a><button id="logout">Sign out</button></nav></aside>
 <main class="main"><h1>Tools</h1>
 <div class="card" id="unlockCard"><h3>Admin unlock</h3>
 <p class="muted">Tools can run code and control your PC, so they need the separate admin password.</p>
@@ -82,18 +82,18 @@
 <div class="row" style="margin-top:10px"><button class="btn" id="dataAnalyze">Analyze</button><button class="btn ghost" id="dataSummarize">AI summarize</button><button class="btn ghost" id="dataDownload">Download analysis</button></div>
 <pre id="dataOut"></pre><div id="dataTable"></div></div></section>
 
-<section class="panel" data-panel="Computer"><div class="card"><h3>🖥️ Computer control — Nexus AI® + companion</h3>
+<section class="panel" data-panel="Computer"><div class="card"><h3>Computer control — Nexus AI + companion</h3>
 <p class="muted small">AI proposes, <b>you approve</b>, companion does it. Nothing runs without your approval; approvals expire in 5 minutes and stale commands never execute. PC must be on + logged in with the companion running. Emergency stop: close the companion window, Ctrl+C in it, or create <code>nexus-companion.stop</code> next to it.</p>
 <p id="companionStatus" class="small"></p>
 <div class="row"><a class="btn ghost" href="/api/companion-download?file=companion" style="text-decoration:none">⬇ nexus-companion.js</a>
 <a class="btn ghost" href="/api/companion-download?file=setup" style="text-decoration:none">⬇ Setup (double-click)</a>
 <a class="btn ghost" href="/api/companion-download?file=doc" style="text-decoration:none">⬇ Setup guide</a>
 <button class="btn ghost" id="compRefresh">Refresh status</button><button class="btn ghost" id="compClear">Clear queue</button></div>
-<h4 style="margin:14px 0 6px">🤖 Ask Nexus AI to control my PC (approval required)</h4>
+<h4 style="margin:14px 0 6px">Ask Nexus AI to control my PC (approval required)</h4>
 <div class="row"><input id="compGoal" placeholder="e.g. Open Notepad and type hello, then screenshot" style="flex:1"><button class="btn" id="compPropose">AI propose steps</button></div>
 <div id="compPending"></div>
 <h4 style="margin:14px 0 6px">Manual control</h4>
-<div class="row"><button class="btn" data-comp="screenshot">📸 Screenshot</button><button class="btn ghost" data-comp="system_info">System info</button><button class="btn ghost" data-comp="list_files">List home files</button><button class="btn ghost" data-comp="lock">🔒 Lock PC</button><button class="btn ghost" data-comp="stop">Stop companion</button></div>
+<div class="row"><button class="btn" data-comp="screenshot">Screenshot</button><button class="btn ghost" data-comp="system_info">System info</button><button class="btn ghost" data-comp="list_files">List home files</button><button class="btn ghost" data-comp="lock">Lock PC</button><button class="btn ghost" data-comp="stop">Stop companion</button></div>
 <img id="compShot" class="preview" alt="" style="display:none;margin-top:10px">
 <div class="row" style="margin-top:12px"><input id="compUrl" placeholder="https://example.com"><button class="btn ghost" data-comp="open_url">Open URL</button></div>
 <div class="row" style="margin-top:10px"><input id="compApp" placeholder="App, e.g. notepad"><button class="btn ghost" data-comp="open_app">Open app</button></div>
@@ -144,15 +144,7 @@
 <div class="row" style="margin-top:10px"><button class="btn ghost" id="pdfBtn">Summarize</button></div><pre id="pdfOut"></pre></div>
 <div class="card"><h3>Quiz maker</h3><div class="row"><input id="quizTopic" placeholder="Topic"><input id="quizCount" type="number" value="5" min="1" max="20" style="flex:0 0 90px"><button class="btn ghost" id="quizBtn">Make quiz</button></div><pre id="quizOut"></pre></div></section>
 
-<section class="panel" data-panel="Games"><div class="card"><h3>Games hub — 15 games</h3>
-<p class="muted small">All 15 are real and playable. Racing opens the 5K racer; the rest play right here.</p>
-<div class="row" id="gamesHub" style="flex-wrap:wrap;gap:8px"></div></div>
-<div id="miniGames"></div>
-<div class="card" id="game-snake"><h3>Snake</h3><canvas id="snakeCanvas" width="400" height="400" class="preview" style="max-width:400px"></canvas>
-<div class="row" style="margin-top:10px"><button class="btn ghost" id="snakeBtn">Start snake</button></div><p id="snakeScore" class="muted small">Arrow keys / WASD. Score 0</p></div>
-<div class="card" id="game-memory"><h3>Memory match</h3><div id="memGrid" style="display:grid;grid-template-columns:repeat(4,64px);gap:8px"></div>
-<div class="row" style="margin-top:10px"><button class="btn ghost" id="memBtn">New game</button></div><p id="memInfo" class="muted small"></p></div>
-<div class="card" id="game-reaction"><h3>Reaction test</h3><button class="btn" id="reactBtn" style="width:100%;min-height:90px">Click to start</button><p id="reactOut" class="muted"></p></div></section>
+
 
 <section class="panel" data-panel="Automation"><div class="card"><h3>Scheduled reminders</h3>
 <p class="muted small">In-app list. On a free host the server may sleep, so reminders show when Nexus is awake — not a phone alarm.</p>
@@ -171,18 +163,18 @@
 <p id="backupMsg" class="muted small">Covers planning + life/study data. Saved chats export from the AI page history below.</p>
 <div class="row"><button class="btn ghost" id="chatExport">Export saved chats</button></div><div id="savedChats"></div></div></section>
 
-<section class="panel" data-panel="Launch"><div class="card"><h3>🚀 Launch — guest mode, visitors &amp; feedback</h3>
-<p class="muted small">Guest mode lets anyone use search, Nexus AI®, Flagship/Playground/Reality, Quantum, Store, App Builder, the game and Thought-Map <b>without a password</b>. Tools, Agent, Memory, Developers, vaults and all owner APIs stay locked. Guests get stricter rate limits and never see your saved memory.</p>
+<section class="panel" data-panel="Launch"><div class="card"><h3>Launch — guest mode, visitors &amp; feedback</h3>
+<p class="muted small">Guest mode lets anyone use search, Nexus AI, Flagship/Playground/Reality, Quantum, Store, App Builder, the game and Thought-Map <b>without a password</b>. Tools, Agent, Memory, Developers, vaults and all owner APIs stay locked. Guests get stricter rate limits and never see your saved memory.</p>
 <p id="launchGuestStatus" class="small">Guest mode: checking…</p>
 <div class="row"><button class="btn" id="launchGuestToggle">Toggle guest mode</button>
 <button class="btn ghost" id="launchInviteCopy">Copy invite link (?ref=invite)</button>
 <button class="btn ghost" id="launchRefresh">Refresh stats &amp; feedback</button></div>
 <p class="muted small">To turn guest mode <b>off</b>: Tools → unlock admin → Launch tab → Guest mode toggle (this button). Hard override: set host env <code>NEXUS_GUEST_MODE=off</code> and redeploy — env wins over this toggle. Default is ON.</p>
 <p id="launchMsg" class="small"></p></div>
-<div class="card" style="margin-top:14px"><h3>📊 Visitors (aggregate only)</h3>
+<div class="card" style="margin-top:14px"><h3>Visitors (aggregate only)</h3>
 <pre id="launchStats">Unlock admin, then Refresh.</pre>
 <p class="muted small">Counts + hashed-IP-per-day uniques. No tracking cookies, no raw IPs, no search/AI text stored. Free-host storage can reset on restart.</p></div>
-<div class="card" style="margin-top:14px"><h3>💬 Feedback from visitors</h3>
+<div class="card" style="margin-top:14px"><h3>Feedback from visitors</h3>
 <div id="launchFeedback" class="small muted">No feedback loaded yet.</div></div></section>
 
 <section class="panel" data-panel="Security"><div class="card"><h3>Security &amp; monitoring</h3>

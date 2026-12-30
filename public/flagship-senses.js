@@ -1,5 +1,5 @@
-/* 🎵🐝👣 Nexus Flagship senses — Synesthesia, Hive-Mind, Ghost-Echo Trails.
-   Dark only, one Nexus AI®, free only. Audio starts only after a user click.
+/* Nexus Flagship senses — Synesthesia, Hive-Mind, Ghost-Echo Trails.
+   Dark only, one Nexus AI, free only. Audio starts only after a user click.
    Hive/ghost data is anonymous + in-memory on the server (resets on restart). */
 (function () {
   "use strict";
@@ -214,7 +214,7 @@
       filter.frequency.setTargetAtTime(profile.filterFreq, actx.currentTime, 0.4);
       master.gain.setTargetAtTime((volEl.value / 100) * 0.8, actx.currentTime, 0.1);
       step = 0; degree = 2; ripples = []; nextTime = actx.currentTime + 0.08;
-      playing = true; playBtn.disabled = true; playBtn.textContent = "♪ Playing…"; stopBtn.disabled = false;
+      playing = true; playBtn.disabled = true; playBtn.textContent = "Playing…"; stopBtn.disabled = false;
       readout();
       if (schedTimer) clearInterval(schedTimer);
       schedule(); schedTimer = setInterval(schedule, 110);
@@ -322,7 +322,7 @@
       feed.innerHTML = '<div class="fse-feed-title">Recent anonymous discoveries</div>' + discoveries.slice(0, 12).map(function (d) {
         var text = typeof d === "string" ? d : (d.text || "");
         var when = d && d.at ? ago(d.at) : "";
-        return '<button class="fse-discovery" type="button" data-q="' + FS.esc(text) + '">✦ ' + FS.esc(text) +
+        return '<button class="fse-discovery" type="button" data-q="' + FS.esc(text) + '">' + FS.esc(text) +
                (when ? ' <span class="fse-when">' + FS.esc(when) + "</span>" : "") + "</button>";
       }).join("");
     }
@@ -426,14 +426,14 @@
     var mount = $(el, ".fs-mount"); if (!mount) return;
     mount.innerHTML =
       '<div class="fs-row"><input class="fs-input fse-ghost-topic" type="text" maxlength="80" placeholder="Topic whose footprints you seek…" aria-label="Ghost topic" value="' + FS.esc(FS.param("q")) + '">' +
-      '<button class="fs-btn fse-ghost-load" type="button">👣 Follow footprints</button></div>' +
+      '<button class="fs-btn fse-ghost-load" type="button">Follow footprints</button></div>' +
       '<div class="fse-ghost-out"><p class="fs-note">Previous seekers may have left margin notes and the queries they walked. Anonymous, and trails reset when the free host restarts.</p></div>' +
       '<div class="fse-ghost-form">' +
       '<div class="fse-feed-title">Leave your own echo</div>' +
       '<textarea class="fs-textarea fse-ghost-note" maxlength="140" placeholder="A note for the next seeker… (140 characters)" aria-label="Your ghost note"></textarea>' +
       '<div class="fse-count"><span class="fse-ghost-count">0 / 140</span></div>' +
       '<input class="fs-input fse-ghost-trail" type="text" maxlength="240" placeholder="Your trail — related queries, separated by commas" aria-label="Your trail queries">' +
-      '<div class="fs-row fse-ghost-actions"><button class="fs-btn fse-ghost-send" type="button">Leave echo 👣</button>' +
+      '<div class="fs-row fse-ghost-actions"><button class="fs-btn fse-ghost-send" type="button">Leave echo </button>' +
       '<span class="fs-note fse-ghost-hint">Trail is prefilled from your recent Nexus searches on this device — edit or clear it freely. Nothing is sent until you tap Leave echo.</span></div>' +
       '<div class="fse-ghost-msg" aria-live="polite"></div></div>';
 
@@ -455,7 +455,7 @@
     }
     function renderNotes(topic, notes, localOnly) {
       if (!notes.length) {
-        out.innerHTML = '<div class="fse-ghost-empty">👣 No footprints yet — be the first echo. Trails reset when the free host restarts.</div>';
+        out.innerHTML = '<div class="fse-ghost-empty">No footprints yet — be the first echo. Trails reset when the free host restarts.</div>';
         return;
       }
       out.innerHTML =
@@ -465,7 +465,7 @@
           var chips = trailList(n.trail).map(function (q) {
             return '<button class="fs-chip fse-trail-chip" type="button" data-q="' + FS.esc(q) + '">' + FS.esc(q) + "</button>";
           }).join("");
-          return '<li class="fse-foot"><span class="fse-foot-mark" aria-hidden="true">👣</span><div class="fse-foot-card">' +
+          return '<li class="fse-foot"><span class="fse-foot-mark" aria-hidden="true"></span><div class="fse-foot-card">' +
             '<div class="fse-foot-note">' + FS.esc(n.note || "") + "</div>" +
             (chips ? '<div class="fs-row fse-foot-chips">' + chips + "</div>" : "") +
             (n.at ? '<div class="fse-when">' + FS.esc(ago(n.at)) + (n.own ? " · your echo" : "") + "</div>" : (n.own ? '<div class="fse-when">your echo</div>' : "")) +
@@ -498,7 +498,7 @@
         mine.push({ topic: topic, note: FS.clip(note, 140), trail: trail, at: Date.now() });
         FS.store.set("nexus2-ghost-own", mine.slice(-50));
         noteEl.value = ""; countEl.textContent = "0 / 140";
-        msg.innerHTML = '<span class="fse-ok">Echo left 👣 The next seeker on “' + FS.esc(topic) + '” will find it — until the free host restarts.</span>';
+        msg.innerHTML = '<span class="fse-ok">Echo left The next seeker on “' + FS.esc(topic) + '” will find it — until the free host restarts.</span>';
         FS.feed("ghost", topic);
         if (loadedTopic.toLowerCase() === topic.toLowerCase() || !loadedTopic) load();
       }).catch(function (err) {

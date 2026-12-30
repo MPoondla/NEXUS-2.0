@@ -4,23 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#202124">
-<title>Digital Twin Memory — Nexus</title>
+<title>Memory — Nexus</title>
 <meta name="description" content="Nexus Digital Twin Memory — Nexus remembers what matters to you.">
 
 <link rel="stylesheet" href="/edge.css">
 <link rel="stylesheet" href="/chameleon.css">
-<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png"><link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png"><link rel="shortcut icon" href="/favicon.ico"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"><link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/memory"><meta property="og:type" content="website"><meta property="og:site_name" content="Nexus"><meta property="og:title" content="Digital Twin Memory — Nexus"><meta property="og:description" content="Nexus Digital Twin Memory — Nexus remembers what matters to you."><meta property="og:url" content="https://nexus-2-0-xwhb.onrender.com/memory"><meta property="og:image" content="https://nexus-2-0-xwhb.onrender.com/favicon-512.png"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="Digital Twin Memory — Nexus"><meta name="twitter:description" content="Nexus Digital Twin Memory — Nexus remembers what matters to you."><meta name="twitter:image" content="https://nexus-2-0-xwhb.onrender.com/favicon-512.png"></head>
+<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png?v=20261230-logo1"><link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png?v=20261230-logo1"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-logo1"><link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png?v=20261230-logo1"><link rel="shortcut icon" href="/favicon.ico?v=20261230-logo1"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-logo1"><link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/memory"><meta property="og:type" content="website"><meta property="og:site_name" content="Nexus"><meta property="og:title" content="Digital Twin Memory — Nexus"><meta property="og:description" content="Nexus Digital Twin Memory — Nexus remembers what matters to you."><meta property="og:url" content="https://nexus-2-0-xwhb.onrender.com/memory"><meta property="og:image" content="https://nexus-2-0-xwhb.onrender.com/favicon-512.png?v=20261230-logo1"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="Digital Twin Memory — Nexus"><meta name="twitter:description" content="Nexus Digital Twin Memory — Nexus remembers what matters to you."><meta name="twitter:image" content="https://nexus-2-0-xwhb.onrender.com/favicon-512.png?v=20261230-logo1"><link rel="manifest" href="/manifest.webmanifest?v=20261230-logo1"></head>
 <body class="edge-page">
 <header class="edge-top">
   <a class="edge-logo" href="/" aria-label="Nexus home"><span class="b">N</span><span class="r">E</span><span class="y">X</span><span class="b">U</span><span class="g">S</span></a>
   <nav class="edge-nav" aria-label="Nexus sections">
-    <a href="/">Search</a><a href="/#ai">Nexus AI®</a><a href="/agent">🤖 Agent</a>
-    <a href="/memory" class="on">🧠 Memory</a><a href="/developers">🔑 API</a><a href="/tools">Tools</a>
+    <a href="/">Search</a><a href="/#ai">Nexus AI</a><a href="/agent">Agent</a>
+    <a href="/memory" class="on">Memory</a><a href="/developers">API</a><a href="/tools">Tools</a>
   </nav>
 </header>
 <main class="edge-wrap">
   <div class="edge-hero">
-    <h1>🧠 Proactive Companion Memory</h1>
+    <h1>Memory</h1>
     <p>Your Anticipatory Digital Twin. Save facts, preferences, interests, a watchlist and topics — Nexus AI uses them in chat, the Agent uses them in goals, and the homepage suggests next steps from them. You see and control everything here.</p>
   </div>
 
@@ -44,11 +44,11 @@
   <section class="edge-card">
     <h2>Saved memories <span id="count" class="edge-pill"></span></h2>
     <div id="list"><p class="edge-muted">Loading…</p></div>
-    <p class="edge-muted">Honest note: server storage on the free host can reset when it restarts, so Nexus also mirrors memories in this browser and re-syncs them. Deleting here deletes from the server list; browser chat memory can be cleared in Nexus AI → 🧠 Memory.</p>
+    <p class="edge-muted">Honest note: server storage on the free host can reset when it restarts, so Nexus also mirrors memories in this browser and re-syncs them. Deleting here deletes from the server list; browser chat memory can be cleared in Nexus AI → Memory.</p>
   </section>
 
   <section class="edge-card">
-    <h2>✦ What your Twin suggests right now</h2>
+    <h2>Suggestions</h2>
     <div id="suggest"><p class="edge-muted">Loading…</p></div>
     <div class="edge-row" style="margin-top:10px">
       <label class="edge-muted"><input type="checkbox" id="suggestOff"> Turn off homepage suggestion cards</label>
@@ -84,7 +84,7 @@
     try {
       const d = await api("/api/memory");
       items = d.items || []; draw(); mirror();
-    } catch (e) { listEl.innerHTML = `<p class="edge-muted">⚠ ${esc(e.message)}</p>`; }
+    } catch (e) { listEl.innerHTML = `<p class="edge-muted">${esc(e.message)}</p>`; }
     try {
       const s = await api("/api/suggestions");
       suggestEl.innerHTML = (s.suggestions || []).map((x) =>
@@ -97,9 +97,9 @@
     if (!text) { msgEl.textContent = "Type a memory first."; return; }
     try {
       const d = await api("/api/memory/add", { kind: kindEl.value, text });
-      items = d.items; textEl.value = ""; msgEl.textContent = "🧠 Saved. Nexus will use it in chat, agent goals and suggestions.";
+      items = d.items; textEl.value = ""; msgEl.textContent = "Saved. Nexus will use it in chat, agent goals and suggestions.";
       draw(); mirror(); load();
-    } catch (e) { msgEl.textContent = "⚠ " + e.message; }
+    } catch (e) { msgEl.textContent = "" + e.message; }
   }
   document.querySelector("#add").onclick = add;
   textEl.addEventListener("keydown", (e) => { if (e.key === "Enter") add(); });
@@ -118,7 +118,7 @@
           items = d.items; draw(); mirror(); load();
         }
       }
-    } catch (err) { msgEl.textContent = "⚠ " + err.message; }
+    } catch (err) { msgEl.textContent = "" + err.message; }
   });
   load();
 })();

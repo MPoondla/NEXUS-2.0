@@ -1,4 +1,4 @@
-/* 🧠 4D Thought-Map Search
+/* 4D Thought-Map Search
    3D concept graph projected to canvas (drag rotate, scroll/pinch zoom)
    + 4th dimension = time slider that morphs node emphasis past→future. */
 (function () {
@@ -91,7 +91,7 @@
     if (!nodes.length) {
       ctx.fillStyle = "#9aa0a6"; ctx.font = "600 " + Math.round(H / 26) + "px 'DM Sans',sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("🧠 Your thought-map will appear here", W / 2, H / 2);
+      ctx.fillText("Your thought-map will appear here", W / 2, H / 2);
       return;
     }
     if (!reduced && !playing && now - lastInteract > 3500) yaw += 0.0016;
@@ -219,8 +219,8 @@
   /* ---- time: the 4th dimension ---- */
   function eraLabel(t) {
     var years = nodes.map(function (n) { return n.year; }).filter(function (y) { return y != null; });
-    var name = t < -0.66 ? "🌅 Origins" : t < -0.25 ? "📜 The past" : t <= 0.25 ? "📍 Today"
-      : t <= 0.66 ? "🔭 Near future" : "🚀 Far future";
+    var name = t < -0.66 ? "Origins" : t < -0.25 ? "The past" : t <= 0.25 ? "Today"
+      : t <= 0.66 ? "Near future" : "Far future";
     if (years.length >= 2) {
       var min = Math.min.apply(null, years), max = Math.max.apply(null, years);
       var yr = Math.round(min + ((t + 1) / 2) * (max - min));
@@ -266,9 +266,9 @@
       "<p>" + esc(n.desc || "Part of the " + centerTopic + " thought-map.") + "</p>" +
       '<p class="tm-panel-when">' + esc(whenText(n)) + " · scrub the time slider to see it glow in its era</p>" +
       '<div class="tm-panel-actions">' +
-      (n === nodes[0] ? "" : '<button type="button" class="tm-primary" id="tmExpand">🌿 Expand this branch</button>') +
-      '<a href="https://www.bing.com/search?q=' + q + '" rel="noopener">🌐 Search the web ↗</a>' +
-      '<a href="/agent?goal=' + encodeURIComponent("Explain " + n.label + " in the context of " + centerTopic + ", with key facts and why it matters") + '">✦ Ask Nexus AI</a>' +
+      (n === nodes[0] ? "" : '<button type="button" class="tm-primary" id="tmExpand">Expand this branch</button>') +
+      '<a href="https://www.bing.com/search?q=' + q + '" rel="noopener">Search the web ↗</a>' +
+      '<a href="/agent?goal=' + encodeURIComponent("Explain " + n.label + " in the context of " + centerTopic + ", with key facts and why it matters") + '">Ask Nexus AI</a>' +
       "</div>";
     var ex = $("#tmExpand");
     if (ex) ex.addEventListener("click", function () { expandNode(n); });
@@ -288,7 +288,7 @@
   async function mapTopic(topic) {
     topic = String(topic || "").trim();
     if (!topic) return;
-    goBtn.disabled = true; goBtn.textContent = "🧠 Mapping…";
+    goBtn.disabled = true; goBtn.textContent = "Mapping…";
     setStatus("Nexus AI is mapping “" + topic + "” through time…");
     if (window.NexusChameleon) NexusChameleon.setMood(topic);
     try {
@@ -298,14 +298,14 @@
       setStatus(data.status + " " + data.nodes.length + " concepts — drag to rotate, scrub time below.");
       history.replaceState(null, "", "/thoughtmap?topic=" + encodeURIComponent(topic));
     } catch (e) {
-      setStatus("⚠️ " + e.message);
+      setStatus("" + e.message);
     } finally {
-      goBtn.disabled = false; goBtn.textContent = "🧠 Map it";
+      goBtn.disabled = false; goBtn.textContent = "Map it";
     }
   }
   async function expandNode(n) {
     var btn = $("#tmExpand");
-    if (btn) { btn.disabled = true; btn.textContent = "🌿 Growing…"; }
+    if (btn) { btn.disabled = true; btn.textContent = "Growing…"; }
     setStatus("Expanding “" + n.label + "” into new branches…");
     try {
       var data = await fetchMap(n.label, centerTopic);
@@ -326,9 +326,9 @@
         if (a && b) edges.push([a, b]);
       });
       selected = n; renderPanel(n);
-      setStatus("🌿 Added " + fresh.length + " new branches from “" + n.label + "”. " + data.status);
+      setStatus("Added " + fresh.length + " new branches from “" + n.label + "”. " + data.status);
     } catch (e) {
-      setStatus("⚠️ " + e.message);
+      setStatus("" + e.message);
       renderPanel(n);
     }
   }

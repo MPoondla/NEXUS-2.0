@@ -138,8 +138,8 @@
       input.value = instruction + " ";
       input.scrollIntoView({ behavior: "smooth", block: "center" });
       setTimeout(function () { input.focus(); }, 450);
-      toast("🎭 Secret Nexus AI® personality unlocked: <strong>" + esc(label) + "</strong> — finish the message and send it.");
-    } else toast("🎭 Secret personality <strong>" + esc(label) + "</strong> saved — open Nexus AI® chat on the homepage to use it.");
+      toast("🎭 Secret Nexus AI personality unlocked: <strong>" + esc(label) + "</strong> — finish the message and send it.");
+    } else toast("🎭 Secret personality <strong>" + esc(label) + "</strong> saved — open Nexus AI chat on the homepage to use it.");
   }
   function facilityFx(msg, emoji) {
     var el = document.getElementById("nexusFacility");
@@ -190,7 +190,7 @@
     },
     president: function () {
       confetti(); fireworks();
-      document.title = "🇺🇸 NEXUS® — President Worthy";
+      document.title = "🇺🇸 NEXUS — President Worthy";
       toast("🇺🇸 <strong>PRESIDENT MODE.</strong> Nexus is ready for the White House, Murali.", 8000);
     },
     toast: function (a) { toast(a, 6500); }
@@ -274,25 +274,25 @@
     ["keys", "b,o,o,m", "💥", "Secret: Boom Keys", "Press B O O M", "Spell the explosion.", "fireworks", ""],
     ["keys", "w,i,n", "🏆", "Secret: Win Keys", "Press W I N", "Spell victory.", "confetti", ""],
     /* click secrets */
-    ["click", "#nexusLogo|7", "🍀", "Secret: Lucky Logo (7 clicks)", "Click the NEXUS® logo 7 times", "Lucky number.", "confetti", ""],
-    ["click", "#nexusLogo|13", "🔮", "Secret: Logo Oracle (13 clicks)", "Click the NEXUS® logo 13 times", "Unlucky for some.", "rain", "🔮"],
-    ["click", "#nexusLogo|21", "🃏", "Secret: Blackjack Logo (21 clicks)", "Click the NEXUS® logo 21 times", "Hit me.", "rain", "🃏"],
+    ["click", "#nexusLogo|7", "🍀", "Secret: Lucky Logo (7 clicks)", "Click the NEXUS logo 7 times", "Lucky number.", "confetti", ""],
+    ["click", "#nexusLogo|13", "🔮", "Secret: Logo Oracle (13 clicks)", "Click the NEXUS logo 13 times", "Unlucky for some.", "rain", "🔮"],
+    ["click", "#nexusLogo|21", "🃏", "Secret: Blackjack Logo (21 clicks)", "Click the NEXUS logo 21 times", "Hit me.", "rain", "🃏"],
     ["click", "#accountBtn|5", "👤", "Secret: Avatar Knock (5 clicks)", "Click your avatar (top right) 5 times", "Knock knock knock knock knock.", "toast", "👤 Who's there? <strong>Murali, the owner of Nexus.</strong> Secret found!"],
     ["click", "#doodleBtn|9", "🎨", "Secret: Doodle Party (9 clicks)", "Click today's doodle 9 times", "Nine lives.", "rain", "🎨"],
     ["click", "#presidentThemeBtn|5", "🌙", "Secret: Moon Tap (5 clicks)", "Click the moon button 5 times", "Tap the moon.", "rain", "🌙"],
     ["click", "#quantumTitle|7", "⚛️", "Secret: Quantum Tap (7 clicks)", "Click the ⚛️ Quantum heading 7 times", "Tap the atom.", "rain", "⚛️"],
     ["click", "#tickerStrip|3", "📈", "Secret: Ticker Tap (3 clicks)", "Click the market ticker 3 times", "Tap the stocks.", "rain", "📈"],
-    ["click", ".president-facility-head h2|5", "🏭", "Secret: Facility Door (5 clicks)", "Click 'The NEXUS® Facility' heading 5 times", "Knock on the facility door.", "facility", "🏭 <strong>A hidden door opens in the Facility…</strong> The Vault is at <a href=\"/vault-7f3k\" style=\"color:#fdd663\">/vault-7f3k</a>|🚪"],
+    ["click", ".president-facility-head h2|5", "🏭", "Secret: Facility Door (5 clicks)", "Click 'The NEXUS Facility' heading 5 times", "Knock on the facility door.", "facility", "🏭 <strong>A hidden door opens in the Facility…</strong> The Vault is at <a href=\"/vault-7f3k\" style=\"color:#fdd663\">/vault-7f3k</a>|🚪"],
     ["click", "#luckyBtn|3", "🍀", "Secret: Triple Lucky (3 clicks)", "Click I'm Feeling Lucky 3 times (with an empty search box)", "Luck × 3.", "rain", "🍀"],
     ["click", "#appsBtn|7", "🧇", "Secret: App Grid Secret (7 clicks)", "Click the app grid button 7 times", "Tap the waffle.", "rain", "🧇"],
     ["click", "#nexusSearchBtn|5", "🔎", "Secret: Search Button Secret (5 clicks)", "Click Nexus Search 5 times (empty box)", "Tap tap tap tap tap.", "rain", "🔎"],
     /* facility secrets */
-    ["facility", "dblclick", "🎆", "Secret: Facility Fireworks", "Double-click the NEXUS® Facility", "Double-tap the campus.", "facility", "🎆 <strong>Fireworks over the NEXUS® Facility!</strong>|🎆"],
-    ["facility", "shiftclick", "❄️", "Secret: Facility Snow Day", "Shift+click the NEXUS® Facility", "Hold Shift and click the campus.", "facility", "❄️ <strong>Snow day at the Facility!</strong> Everyone gets hot chocolate.|❄️"],
-    ["facility", "altclick", "🌌", "Secret: Facility Galaxy Night", "Alt+click (Option+click on Mac) the NEXUS® Facility", "Hold Alt and click the campus.", "facility", "🌌 <strong>Galaxy night over the Facility.</strong> The stars came out.|🌌"],
-    ["facility", "tripleclick", "🎉", "Secret: Facility Party", "Triple-click the NEXUS® Facility", "Click click click the campus.", "facility", "🎉 <strong>Facility party!</strong> All 24,829 tools are invited.|🎉"],
-    ["facility", "rightclick-logo", "🖱️", "Secret: Logo Right-Click Menu", "Right-click the NEXUS® logo", "The other mouse button.", "toast", "🖱️ <strong>Secret menu:</strong> <a href=\"/vault-7f3k\" style=\"color:#fdd663\">Vault</a> · <a href=\"/moonbase-42\" style=\"color:#fdd663\">Moonbase</a> · <a href=\"/golden-door-9\" style=\"color:#fdd663\">Golden Door</a> · <a href=\"/underground-arcade\" style=\"color:#fdd663\">Arcade</a>"],
-    ["facility", "hold-logo", "⏳", "Secret: Hold The Logo", "Press and hold the NEXUS® logo for 2 seconds", "Hold it… hold it…", "rain", "⏳"],
+    ["facility", "dblclick", "🎆", "Secret: Facility Fireworks", "Double-click the NEXUS Facility", "Double-tap the campus.", "facility", "🎆 <strong>Fireworks over the NEXUS Facility!</strong>|🎆"],
+    ["facility", "shiftclick", "❄️", "Secret: Facility Snow Day", "Shift+click the NEXUS Facility", "Hold Shift and click the campus.", "facility", "❄️ <strong>Snow day at the Facility!</strong> Everyone gets hot chocolate.|❄️"],
+    ["facility", "altclick", "🌌", "Secret: Facility Galaxy Night", "Alt+click (Option+click on Mac) the NEXUS Facility", "Hold Alt and click the campus.", "facility", "🌌 <strong>Galaxy night over the Facility.</strong> The stars came out.|🌌"],
+    ["facility", "tripleclick", "🎉", "Secret: Facility Party", "Triple-click the NEXUS Facility", "Click click click the campus.", "facility", "🎉 <strong>Facility party!</strong> All 24,829 tools are invited.|🎉"],
+    ["facility", "rightclick-logo", "🖱️", "Secret: Logo Right-Click Menu", "Right-click the NEXUS logo", "The other mouse button.", "toast", "🖱️ <strong>Secret menu:</strong> <a href=\"/vault-7f3k\" style=\"color:#fdd663\">Vault</a> · <a href=\"/moonbase-42\" style=\"color:#fdd663\">Moonbase</a> · <a href=\"/golden-door-9\" style=\"color:#fdd663\">Golden Door</a> · <a href=\"/underground-arcade\" style=\"color:#fdd663\">Arcade</a>"],
+    ["facility", "hold-logo", "⏳", "Secret: Hold The Logo", "Press and hold the NEXUS logo for 2 seconds", "Hold it… hold it…", "rain", "⏳"],
     /* hidden pages */
     ["page", "/vault-7f3k", "🔐", "Secret Page: The Vault", "Visit /vault-7f3k", "Where every secret is catalogued.", "goto", "/vault-7f3k"],
     ["page", "/moonbase-42", "🌕", "Secret Page: Moonbase 42", "Visit /moonbase-42", "The answer is 42.", "goto", "/moonbase-42"],
@@ -300,17 +300,17 @@
     ["page", "/underground-arcade", "🕹️", "Secret Page: Underground Arcade", "Visit /underground-arcade", "Insert coin.", "goto", "/underground-arcade"],
     ["page", "/captains-bridge", "🖖", "Secret Page: Captain's Bridge", "Visit /captains-bridge", "Make it so.", "goto", "/captains-bridge"],
     ["page", "/treasure-room-13", "💎", "Secret Page: Treasure Room 13", "Visit /treasure-room-13", "Room 13 holds the treasure.", "goto", "/treasure-room-13"],
-    /* secret AI personalities (type code word in Nexus AI® chat + send) */
-    ["ai", "pirate mode", "🏴‍☠️", "Secret AI: Pirate Nexus", "Type 'pirate mode' in Nexus AI® chat and send", "Arr, matey.", "persona", "Pirate Nexus|Answer like a friendly pirate captain, with nautical slang, and call me Captain Murali. My question:"],
-    ["ai", "robot mode", "🤖", "Secret AI: Robot Nexus", "Type 'robot mode' in Nexus AI® chat and send", "Beep boop.", "persona", "Robot Nexus|Answer like a precise robot: short numbered facts, occasional BEEP, no fluff. My question:"],
-    ["ai", "wizard mode", "🧙", "Secret AI: Wizard Nexus", "Type 'wizard mode' in Nexus AI® chat and send", "You shall not pass… without asking.", "persona", "Wizard Nexus|Answer like a wise old wizard who explains things with magical metaphors. My question:"],
-    ["ai", "chef mode", "👨‍🍳", "Secret AI: Chef Nexus", "Type 'chef mode' in Nexus AI® chat and send", "Yes, chef!", "persona", "Chef Nexus|Answer like an enthusiastic chef, comparing everything to cooking. My question:"],
-    ["ai", "detective mode", "🕵️", "Secret AI: Detective Nexus", "Type 'detective mode' in Nexus AI® chat and send", "Elementary.", "persona", "Detective Nexus|Answer like a noir detective solving a case, step by step with clues. My question:"],
-    ["ai", "astronaut mode", "👨‍🚀", "Secret AI: Astronaut Nexus", "Type 'astronaut mode' in Nexus AI® chat and send", "Houston, we have a question.", "persona", "Astronaut Nexus|Answer like an astronaut reporting from the International Space Station. My question:"],
-    ["ai", "poet mode", "📜", "Secret AI: Poet Nexus", "Type 'poet mode' in Nexus AI® chat and send", "Roses are red…", "persona", "Poet Nexus|Answer in rhyming verse, then one plain sentence summary. My question:"],
-    ["ai", "coach mode", "🏋️", "Secret AI: Coach Nexus", "Type 'coach mode' in Nexus AI® chat and send", "No pain, no gain.", "persona", "Coach Nexus|Answer like a motivational sports coach: direct, energetic, with a game plan. My question:"],
-    ["ai", "grandma mode", "👵", "Secret AI: Grandma Nexus", "Type 'grandma mode' in Nexus AI® chat and send", "Have you eaten, dear?", "persona", "Grandma Nexus|Answer like a warm grandma who explains simply and offers snacks. My question:"],
-    ["ai", "president mode", "🇺🇸", "Secret AI: President Nexus", "Type 'president mode' in Nexus AI® chat and send", "My fellow Americans…", "persona", "President Nexus|Answer like a confident president giving a clear, inspiring briefing. My question:"],
+    /* secret AI personalities (type code word in Nexus AI chat + send) */
+    ["ai", "pirate mode", "🏴‍☠️", "Secret AI: Pirate Nexus", "Type 'pirate mode' in Nexus AI chat and send", "Arr, matey.", "persona", "Pirate Nexus|Answer like a friendly pirate captain, with nautical slang, and call me Captain Murali. My question:"],
+    ["ai", "robot mode", "🤖", "Secret AI: Robot Nexus", "Type 'robot mode' in Nexus AI chat and send", "Beep boop.", "persona", "Robot Nexus|Answer like a precise robot: short numbered facts, occasional BEEP, no fluff. My question:"],
+    ["ai", "wizard mode", "🧙", "Secret AI: Wizard Nexus", "Type 'wizard mode' in Nexus AI chat and send", "You shall not pass… without asking.", "persona", "Wizard Nexus|Answer like a wise old wizard who explains things with magical metaphors. My question:"],
+    ["ai", "chef mode", "👨‍🍳", "Secret AI: Chef Nexus", "Type 'chef mode' in Nexus AI chat and send", "Yes, chef!", "persona", "Chef Nexus|Answer like an enthusiastic chef, comparing everything to cooking. My question:"],
+    ["ai", "detective mode", "🕵️", "Secret AI: Detective Nexus", "Type 'detective mode' in Nexus AI chat and send", "Elementary.", "persona", "Detective Nexus|Answer like a noir detective solving a case, step by step with clues. My question:"],
+    ["ai", "astronaut mode", "👨‍🚀", "Secret AI: Astronaut Nexus", "Type 'astronaut mode' in Nexus AI chat and send", "Houston, we have a question.", "persona", "Astronaut Nexus|Answer like an astronaut reporting from the International Space Station. My question:"],
+    ["ai", "poet mode", "📜", "Secret AI: Poet Nexus", "Type 'poet mode' in Nexus AI chat and send", "Roses are red…", "persona", "Poet Nexus|Answer in rhyming verse, then one plain sentence summary. My question:"],
+    ["ai", "coach mode", "🏋️", "Secret AI: Coach Nexus", "Type 'coach mode' in Nexus AI chat and send", "No pain, no gain.", "persona", "Coach Nexus|Answer like a motivational sports coach: direct, energetic, with a game plan. My question:"],
+    ["ai", "grandma mode", "👵", "Secret AI: Grandma Nexus", "Type 'grandma mode' in Nexus AI chat and send", "Have you eaten, dear?", "persona", "Grandma Nexus|Answer like a warm grandma who explains simply and offers snacks. My question:"],
+    ["ai", "president mode", "🇺🇸", "Secret AI: President Nexus", "Type 'president mode' in Nexus AI chat and send", "My fellow Americans…", "persona", "President Nexus|Answer like a confident president giving a clear, inspiring briefing. My question:"],
     /* unlockable secret themes (type the code word) */
     ["theme", "midnightgold", "🌌", "Secret Theme: Midnight Gold", "Type MIDNIGHTGOLD anywhere on the homepage", "Black and gold.", "theme", "midnight-gold|Midnight Gold"],
     ["theme", "oceanabyss", "🌊", "Secret Theme: Ocean Abyss", "Type OCEANABYSS anywhere on the homepage", "Deep blue sea.", "theme", "ocean-abyss|Ocean Abyss"],

@@ -1,4 +1,4 @@
-/* 🎬 Why Nexus promo: animated in-browser reels (lazy, pausable,
+/* Why Nexus promo: animated in-browser reels (lazy, pausable,
    reduced-motion aware), counters, and the /promo.mp4 video slot.
    If no promo.mp4 exists yet, the animated fallback stays — never broken. */
 (function () {
@@ -75,7 +75,7 @@
       g.fillStyle = "#fdd663";
       g.fillText(word.slice(0, Math.min(shown, word.length)) + (shown <= word.length ? "▌" : ""), w / 2, h / 2 - 10);
       g.font = "600 19px system-ui"; g.fillStyle = "#a9bedd";
-      g.fillText("132 secrets hidden across Nexus 🔐", w / 2, h / 2 + 34);
+      g.fillText("132 secrets hidden across Nexus ", w / 2, h / 2 + 34);
       ps.forEach(function (p) { p.y -= 0.5; if (p.y < -6) p.y = h + 6;
         g.globalAlpha = 0.75; g.fillStyle = p.c; g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill(); });
       g.globalAlpha = 1;
@@ -108,10 +108,10 @@
         g.globalAlpha = 1;
       }
       g.fillStyle = "#8ab4f8"; g.font = "700 19px system-ui"; g.textAlign = "center";
-      g.fillText("walk inside your search 🌆", w / 2, h - 22);
+      g.fillText("walk inside your search ", w / 2, h - 22);
     },
     builder: function (g, w, h, t) {
-      var labels = ["\"a tip calculator\"", "🛠️ building…", "✅ your app is ready"];
+      var labels = ["\"a tip calculator\"", "building…", "your app is ready"];
       var phase = Math.floor(t / 1500) % 3;
       g.textAlign = "center"; g.font = "700 25px system-ui"; g.fillStyle = "#e8f0fe";
       g.fillText(labels[phase], w / 2, 62);
@@ -136,7 +136,7 @@
         g.fillStyle = "#081020"; g.font = "800 21px system-ui";
         g.fillText(Math.round(s[2] * 100) + "%", w * s[0], h - 74 - bh + 34);
       });
-      g.fillStyle = "#fdd663"; g.font = "800 24px system-ui"; g.fillText("⚔️ VS ⚖️", w / 2, h / 2);
+      g.fillStyle = "#fdd663"; g.font = "800 24px system-ui"; g.fillText("VS ", w / 2, h / 2);
     },
     facility: function (g, w, h, t, ps) {
       var cx = w / 2, cy = h / 2;
@@ -147,7 +147,7 @@
         g.strokeRect(cx - rw / 2, cy - rh / 2, rw, rh);
       }
       g.fillStyle = "#fdd663"; g.font = "800 25px system-ui"; g.textAlign = "center";
-      g.fillText("NEXUS® FACILITY", cx, cy + 8);
+      g.fillText("NEXUS FACILITY", cx, cy + 8);
       ps.forEach(function (p) { g.globalAlpha = 0.6; g.fillStyle = p.c;
         g.beginPath(); g.arc(p.x, (p.y + t * 0.02) % h, 1.8, 0, 7); g.fill(); });
       g.globalAlpha = 1;
@@ -165,7 +165,7 @@
         g.fillRect(cx - ww / 2, y, ww, 4 + k * 20);
       }
       var carX = cx + Math.sin(t / 700) * 52, carY = h - 66;
-      g.font = "52px system-ui"; g.textAlign = "center"; g.fillText("🏎️", carX, carY);
+      g.font = "52px system-ui"; g.textAlign = "center"; g.fillText("", carX, carY);
       g.fillStyle = "#e8f0fe"; g.font = "800 20px system-ui";
       g.fillText((168 + Math.round(Math.sin(t / 500) * 22)) + " km/h", w - 82, 42);
     },
@@ -181,7 +181,7 @@
         g.stroke();
       }
       var fx = (t * 0.09) % (w + 80) - 40, fy = h / 2 + Math.sin(t / 420) * 54;
-      g.font = "40px system-ui"; g.textAlign = "center"; g.fillText("🦋", fx, fy);
+      g.font = "40px system-ui"; g.textAlign = "center"; g.fillText("", fx, fy);
       g.fillStyle = "#a9bedd"; g.font = "600 17px system-ui";
       g.fillText("one small change → a whole new timeline", w / 2, h - 20);
     }

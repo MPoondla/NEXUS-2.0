@@ -57,10 +57,10 @@
     wrap.className = "edge-suggest";
     wrap.setAttribute("aria-label", "Proactive suggestions from your saved memory");
     wrap.innerHTML =
-      `<div class="edge-suggest-head"><span>✦ For you — based on your saved memory${data.memoryCount ? ` (${data.memoryCount} memories)` : ""} and the time of day</span>` +
+      `<div class="edge-suggest-head"><span>For you — based on your saved memory${data.memoryCount ? ` (${data.memoryCount} memories)` : ""} and the time of day</span>` +
       `<button type="button" data-edge-off>Turn off</button><a href="/memory" style="color:inherit">Memory</a></div>` +
       `<div class="edge-suggest-grid">` +
-      cards.map((s, i) => `<div class="edge-scard" role="button" tabindex="0" data-edge-card="${i}"><button type="button" class="x" data-edge-dismiss="${esc(s.title)}" aria-label="Dismiss">✕</button><p class="t">${esc(s.icon || "✦")} ${esc(s.title)}</p><p class="d">${esc(s.detail || "")}</p></div>`).join("") +
+      cards.map((s, i) => `<div class="edge-scard" role="button" tabindex="0" data-edge-card="${i}"><button type="button" class="x" data-edge-dismiss="${esc(s.title)}" aria-label="Dismiss"></button><p class="t">${esc(s.icon || "")} ${esc(s.title)}</p><p class="d">${esc(s.detail || "")}</p></div>`).join("") +
       `</div>`;
     pills.after(wrap);
     wrap.addEventListener("click", (e) => {
