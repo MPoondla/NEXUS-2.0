@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141a3c">
+<meta name="description" content="Nexus Messages — text other Nexus users inside Nexus. Not SMS.">
+<title>Nexus Messages</title>
+<link rel="manifest" href="/manifest.webmanifest?v=20261231-messages">
+<link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-favicon2">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2">
+<link rel="stylesheet" href="/messages.css?v=20261231-webrtc-ws">
+</head>
+<body>
+<div class="nxmsg" id="nxmsg">
+  <aside class="nxmsg-side" id="nxmsgSide">
+    <header class="nxmsg-brand">
+      <a href="/" title="Nexus home"><img src="/favicon-192.png?v=20261230-favicon2" alt="" width="34" height="34">
+      <span>Nexus <strong>Messages</strong></span></a>
+      <span class="nxmsg-live" id="nxmsgLive" title="Realtime connection">●</span>
+    </header>
+
+    <section class="nxmsg-auth" id="nxmsgAuth" hidden>
+      <h1>Text inside Nexus</h1>
+      <p>Message other Nexus users by username. This is <strong>not SMS</strong> — no phone numbers, nobody outside Nexus.</p>
+      <div class="nxmsg-tabs" role="tablist">
+        <button type="button" id="nxmsgTabLogin" class="on">Sign in</button>
+        <button type="button" id="nxmsgTabRegister">Create account</button>
+      </div>
+      <form id="nxmsgAuthForm">
+        <label>Username <input id="nxmsgUsername" autocomplete="username" required
+          pattern="[A-Za-z0-9_.\-]{3,24}" placeholder="e.g. murali"></label>
+        <label id="nxmsgDisplayWrap" hidden>Display name <input id="nxmsgDisplay" autocomplete="name" maxlength="40" placeholder="Your name"></label>
+        <label>Password <input id="nxmsgPassword" type="password" required minlength="8"
+          autocomplete="current-password" placeholder="8+ characters"></label>
+        <label class="nxmsg-check" id="nxmsgDiscoverWrap" hidden>
+          <input type="checkbox" id="nxmsgDiscoverable" checked> Let people find me by username search</label>
+        <button class="nxmsg-primary" type="submit" id="nxmsgAuthBtn">Sign in</button>
+        <p class="nxmsg-note">Use a password just for Nexus Messages — do not reuse an important one.
+        Accounts/messages live on the Nexus server; free-host storage can reset on restart.</p>
+        <p class="nxmsg-error" id="nxmsgAuthError" role="alert"></p>
+      </form>
+    </section>
+
+    <section class="nxmsg-inbox" id="nxmsgInbox" hidden>
+      <div class="nxmsg-me">
+        <span class="nxmsg-avatar" id="nxmsgMyAvatar">N</span>
+        <span class="nxmsg-me-meta"><strong id="nxmsgMyName"></strong><small id="nxmsgMyHandle"></small></span>
+        <button type="button" id="nxmsgSettingsBtn" title="Settings">⚙</button>
+        <button type="button" id="nxmsgLogoutBtn">Sign out</button>
+      </div>
+      <div class="nxmsg-settings" id="nxmsgSettings" hidden>
+        <label class="nxmsg-check"><input type="checkbox" id="nxmsgDiscoverToggle">
+          Findable by username search</label>
+        <p class="nxmsg-note">Only you and the person you message can read a conversation.
+        Blocking stops them messaging you. Not SMS.</p>
+      </div>
+      <label class="nxmsg-search">
+        <input id="nxmsgSearch" type="search" placeholder="Search Nexus usernames…" autocomplete="off">
+      </label>
+      <div class="nxmsg-results" id="nxmsgResults"></div>
+      <h2>Conversations</h2>
+      <div class="nxmsg-convs" id="nxmsgConvs"></div>
+    </section>
+  </aside>
+
+  <main class="nxmsg-main">
+    <div class="nxmsg-empty" id="nxmsgEmpty">
+      <img src="/favicon-192.png?v=20261230-favicon2" alt="" width="64" height="64">
+      <h1>Nexus Messages</h1>
+      <p>Pick a conversation, or search a Nexus username to start texting.</p>
+    </div>
+    <section class="nxmsg-thread" id="nxmsgThread" hidden aria-label="Conversation">
+      <header class="nxmsg-thread-head">
+        <button type="button" id="nxmsgBack" aria-label="Back to conversations">‹</button>
+        <span class="nxmsg-avatar" id="nxmsgPeerAvatar">N</span>
+        <span class="nxmsg-peer-meta"><strong id="nxmsgPeerName"></strong><small id="nxmsgPeerStatus"></small></span>
+        <button type="button" id="nxmsgVoiceBtn" title="Voice call">📞</button>
+        <button type="button" id="nxmsgVideoBtn" title="Video call">🎥</button>
+        <button type="button" id="nxmsgBlockBtn">Block</button>
+      </header>
+      <div class="nxmsg-messages" id="nxmsgMessages" aria-live="polite"></div>
+      <p class="nxmsg-typing" id="nxmsgTyping" hidden></p>
+      <form class="nxmsg-composer" id="nxmsgForm">
+        <textarea id="nxmsgInput" rows="1" maxlength="2000" placeholder="Message…"
+          aria-label="Message" autocomplete="off"></textarea>
+        <button class="nxmsg-send" type="submit" id="nxmsgSend" aria-label="Send">↑</button>
+      </form>
+    </section>
+  </main>
+</div>
+<section class="nxmsg-call" id="nxmsgCall" hidden aria-label="Call">
+  <video id="nxmsgRemoteVideo" autoplay playsinline></video>
+  <video id="nxmsgLocalVideo" autoplay playsinline muted></video>
+  <div class="nxmsg-call-card">
+    <span class="nxmsg-avatar nxmsg-call-avatar" id="nxmsgCallAvatar">N</span>
+    <h2 id="nxmsgCallName">Nexus call</h2>
+    <p id="nxmsgCallStatus">Calling…</p>
+    <p class="nxmsg-call-note">Real peer-to-peer WebRTC call. Nexus WebSocket server exchanges the connection details; free STUN servers help past home routers. No TURN relay — some strict networks cannot connect.</p>
+    <div class="nxmsg-call-actions">
+      <button type="button" id="nxmsgCallAccept" class="accept" hidden>Accept</button>
+      <button type="button" id="nxmsgCallMute">Mute</button>
+      <button type="button" id="nxmsgCallCamera">Camera off</button>
+      <button type="button" id="nxmsgCallEnd" class="end">End</button>
+    </div>
+  </div>
+</section>
+<div class="nxmsg-toast" id="nxmsgToast" hidden role="status"></div>
+<script src="/messages.js?v=20261231-webrtc-ws" defer></script>
+<script src="/cursor-fx.js?v=20261231-holiday-cursor" defer></script>
+</body>
+</html>
