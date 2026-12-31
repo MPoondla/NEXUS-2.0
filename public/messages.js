@@ -399,6 +399,8 @@
   }
   let pc = null, localStream = null, callPeer = null, callId = null;
   let callVideo = false, incoming = null, pendingIce = [], callTimer = null, callStarted = 0;
+  let noAnswerTimer = null, incomingTimer = null, iceRestarted = false;
+  const earlyIce = []; // ICE that arrived before its ring/offer (poll reordering)
   const callEls = {
     box: $("#nxmsgCall"), remote: $("#nxmsgRemoteVideo"), local: $("#nxmsgLocalVideo"),
     name: $("#nxmsgCallName"), status: $("#nxmsgCallStatus"), avatar: $("#nxmsgCallAvatar"),
@@ -434,15 +436,48 @@
     callEls.avatar.textContent = initial(user);
     callStatus(status);
   }
+  function mediaError(err, video) {
+    const name = err?.name || "";
+    if (name === "NotAllowedError" || name === "SecurityError")
+      return new Error("Microphone" + (video ? "/camera" : "") +
+        " blocked. Tap the lock/camera icon in the address bar, allow microphone" +
+        (video ? " and camera" : "") + ", then call again.");
+    if (name === "NotFoundError" || name === "OverconstrainedError")
+      return new Error(video ? "No camera found on this device. Try a voice call instead."
+        : "No microphone found on this device.");
+    if (name === "NotReadableError" || name === "AbortError")
+      return new Error("Microphone/camera is busy in another app or tab. Close it and call again.");
+    return new Error(err?.message || "Could not start microphone/camera.");
+  }
   async function getMedia(video) {
+    if (!window.isSecureContext)
+      throw new Error("Calls need HTTPS. Open Nexus at its https:// address, then call again.");
     if (!navigator.mediaDevices?.getUserMedia)
-      throw new Error("Calls need a browser with camera/microphone support over HTTPS.");
-    return navigator.mediaDevices.getUserMedia({ audio: true, video: video ? { facingMode: "user" } : false });
+      throw new Error("This browser does not support calls. Try Chrome, Edge, Firefox, or Safari.");
+    try {
+      return await navigator.mediaDevices.getUserMedia(
+        { audio: true, video: video ? { facingMode: "user" } : false });
+    } catch (err) {
+      // Camera missing/blocked/busy should not kill the whole call:
+      // fall back to voice-only and say so.
+      if (video && err?.name !== "NotAllowedError") {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          toast("Camera unavailable — continuing as a voice call.");
+          callVideo = false;
+          return stream;
+        } catch (err2) { throw mediaError(err2, false); }
+      }
+      throw mediaError(err, video);
+    }
   }
   function newPeerConnection() {
     pc = new RTCPeerConnection(RTC_CONFIG);
     pc.onicecandidate = (e) => { if (e.candidate) signal("ice", { candidate: e.candidate }).catch(() => {}); };
-    pc.ontrack = (e) => { callEls.remote.srcObject = e.streams[0]; };
+    pc.ontrack = (e) => {
+      callEls.remote.srcObject = e.streams[0];
+      callEls.remote.play?.().catch(() => {}); // iOS/Safari autoplay guard
+    };
     pc.onconnectionstatechange = () => {
       if (!pc) return;
       if (pc.connectionState === "connected") {
@@ -453,25 +488,44 @@
           callStatus("Connected · " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"));
         }, 1000);
         callStatus("Connected");
-      } else if (["failed", "disconnected"].includes(pc.connectionState)) {
-        callStatus("Connection failed — this network may need a TURN relay, which Nexus does not have yet.");
+      } else if (pc.connectionState === "disconnected") {
+        callStatus("Connection interrupted — trying to reconnect…");
+      } else if (pc.connectionState === "failed") {
+        callStatus("Could not connect directly. One network may block peer-to-peer calls " +
+          "(Nexus has STUN but no TURN relay yet). Try again on Wi-Fi, or text instead.");
       }
+    };
+    pc.oniceconnectionstatechange = async () => {
+      if (!pc || pc.iceConnectionState !== "failed" || iceRestarted) return;
+      // One ICE restart attempt (caller re-offers) before giving up.
+      if (incoming) return; // callee waits for the caller's new offer
+      iceRestarted = true;
+      try {
+        callStatus("Reconnecting…");
+        const offer = await pc.createOffer({ iceRestart: true });
+        await pc.setLocalDescription(offer);
+        await signal("offer", { sdp: pc.localDescription });
+      } catch {}
     };
     return pc;
   }
   async function startCall(video) {
-    if (!peer) return;
-    if (pc) { toast("Already in a call"); return; }
+    if (!peer) { toast("Open a conversation first, then call."); return; }
+    if (blocked) { toast("You blocked this person. Unblock them to call."); return; }
+    if (me && peer.id === me.id) { toast("You cannot call yourself. Pick another Nexus user."); return; }
+    if (pc || incoming) { toast("Already in a call"); return; }
     callPeer = peer; callVideo = video;
     callId = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
-    incoming = null; pendingIce = [];
+    incoming = null; pendingIce = []; iceRestarted = false;
     callEls.accept.hidden = true;
     showCall(callPeer, video ? "Starting video call…" : "Starting voice call…");
     try {
       await loadRtcConfig();
       localStream = await getMedia(video);
+      video = callVideo; // getMedia may have fallen back to voice-only
       callEls.local.srcObject = localStream;
       callEls.local.hidden = !video;
+      callEls.local.play?.().catch(() => {});
       newPeerConnection();
       for (const track of localStream.getTracks()) pc.addTrack(track, localStream);
       const ring = await signal("ring", {});
@@ -479,26 +533,40 @@
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       await signal("offer", { sdp: pc.localDescription });
-      setTimeout(() => {
-        if (pc && pc.connectionState !== "connected" && !callStarted)
-          callStatus("No answer yet. They may be offline, or their network blocks peer-to-peer calls (no TURN relay).");
-      }, 45000);
+      clearTimeout(noAnswerTimer);
+      noAnswerTimer = setTimeout(() => {
+        if (pc && pc.connectionState !== "connected" && !callStarted) {
+          toast("No answer. They may be offline or have Nexus closed.");
+          endCall(true);
+        }
+      }, 60000);
     } catch (err) {
-      toast(err.name === "NotAllowedError" ? "Microphone/camera blocked — allow it in the browser address bar" : err.message);
+      toast(err.message);
       endCall(true);
     }
   }
   async function acceptCall() {
     if (!incoming) return;
-    const { from, video, offer } = incoming;
-    callPeer = from; callVideo = !!video;
+    clearTimeout(incomingTimer); incomingTimer = null;
+    const from = incoming.from;
+    callPeer = from; callVideo = !!incoming.video;
     callEls.accept.hidden = true;
     showCall(from, "Connecting…");
     try {
+      // Ring and offer are separate signals; if the user tapped Accept
+      // on the ring, wait briefly for the offer instead of erroring.
+      for (let i = 0; i < 50 && incoming && !incoming.offer; i++) {
+        callStatus("Connecting… waiting for call details");
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      if (!incoming?.offer)
+        throw new Error("Call details never arrived. Ask them to call again.");
+      const offer = incoming.offer;
       await loadRtcConfig();
       localStream = await getMedia(callVideo);
       callEls.local.srcObject = localStream;
       callEls.local.hidden = !callVideo;
+      callEls.local.play?.().catch(() => {});
       newPeerConnection();
       for (const track of localStream.getTracks()) pc.addTrack(track, localStream);
       await pc.setRemoteDescription(offer);
@@ -509,49 +577,93 @@
       await signal("answer", { sdp: pc.localDescription });
       incoming = null;
     } catch (err) {
-      toast(err.name === "NotAllowedError" ? "Microphone/camera blocked — allow it in the browser address bar" : err.message);
+      toast(err.message);
       signal("reject", {}).catch(() => {});
       endCall(false);
     }
   }
   function endCall(notify) {
-    if (notify && callPeer) signal("end", {}).catch(() => {});
+    if (notify && callPeer && callId) signal("end", {}).catch(() => {});
     clearInterval(callTimer); callTimer = null; callStarted = 0;
+    clearTimeout(noAnswerTimer); noAnswerTimer = null;
+    clearTimeout(incomingTimer); incomingTimer = null;
+    iceRestarted = false;
     if (pc) { pc.close(); pc = null; }
     if (localStream) { for (const t of localStream.getTracks()) t.stop(); localStream = null; }
     callEls.remote.srcObject = null; callEls.local.srcObject = null;
     callEls.box.hidden = true; callEls.accept.hidden = true;
-    callPeer = null; incoming = null; pendingIce = [];
+    callEls.mute.textContent = "Mute"; callEls.camera.textContent = "Camera off";
+    callPeer = null; callId = null; incoming = null; pendingIce = [];
   }
   async function onCallSignal(sig) {
     if (!sig || seenSignals.has(sig.id)) return;
     seenSignals.add(sig.id);
     if (seenSignals.size > 500) seenSignals.clear();
     const from = sig.from;
+    if (!from) return;
+    const sameCall = callId && sig.callId && sig.callId === callId &&
+      callPeer && from.id === callPeer.id;
+
     if (sig.type === "ring" || sig.type === "offer") {
-      if (pc || incoming) { // busy
-        const keepPeer = callPeer, keepId = callId;
-        callPeer = from; callId = sig.callId;
+      // Ring and offer are two signals for the SAME call. The old code
+      // treated the offer arriving after the ring as a second call and
+      // replied "busy", so every call errored. Merge them instead.
+      if (sameCall && incoming) {
+        incoming.video = incoming.video || !!sig.video;
+        if (sig.payload?.sdp) incoming.offer = sig.payload.sdp;
+        callVideo = incoming.video;
+        return;
+      }
+      if (sameCall && pc && sig.type === "offer" && sig.payload?.sdp) {
+        // ICE-restart re-offer on the live call: answer it again.
+        try {
+          await pc.setRemoteDescription(sig.payload.sdp);
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          await signal("answer", { sdp: pc.localDescription });
+        } catch {}
+        return;
+      }
+      if (pc || incoming) { // genuinely a different call -> busy
+        const keepPeer = callPeer, keepId = callId, keepVideo = callVideo;
+        callPeer = from; callId = sig.callId; callVideo = !!sig.video;
         signal("busy", {}).catch(() => {});
-        callPeer = keepPeer; callId = keepId;
+        callPeer = keepPeer; callId = keepId; callVideo = keepVideo;
         return;
       }
       callId = sig.callId;
-      incoming = { from, video: sig.video, offer: sig.payload?.sdp || null };
-      callPeer = from; callVideo = !!sig.video;
+      incoming = { from, video: !!sig.video, offer: sig.payload?.sdp || null, callId: sig.callId };
+      callPeer = from; callVideo = !!sig.video; iceRestarted = false;
+      // Adopt any ICE that beat the ring/offer here (poll reordering).
+      pendingIce = earlyIce.filter((x) => x.callId === sig.callId).map((x) => x.candidate);
       callEls.accept.hidden = false;
       showCall(from, sig.video ? "Incoming video call…" : "Incoming voice call…");
+      clearTimeout(incomingTimer);
+      incomingTimer = setTimeout(() => {
+        if (incoming && !pc) { toast("Missed call from " + (from.displayName || from.username)); endCall(false); }
+      }, 60000);
       return;
     }
-    if (!callPeer || from?.id !== callPeer.id) return;
+
+    if (sig.type === "ice" && sig.payload?.candidate) {
+      if (sameCall || (callPeer && from.id === callPeer.id)) {
+        if (pc && pc.remoteDescription) await pc.addIceCandidate(sig.payload.candidate).catch(() => {});
+        else pendingIce.push(sig.payload.candidate);
+      } else {
+        earlyIce.push({ callId: sig.callId, candidate: sig.payload.candidate, at: Date.now() });
+        while (earlyIce.length > 60) earlyIce.shift();
+      }
+      return;
+    }
+
+    if (!callPeer || from.id !== callPeer.id) return;
+    if (callId && sig.callId && sig.callId !== callId) return; // stale call
     if (sig.type === "answer" && pc && sig.payload?.sdp) {
+      clearTimeout(noAnswerTimer); noAnswerTimer = null;
       await pc.setRemoteDescription(sig.payload.sdp).catch(() => {});
       for (const c of pendingIce) await pc.addIceCandidate(c).catch(() => {});
       pendingIce = [];
       callStatus("Connecting…");
-    } else if (sig.type === "ice" && sig.payload?.candidate) {
-      if (pc && pc.remoteDescription) await pc.addIceCandidate(sig.payload.candidate).catch(() => {});
-      else pendingIce.push(sig.payload.candidate);
     } else if (sig.type === "reject") { toast("Call declined"); endCall(false); }
     else if (sig.type === "busy") { toast("They are in another call"); endCall(false); }
     else if (sig.type === "end") { toast("Call ended"); endCall(false); }
