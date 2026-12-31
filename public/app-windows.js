@@ -111,6 +111,8 @@
     explore:  { title: "Explore Nexus", sub: "Search, Watch, AI", icon: "🧭", g: ["#38c6d8", "#6d4bd8"], w: 1080, h: 780, section: "explore", full: true },
     ai:       { title: "Nexus AI", sub: "Ask anything", icon: "✦", g: ["#6d4bd8", "#38c6d8"], w: 880, h: 760, section: "ai" },
     maps:     { title: "Nexus Maps", sub: "Places & driving routes", icon: "⌖", g: ["#12a150", "#37c978"], w: 1180, h: 780, maps: true },
+    earth:    { title: "Nexus Earth", sub: "3D globe · satellite · night lights", icon: "🌐", g: ["#2563eb", "#0e9f8a"], w: 1280, h: 840, earth: true, full: true,
+      iconSvg: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><ellipse cx="12" cy="12" rx="4" ry="8.6"/><path d="M3.6 9.2h16.8M3.6 14.8h16.8"/><path d="M2.6 19.4c3.4 2.1 15.4 2.1 18.8-2.2" stroke="#5eead4"/></svg>' },
     news:     { title: "News", sub: "Top stories", icon: "📰", g: ["#e8542f", "#f59e0b"], w: 860, h: 740, news: true },
     search:   { title: "Search", sub: "Search the web", icon: "⌕", g: ["#2f7df6", "#38c6d8"], w: 720, h: 520, search: true },
     weather:  { title: "Weather", sub: "Forecast", icon: "☀", g: ["#2b9fd8", "#f5b921"], w: 680, h: 620, weather: true },
@@ -205,7 +207,7 @@
       '<button type="button" class="nx-win-min" aria-label="Minimize">–</button>' +
       '<button type="button" class="nx-win-max" aria-label="Maximize">+</button></span>' +
       '<span class="nx-win-title"><span class="nx-win-ico" style="--g1:' + app.g[0] + ";--g2:" + app.g[1] + '">' +
-      esc(app.icon) + "</span>" + esc(app.title) + " <small>" + esc(app.sub) + "</small></span>" +
+      (app.iconSvg || esc(app.icon)) + "</span>" + esc(app.title) + " <small>" + esc(app.sub) + "</small></span>" +
       (app.frame ? '<a class="nx-win-openfull" href="' + app.frame + '">Open full page ↗</a>' : "");
     var body = document.createElement("div");
     body.className = "nx-win-body";
@@ -276,6 +278,12 @@
       body.appendChild(frame);
     } else if (app.maps) {
       rec.mapsCleanup = buildMaps(body, rec);
+    } else if (app.earth) {
+      if (window.NexusEarth && typeof window.NexusEarth.build === "function") {
+        rec.mapsCleanup = window.NexusEarth.build(body, rec);
+      } else {
+        body.innerHTML = '<p class="nx-win-loading">Nexus Earth could not load — refresh and try again.</p>';
+      }
     } else if (app.news) {
       buildNews(body, app);
     } else if (app.weather) {
@@ -1027,12 +1035,12 @@
       }
     }
     var link = e.target.closest && e.target.closest(
-      'a[href="#media"],a[href="#maps"],a[href="#discover"],a[href="#explore"],a[href="#dashboard"],a[href="#stocks"]');
+      'a[href="#media"],a[href="#maps"],a[href="#earth"],a[href="#discover"],a[href="#explore"],a[href="#dashboard"],a[href="#stocks"]');
     if (link && !link.closest(".nx-win")) {
       e.preventDefault();
       e.stopPropagation();
       var hash = link.getAttribute("href");
-      openApp(hash === "#media" ? "media" : hash === "#maps" ? "maps" :
+      openApp(hash === "#media" ? "media" : hash === "#maps" ? "maps" : hash === "#earth" ? "earth" :
         hash === "#discover" ? "discover" : hash === "#explore" ? "explore" :
         hash === "#stocks" ? "stocks" : "dashboard");
       return;
@@ -1072,6 +1080,7 @@
     else if (location.hash === "#dashboard") openApp("dashboard");
     else if (location.hash === "#stocks") openApp("stocks");
     else if (location.hash === "#maps") openApp("maps");
+    else if (location.hash === "#earth") openApp("earth");
     else return;
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
   }

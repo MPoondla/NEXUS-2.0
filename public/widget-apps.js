@@ -29,24 +29,27 @@
   removeGames();
 
   /* ---- Launcher tiles: real-app icons, original Nexus glyphs ---- */
+  /* Custom relevant logo per app — original Nexus SVG marks, each with
+     the little orbit-ring signature so the set reads as one family. */
   var APPS = {
-    search:   ["#2f7df6", "#38c6d8", "Search the web", '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>'],
-    account:  ["#6d4bd8", "#b04bd8", "Your Nexus", '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.4-3.4 4.2-5 7.5-5s6.1 1.6 7.5 5"/>'],
-    maps:     ["#12a150", "#37c978", "Places & routes", '<path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6 9 4z"/><path d="M9 4v14M15 6v14"/><circle cx="12" cy="10" r="2.2"/>'],
-    news:     ["#e8542f", "#f59e0b", "Top stories", '<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 8h2a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2"/><path d="M7 9h7M7 13h7M7 17h4"/>'],
-    ai:       ["#6d4bd8", "#38c6d8", "Ask anything", '<path d="M12 3l1.8 5.4L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.6z"/><path d="M18.5 15.5l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9z"/>'],
-    media:    ["#ff4d6d", "#6d4bd8", "Video & music", '<path d="M8 5.5v13l11-6.5z" fill="#fff" stroke="none"/>'],
-    discover: ["#f59e0b", "#ff4d6d", "For you", '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>'],
-    explore:  ["#38c6d8", "#6d4bd8", "Explore Nexus", '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>'],
-    dashboard:["#2f7df6", "#6d4bd8", "Your widgets", '<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="3.5" width="7.5" height="4.5" rx="2"/><rect x="13" y="10" width="7.5" height="10.5" rx="2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/>'],
-    weather:  ["#2b9fd8", "#f5b921", "Forecast", '<circle cx="8" cy="8" r="3.2"/><path d="M8 2v1.6M2.5 8H4M4 4l1.1 1.1M12 4l-1.1 1.1"/><path d="M10 20h8.5a3.5 3.5 0 0 0 .6-6.95A5 5 0 0 0 9.6 14 3.2 3.2 0 0 0 10 20z"/>'],
-    stocks:   ["#0b7a5c", "#12c48b", "Markets", '<path d="M4 19V5"/><path d="M4 19h16"/><path d="m6.5 15 3.5-4 3 2.5L18 7"/><path d="M14.5 7H18v3.5"/>'],
-    api:      ["#334155", "#6d4bd8", "Developers", '<path d="m8 8-4.5 4L8 16M16 8l4.5 4L16 16M13.5 5l-3 14"/>'],
-    files:    ["#f5b921", "#f59e0b", "Your files", '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'],
-    calendar: ["#e8542f", "#ff4d6d", "Plan ahead", '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="8" cy="14" r="1" fill="#fff"/><circle cx="12" cy="14" r="1" fill="#fff"/><circle cx="16" cy="17" r="1" fill="#fff"/>'],
-    os:       ["#141a3c", "#2f7df6", "Desktop", '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20.5h6M12 16.5v4"/>']
+    search:   ["#2f7df6", "#38c6d8", "Search the web", '<circle cx="10.5" cy="10.5" r="6.2"/><path d="m15.2 15.2 5.3 5.3"/><path d="M7.6 8.2c1.6-1.5 4.2-1.5 5.8 0" stroke="#bfe9ff"/>'],
+    account:  ["#6d4bd8", "#b04bd8", "Your Nexus", '<circle cx="12" cy="8.2" r="3.8"/><path d="M4.8 20.2c1.3-3.2 4-4.8 7.2-4.8s5.9 1.6 7.2 4.8"/><path d="M3.4 5.6c2.8-2 14.4-2 17.2 0" stroke="#e9d5ff"/>'],
+    maps:     ["#12a150", "#37c978", "Places & routes", '<path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6 9 4z"/><path d="M9 4v14M15 6v14"/><path d="M12 8.2c1.9 0 3.1 1.3 3.1 2.9 0 2.2-3.1 4.6-3.1 4.6s-3.1-2.4-3.1-4.6c0-1.6 1.2-2.9 3.1-2.9z" fill="#fff" stroke="none"/><circle cx="12" cy="11.1" r="1.25" fill="#12a150" stroke="none"/>'],
+    earth:    ["#2563eb", "#0e9f8a", "3D globe", '<circle cx="12" cy="11.4" r="7.8"/><ellipse cx="12" cy="11.4" rx="3.6" ry="7.8"/><path d="M4.5 8.6h15M4.5 14.2h15"/><path d="M2.4 19.6c3.6 2.3 15.6 2.3 19.2-2.4" stroke="#5eead4"/><circle cx="20.6" cy="16.4" r="1.15" fill="#5eead4" stroke="none"/>'],
+    news:     ["#e8542f", "#f59e0b", "Top stories", '<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 8h2a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2"/><path d="M7 8.6h7M7 12.4h7M7 16.2h4.4"/><circle cx="18.6" cy="5.4" r="1.5" fill="#fff" stroke="none"/>'],
+    ai:       ["#6d4bd8", "#38c6d8", "Ask anything", '<path d="M11 3.2l1.7 5.1 5.1 1.7-5.1 1.7L11 16.8l-1.7-5.1-5.1-1.7 5.1-1.7z" fill="#fff" stroke="none"/><path d="M18.6 14.6l.85 2.25 2.25.85-2.25.85-.85 2.25-.85-2.25-2.25-.85 2.25-.85z" fill="#bfe9ff" stroke="none"/><path d="M3.2 19.8c3.2 1.9 13 1.9 16.4-1.8" stroke="#5eead4"/>'],
+    media:    ["#ff4d6d", "#6d4bd8", "Video & music", '<rect x="3" y="5" width="18" height="14" rx="4"/><path d="M10.2 9.2v5.6l5-2.8z" fill="#fff" stroke="none"/><path d="M7 2.8 12 5l5-2.2"/>'],
+    discover: ["#f59e0b", "#ff4d6d", "For you", '<circle cx="12" cy="12" r="8.8"/><path d="m15.6 8.4-2.1 5.1-5.1 2.1 2.1-5.1z" fill="#fff" stroke="none"/><circle cx="12" cy="12" r="1.15" fill="#f59e0b" stroke="none"/>'],
+    explore:  ["#0e9f8a", "#2f7df6", "Explore Nexus", '<path d="M4 20 13.5 10.5"/><path d="m13.8 6.2 4-2.6 2.6 4-4 2.6z"/><circle cx="18.4" cy="5.6" r="2.4"/><path d="M3.4 15.4c1.8-.4 3 .4 3.8 2M8.6 20.6c-.4-1.8.4-3 2-3.8" stroke="#5eead4"/>'],
+    dashboard:["#2f7df6", "#6d4bd8", "Your widgets", '<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2.2"/><rect x="13" y="3.5" width="7.5" height="4.5" rx="2.2"/><rect x="13" y="10" width="7.5" height="10.5" rx="2.2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2.2"/><circle cx="7.2" cy="7.2" r="1.5" fill="#fff" stroke="none"/>'],
+    weather:  ["#2b9fd8", "#f5b921", "Forecast", '<circle cx="8" cy="8" r="3.1" fill="#ffe9a8" stroke="none"/><path d="M8 2.2v1.7M2.4 8h1.7M4 4l1.2 1.2M12 4l-1.2 1.2"/><path d="M9.8 20.2h8.7a3.6 3.6 0 0 0 .6-7.1A5.1 5.1 0 0 0 9.4 14a3.3 3.3 0 0 0 .4 6.2z" fill="#fff" stroke="none"/>'],
+    stocks:   ["#0b7a5c", "#12c48b", "Markets", '<path d="M4 19.5V4.5"/><path d="M4 19.5h16.5"/><path d="m6.4 15.2 3.4-3.9 2.9 2.4L17.8 7"/><path d="M14.2 7h3.6v3.6"/><circle cx="12.7" cy="13.7" r="1.2" fill="#5eead4" stroke="none"/>'],
+    api:      ["#334155", "#6d4bd8", "Developers", '<path d="m8 8-4.5 4L8 16M16 8l4.5 4L16 16"/><path d="M13.4 5.2l-2.8 13.6" stroke="#5eead4"/>'],
+    files:    ["#f5b921", "#f59e0b", "Your files", '<path d="M3 7.2A2.2 2.2 0 0 1 5.2 5h3.6l2.2 2.2h7.8A2.2 2.2 0 0 1 21 9.4v8.4a2.2 2.2 0 0 1-2.2 2.2H5.2A2.2 2.2 0 0 1 3 17.8z"/><path d="M3 10.4h18" stroke="#fff7e0"/>'],
+    calendar: ["#e8542f", "#ff4d6d", "Plan ahead", '<rect x="3.5" y="5" width="17" height="15.5" rx="2.6"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="8" cy="14" r="1.05" fill="#fff" stroke="none"/><circle cx="12" cy="14" r="1.05" fill="#fff" stroke="none"/><circle cx="16" cy="17" r="1.05" fill="#ffe9a8" stroke="none"/>'],
+    os:       ["#141a3c", "#2f7df6", "Desktop", '<rect x="3" y="4.5" width="18" height="12" rx="2.2"/><path d="M9 20.5h6M12 16.5v4"/><circle cx="12" cy="10.5" r="2.6"/><path d="M6.4 13.6c2.4 1.3 8.8 1.3 11.2 0" stroke="#5eead4"/>']
   };
-  var LABELS = { media: "Watch", ai: "Nexus AI", os: "Nexus OS", api: "API" };
+  var LABELS = { media: "Watch", ai: "Nexus AI", os: "Nexus OS", api: "API", earth: "Earth", maps: "Maps" };
   function polishTile(el) {
     var id = el.getAttribute("data-app") || el.getAttribute("data-fav");
     var spec = APPS[id];

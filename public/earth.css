@@ -1,0 +1,88 @@
+/* Nexus Earth — 3D globe + street-level map. Original Nexus identity. */
+.nx-earth{display:flex;flex-direction:column;height:100%;min-height:0;background:#05081d;color:#eef0ff}
+.nx-earth-top{flex:0 0 auto;display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  padding:12px 16px;background:linear-gradient(90deg,#0a1030,#1d1450 55%,#063f3a);
+  border-bottom:1px solid rgba(94,234,212,.22)}
+.nx-earth-brand{display:flex;align-items:center;gap:10px;font-size:20px;font-weight:850;letter-spacing:-.02em;white-space:nowrap}
+.nx-earth-brand strong{color:#5eead4}
+.nx-earth-logo{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:0 0 auto;
+  background:radial-gradient(circle at 32% 28%,#7dd3fc,#2563eb 45%,#0b2a6b 78%);
+  box-shadow:0 8px 20px rgba(37,99,235,.5),inset 0 1px 0 rgba(255,255,255,.55)}
+.nx-earth-logo svg{width:27px;height:27px;fill:none;stroke:#fff;stroke-width:1.7;stroke-linecap:round}
+.nx-earth-search{flex:1;min-width:min(360px,100%);display:flex;align-items:center;overflow:hidden;
+  background:rgba(255,255,255,.10);border:1.5px solid rgba(255,255,255,.26);border-radius:999px}
+.nx-earth-search:focus-within{border-color:#5eead4;background:rgba(255,255,255,.16)}
+.nx-earth-search input{flex:1;min-width:0;height:44px;padding:0 18px;border:0!important;background:transparent!important;
+  color:#fff!important;font:inherit;font-size:15px;outline:0}
+.nx-earth-search input::placeholder{color:#b9bdf0}
+.nx-earth-search button{height:44px;padding:0 20px;border:0;cursor:pointer;font:inherit;font-weight:800;
+  color:#06231f;background:linear-gradient(135deg,#5eead4,#38c6d8)}
+.nx-earth-search button:hover{filter:brightness(1.08)}
+.nx-earth-seg{display:flex;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.22);
+  border-radius:999px;padding:3px;gap:2px}
+.nx-earth-seg button{border:0;background:transparent;color:#c9cdf5;font:inherit;font-size:13px;font-weight:750;
+  padding:8px 14px;border-radius:999px;cursor:pointer;white-space:nowrap}
+.nx-earth-seg button.active{background:#fff;color:#141a3c;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.nx-earth-stage{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;cursor:grab;
+  background:
+    radial-gradient(1.5px 1.5px at 12% 22%,rgba(255,255,255,.9),transparent 60%),
+    radial-gradient(1px 1px at 78% 14%,rgba(255,255,255,.8),transparent 60%),
+    radial-gradient(1.5px 1.5px at 88% 66%,rgba(255,255,255,.7),transparent 60%),
+    radial-gradient(1px 1px at 30% 82%,rgba(255,255,255,.75),transparent 60%),
+    radial-gradient(1px 1px at 58% 38%,rgba(255,255,255,.55),transparent 60%),
+    radial-gradient(1.5px 1.5px at 44% 8%,rgba(255,255,255,.8),transparent 60%),
+    radial-gradient(90% 90% at 50% 45%,#101a4d 0%,#05081d 62%,#02040f 100%)}
+.nx-earth-stage:active{cursor:grabbing}
+.nx-earth-stage:focus-visible{outline:3px solid #5eead4;outline-offset:-3px}
+.nx-earth-gl,.nx-earth-map{position:absolute;inset:0;width:100%;height:100%;display:block}
+.nx-earth-map{background:#0a1a33}
+.nx-earth-tiles{position:absolute;inset:0}
+.nx-earth-tiles img{position:absolute;width:256px;height:256px;user-select:none;-webkit-user-drag:none}
+.nx-earth-markers{position:absolute;inset:0;pointer-events:none;z-index:4}
+.nx-earth-pin{position:absolute;transform:translate(-50%,-100%);pointer-events:auto;cursor:pointer;
+  background:none;border:0;padding:0;font:inherit;text-align:center;filter:drop-shadow(0 4px 8px rgba(0,0,0,.55))}
+.nx-earth-pin i{display:block;width:18px;height:18px;margin:0 auto;border-radius:50% 50% 50% 0;
+  transform:rotate(-45deg);background:linear-gradient(135deg,#ff4d6d,#e11d48);border:2.5px solid #fff}
+.nx-earth-pin.me i{border-radius:50%;transform:none;width:16px;height:16px;
+  background:#2f7df6;box-shadow:0 0 0 7px rgba(47,125,246,.30)}
+.nx-earth-pin span{display:none;margin-top:5px;padding:3px 9px;border-radius:999px;white-space:nowrap;
+  background:rgba(10,14,44,.88);color:#fff;font-size:11.5px;font-weight:750;border:1px solid rgba(255,255,255,.25)}
+.nx-earth-pin.sel span,.nx-earth-pin:hover span{display:inline-block}
+.nx-earth-ctl{position:absolute;right:14px;top:14px;z-index:6;display:grid;gap:8px}
+.nx-earth-ctl button{width:46px;height:46px;border-radius:15px;cursor:pointer;font-size:19px;font-weight:800;
+  border:1px solid rgba(255,255,255,.28);background:rgba(13,18,54,.82);color:#fff;backdrop-filter:blur(8px);
+  box-shadow:0 10px 24px rgba(0,0,0,.4)}
+.nx-earth-ctl button:hover{background:rgba(44,30,99,.92)}
+.nx-earth-ctl button[aria-pressed="true"]{background:linear-gradient(135deg,#0e9f8a,#2563eb);border-color:#5eead4}
+.nx-earth-card{position:absolute;left:14px;bottom:52px;z-index:6;max-width:min(360px,calc(100% - 92px));
+  background:rgba(10,14,44,.90);border:1px solid rgba(94,234,212,.35);border-radius:20px;
+  padding:15px 17px;backdrop-filter:blur(10px);box-shadow:0 20px 44px rgba(0,0,0,.5)}
+.nx-earth-card h3{margin:0 0 3px;font-size:17px;line-height:1.3;letter-spacing:-.01em}
+.nx-earth-card p{margin:0;color:#b9bdf0;font-size:13px;line-height:1.5}
+.nx-earth-card .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.nx-earth-card button{border:0;cursor:pointer;font:inherit;font-size:13px;font-weight:800;
+  padding:10px 15px;border-radius:999px;color:#06231f;background:linear-gradient(135deg,#5eead4,#38c6d8)}
+.nx-earth-card button.ghost{background:rgba(255,255,255,.13);color:#fff;border:1px solid rgba(255,255,255,.28)}
+.nx-earth-card button:hover{filter:brightness(1.1)}
+.nx-earth-presets{position:absolute;left:14px;top:14px;z-index:6;display:flex;gap:7px;flex-wrap:wrap;max-width:min(560px,calc(100% - 92px))}
+.nx-earth-presets button{border:1px solid rgba(255,255,255,.26);cursor:pointer;font:inherit;font-size:12.5px;font-weight:750;
+  padding:8px 13px;border-radius:999px;color:#eef0ff;background:rgba(13,18,54,.78);backdrop-filter:blur(8px)}
+.nx-earth-presets button:hover{background:rgba(44,30,99,.95);border-color:#5eead4}
+.nx-earth-bar{flex:0 0 auto;display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding:9px 16px;background:rgba(8,11,36,.96);border-top:1px solid rgba(255,255,255,.12);
+  font-size:12.5px;color:#b9bdf0}
+.nx-earth-bar strong{color:#fff}
+.nx-earth-status{flex:1;min-width:200px}
+.nx-earth-attr{font-size:11px;color:#8a90c5}
+.nx-earth-attr a{color:#7dd3fc}
+.nx-earth-hint{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:5;
+  padding:8px 16px;border-radius:999px;background:rgba(10,14,44,.78);border:1px solid rgba(255,255,255,.2);
+  color:#dfe3ff;font-size:12.5px;font-weight:650;white-space:nowrap;pointer-events:none;backdrop-filter:blur(8px)}
+@media(max-width:820px){
+  .nx-earth-brand{font-size:17px}
+  .nx-earth-presets{display:none}
+  .nx-earth-card{bottom:14px}
+  .nx-earth-hint{display:none}
+  .nx-earth-seg button{padding:8px 10px;font-size:12.5px}
+}
+@media(prefers-reduced-motion:reduce){.nx-earth-pin{transition:none}}

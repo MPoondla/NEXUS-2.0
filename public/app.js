@@ -740,7 +740,7 @@ document.querySelectorAll("#appsPanel a").forEach((a) => a.addEventListener("cli
   const panel = $("#appsPanel"), grid = $("#favGrid"), editBtn = $("#favEditBtn"), hint = $("#favHint");
   if (!panel || !grid || !editBtn) return;
   const KEY = "nexus2-favorites";
-  const DEFAULTS = ["search", "ai", "media", "maps", "news", "weather", "stocks", "calendar"];
+  const DEFAULTS = ["search", "ai", "media", "maps", "earth", "news", "weather", "stocks"];
   const catalog = {};
   panel.querySelectorAll("[data-app]").forEach((el) => { catalog[el.dataset.app] = el; });
   let favorites;
