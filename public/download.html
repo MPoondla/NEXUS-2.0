@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Nexus">
 <title>Download Nexus</title>
-<link rel="manifest" href="/manifest.webmanifest?v=20261231-aiapp">
+<link rel="manifest" href="/manifest.webmanifest?v=20261231-fullpage-app">
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-favicon2">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2">
 <link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/download">
@@ -42,7 +42,7 @@ background:linear-gradient(90deg,var(--violet),#2f7df6 60%,var(--teal))}
 <main>
   <a class="brand" href="/"><img src="/favicon-192.png?v=20261230-favicon2" alt="" width="40" height="40"> Nexus</a>
   <h1>Download Nexus</h1>
-  <p class="sub">Install Nexus — search, Nexus AI, Watch, Maps and Stocks — as a real app on your phone, tablet or computer. It opens full-screen from its own icon, works offline for the app shell, and stays up to date automatically. Free, no app store needed.</p>
+  <p class="sub">Install Nexus — search, Nexus AI, Watch, Maps and Stocks — as a real app on your phone, tablet or computer. Tapping its icon auto-opens Nexus as a full page — fullscreen/standalone, no browser bars where the device allows it — works offline for the app shell, and stays up to date automatically. Free, no app store needed.</p>
   <div class="hero">
     <img src="/favicon-512.png?v=20261230-favicon2" alt="Nexus app icon" width="104" height="104">
     <div>
@@ -54,6 +54,7 @@ background:linear-gradient(90deg,var(--violet),#2f7df6 60%,var(--teal))}
       </p>
     </div>
   </div>
+  <p class="sub" data-install-status role="status" style="font-weight:650"></p>
   <div class="note" id="nxInstallNote" hidden>
     Your browser didn't offer an install prompt just now. Use the steps for your device below — they install the same app.
   </div>
@@ -66,15 +67,16 @@ background:linear-gradient(90deg,var(--violet),#2f7df6 60%,var(--teal))}
       <li>Tap <strong>Install app</strong> / <strong>Add to Home screen</strong>.</li><li>Open Nexus from your app drawer.</li></ol></section>
     <section class="card"><h2>💻 Computer (Chrome / Edge)</h2>
       <ol><li>Open Nexus in Chrome or Edge.</li><li>Click <strong>Install Nexus app</strong> above, or the install icon in the address bar.</li>
-      <li>Click <strong>Install</strong>.</li><li>Nexus opens in its own window; pin it to your taskbar or dock.</li></ol></section>
+      <li>Click <strong>Install</strong>.</li><li>Nexus auto-opens full-page in its own app window; pin it to your taskbar or dock. Right-click the icon for Nexus AI / Search / Watch / Maps / Stocks shortcuts.</li></ol></section>
   </div>
-  <p class="sub" style="margin-top:24px">Honest note: installing adds the app shell and icon. Nexus AI answers, search, maps and stocks still need an internet connection — the AI models run on the Nexus server with your configured keys.</p>
+  <p class="sub" style="margin-top:24px">Already installed? Open Nexus from its app icon — a browser tab honestly cannot force-launch the installed app. Tapping the icon (or a shortcut) focuses the already-open Nexus window instead of opening a duplicate.</p>
+  <p class="sub" style="margin-top:24px">Works with or without internet: offline, Nexus opens its app shell, saved chats/notebooks, and recently cached search, stocks, weather, news/Watch lists and map routes; new AI, search and maps requests queue and send automatically when you reconnect. Honest limit: fresh AI answers, live search, new routes, live prices and video playback still need a connection — the AI models run on the Nexus server with your configured keys.</p>
   <nav class="links">
     <a href="/ai">Open Nexus AI</a>
     <a href="/">Nexus search</a>
     <a href="/stocks">Stocks</a>
   </nav>
 </main>
-<script src="/pwa.js?v=20261231-aiapp" defer></script>
+<script src="/pwa.js?v=20261231-fullpage-app" defer></script>
 </body>
 </html>

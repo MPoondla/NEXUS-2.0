@@ -10,13 +10,13 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Nexus AI">
 <title>Nexus AI</title>
-<link rel="manifest" href="/manifest.webmanifest?v=20261231-aiapp">
+<link rel="manifest" href="/manifest.webmanifest?v=20261231-fullpage-app">
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-favicon2">
 <link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png?v=20261230-favicon2">
 <link rel="shortcut icon" href="/favicon.ico?v=20261230-favicon2">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2">
 <link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/ai">
-<link rel="stylesheet" href="/ai-app.css?v=20261231-aiapp">
+<link rel="stylesheet" href="/ai-app.css?v=20261231-images-open">
 </head>
 <body>
 <div class="nxai" id="nxai">
@@ -160,19 +160,11 @@
     <!-- images view -->
     <section class="nxai-view nxai-page" id="view-images" hidden aria-label="Images">
       <h1>Images</h1>
-      <p class="nxai-page-sub">Describe an image and Nexus creates it. Generation is admin-gated on this Nexus — unlock once if asked.</p>
+      <p class="nxai-page-sub">Describe an image and Nexus creates it — no admin password needed, guests included.</p>
       <form class="nxai-image-form" id="nxaiImageForm">
         <input id="nxaiImagePrompt" placeholder="A gold 2027 balloon over a futuristic city at dawn" aria-label="Image prompt">
         <button class="nxai-primary" type="submit" id="nxaiImageBtn">Create image</button>
       </form>
-      <div class="nxai-image-unlock" id="nxaiImageUnlock" hidden>
-        <p>Image creation needs the Nexus admin unlock.</p>
-        <form id="nxaiUnlockForm">
-          <input type="password" id="nxaiUnlockPass" placeholder="Admin password" aria-label="Admin password" autocomplete="current-password">
-          <button class="nxai-primary" type="submit">Unlock</button>
-        </form>
-        <p class="nxai-page-sub" id="nxaiUnlockMsg" role="status"></p>
-      </div>
       <p class="nxai-page-sub" id="nxaiImageStatus" role="status"></p>
       <div class="nxai-image-grid" id="nxaiImageGrid"></div>
     </section>
@@ -246,8 +238,8 @@
   </main>
 </div>
 <div class="nxai-toast" id="nxaiToast" hidden role="status"></div>
-<script src="/pwa.js?v=20261231-aiapp" defer></script>
-<script src="/ai-app.js?v=20261231-aiapp" defer></script>
+<script src="/pwa.js?v=20261231-fullpage-app" defer></script>
+<script src="/ai-app.js?v=20261231-images-open" defer></script>
 <script src="/cursor-fx.js?v=20261231-aiapp" defer></script>
 </body>
 </html>

@@ -6,9 +6,10 @@
   "lang": "en",
   "dir": "ltr",
   "scope": "/",
-  "start_url": "/",
-  "display": "standalone",
+  "start_url": "/?source=pwa",
+  "display": "fullscreen",
   "display_override": [
+    "fullscreen",
     "window-controls-overlay",
     "standalone",
     "minimal-ui"
@@ -69,10 +70,10 @@
       ]
     },
     {
-      "name": "New AI chat",
-      "short_name": "New chat",
-      "description": "Start a new Nexus AI chat",
-      "url": "/ai?view=chat",
+      "name": "Nexus Search",
+      "short_name": "Search",
+      "description": "Search the web with Nexus",
+      "url": "/?source=pwa",
       "icons": [
         {
           "src": "/favicon-192.png?v=20261230-favicon2",
@@ -82,10 +83,23 @@
       ]
     },
     {
-      "name": "Nexus Search",
-      "short_name": "Search",
-      "description": "Search the web with Nexus",
-      "url": "/",
+      "name": "Nexus Watch",
+      "short_name": "Watch",
+      "description": "Watch videos in Nexus",
+      "url": "/#media",
+      "icons": [
+        {
+          "src": "/favicon-192.png?v=20261230-favicon2",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Nexus Maps",
+      "short_name": "Maps",
+      "description": "Maps and car guidance",
+      "url": "/#maps",
       "icons": [
         {
           "src": "/favicon-192.png?v=20261230-favicon2",
@@ -116,5 +130,20 @@
       "form_factor": "wide",
       "label": "Nexus"
     }
-  ]
+  ],
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "/manifest.webmanifest",
+      "id": "/"
+    }
+  ],
+  "prefer_related_applications": false,
+  "launch_handler": {
+    "client_mode": [
+      "focus-existing",
+      "auto"
+    ]
+  },
+  "handle_links": "preferred"
 }
