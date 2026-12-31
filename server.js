@@ -122,6 +122,7 @@ function abuse429(res, retryAfter, msg) {
 }
 /* rate limit: fixed window per real client ip+bucket; hits feed anti-abuse */
 const buckets = new Map();
+const imageInFlight = { total: 0, byIp: new Set() };
 function rateLimited(req, bucket, max, windowMs) {
   const key = `${bucket}:${clientIp(req)}`;
   const now = Date.now();
@@ -211,7 +212,7 @@ const GUEST_FLAGSHIP_API = new Set(["/api/flagship/ai-json", "/api/flagship/reso
   "/api/flagship/wayback", "/api/flagship/wiki", "/api/flagship/geo",
   "/api/flagship/presence", "/api/flagship/ghost", "/api/flagship/ghost/report"]);
 function guestApiAllowed(p) {
-  if (["/api/me", "/api/search", "/api/search-index/status", "/api/reader", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/ai/models", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon", "/api/geocode"].includes(p)) return true;
+  if (["/api/me", "/api/search", "/api/search-index/status", "/api/reader", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/ai/models", "/api/image", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon", "/api/geocode"].includes(p)) return true;
   return GUEST_FLAGSHIP_API.has(p);
 }
 /* Aggregate-only analytics: counts + hashed-IP-per-day uniques. No tracking
@@ -3163,6 +3164,43 @@ const server = http.createServer(async (req, res) => {
         refresh: !!session && u.searchParams.get("refresh") === "1",
       }));
     }
+    /* ---- image generation: no admin password ----
+       Guests and signed-in users can create images. Provider keys (if any)
+       stay server-side; this route uses the free image service so guests
+       cannot spend the owner's paid Gemini/OpenAI quota. Abuse guard:
+       per-IP minute+hour limits, 1 in-flight per IP, 3 global, size cap. */
+    if (p === "/api/image" && req.method === "POST") {
+      const minuteMax = isGuest ? 6 : 20, hourMax = isGuest ? 30 : 120;
+      if (rateLimited(req, isGuest ? "guest-image" : "image", minuteMax, 60000) ||
+          rateLimited(req, isGuest ? "guest-image-hour" : "image-hour", hourMax, 3600000)) {
+        res.setHeader("Retry-After", "60");
+        return json(res, 429, { error: "Image rate limit — wait a minute and try again.", code: "rate_limited", retryAfterSeconds: 60 });
+      }
+      const body = await readJson(req, 20000);
+      const prompt = clip(body.prompt || "", 500).trim();
+      if (!prompt) return json(res, 400, { error: "Describe the image." });
+      if (looksSpammy(prompt)) { noteAbuse(req, "image_spam"); return json(res, 400, { error: "That prompt looked like spam and was not sent." }); }
+      const ipKey = ipHash(req);
+      if (imageInFlight.byIp.has(ipKey) || imageInFlight.total >= 3) {
+        res.setHeader("Retry-After", "15");
+        return json(res, 429, { error: "Nexus is already creating images — wait a few seconds and try again.", code: "busy", retryAfterSeconds: 15 });
+      }
+      const w = Math.min(1536, Math.max(256, +body.width || 1024)), h = Math.min(1536, Math.max(256, +body.height || 1024));
+      imageInFlight.byIp.add(ipKey); imageInFlight.total++;
+      try {
+        const r = await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${w}&height=${h}&nologo=true`, { signal: AbortSignal.timeout(90000) });
+        if (!r.ok) throw new Error(`Image service HTTP ${r.status}`);
+        const buf = Buffer.from(await r.arrayBuffer());
+        if (!buf.length) throw new Error("Image service returned an empty image.");
+        if (buf.length > 6 * 1024 * 1024) throw new Error("Image too large.");
+        const type = String(r.headers.get("content-type") || "image/jpeg").split(";")[0];
+        if (!type.startsWith("image/")) throw new Error("Image service did not return an image.");
+        audit("image", (isGuest ? "guest: " : "") + prompt);
+        return json(res, 200, { image: `data:${type};base64,${buf.toString("base64")}`, guest: isGuest });
+      } catch (e) {
+        return json(res, 502, { error: "Free image service failed right now. Try again in a minute. (" + e.message + ")", code: "image_provider_failed" });
+      } finally { imageInFlight.byIp.delete(ipKey); imageInFlight.total--; }
+    }
     /* ---- 🚀 Launch: feedback, beacon, admin analytics/toggle ---- */
     if (p === "/api/feedback" && req.method === "POST") {
       if (rateLimited(req, "feedback", 5, 10 * 60000)) return abuse429(res, 600, "🛡️ Feedback rate limit — wait a few minutes. Thanks for writing in!");
@@ -3649,7 +3687,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { adminConfigured: adminOk(), admin: !!adminOf(req), guest: false, guestMode: guestMode.enabled, guestModeSource: guestMode.source, hint: adminOk() ? "Admin password is set on the server. Unlock with that exact password." : "Admin not configured on server: set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.", geminiSetup: { variable: "GEMINI_API_KEY", fallbackVariable: "GOOGLE_GENERATIVE_AI_API_KEY", configured: geminiConfigured() }, openaiSetup: { variable: "OPENAI_API_KEY", configured: openaiConfigured() }, museSetup: { variable: "MODEL_API_KEY", aliasVariable: "MUSE_API_KEY", configured: museConfigured() }, features: features() });
     }
 
-    const adminPaths = ["/api/write", "/api/research", "/api/code", "/api/image", "/api/transcribe", "/api/vision", "/api/planning", "/api/files", "/api/computer", "/api/audit", "/api/companion-download", "/api/life", "/api/backup", "/api/watch", "/api/admin/keys", "/api/admin/abuse", "/api/admin/analytics", "/api/admin/feedback", "/api/admin/guest-mode", "/api/admin/gemini/models", "/api/admin/openai/models", "/api/admin/muse/models"];
+    const adminPaths = ["/api/write", "/api/research", "/api/code", "/api/transcribe", "/api/vision", "/api/planning", "/api/files", "/api/computer", "/api/audit", "/api/companion-download", "/api/life", "/api/backup", "/api/watch", "/api/admin/keys", "/api/admin/abuse", "/api/admin/analytics", "/api/admin/feedback", "/api/admin/guest-mode", "/api/admin/gemini/models", "/api/admin/openai/models", "/api/admin/muse/models"];
     if (adminPaths.some((a) => p.startsWith(a))) {
       if (!adminOk()) return json(res, 503, { error: "Tools setup required: set NEXUS_ADMIN_PASSWORD (12+ characters) in the host environment, then redeploy." });
       if (!adminOf(req)) return json(res, 403, { error: "Admin unlock required." });
@@ -3786,23 +3824,6 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, await runJs(body.code));
       }
       return json(res, 404, { error: "Not found." });
-    }
-
-    /* ---- image generation ---- */
-    if (p === "/api/image" && req.method === "POST") {
-      if (rateLimited(req, "image", 20, 60000)) return json(res, 429, { error: "Image rate limit. Wait a minute." });
-      const body = await readJson(req, 20000);
-      const prompt = clip(body.prompt || "", 500).trim();
-      if (!prompt) return json(res, 400, { error: "Describe the image." });
-      const w = Math.min(1536, Math.max(256, +body.width || 1024)), h = Math.min(1536, Math.max(256, +body.height || 1024));
-      try {
-        const r = await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${w}&height=${h}&nologo=true`, { signal: AbortSignal.timeout(90000) });
-        if (!r.ok) throw new Error(`Image service HTTP ${r.status}`);
-        const buf = Buffer.from(await r.arrayBuffer());
-        if (buf.length > 6 * 1024 * 1024) throw new Error("Image too large.");
-        audit("image", prompt);
-        return json(res, 200, { image: `data:${r.headers.get("content-type") || "image/jpeg"};base64,${buf.toString("base64")}` });
-      } catch (e) { return json(res, 502, { error: "Free image service failed right now. Try again in a minute. (" + e.message + ")" }); }
     }
 
     /* ---- transcription (Groq Whisper) ---- */
