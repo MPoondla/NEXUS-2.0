@@ -2,7 +2,7 @@
    Fresh code wins every time; cache is only an offline fallback.
    API, private, redirected and query-string responses are never cached.
    Bump VERSION to force-clear old caches. */
-const VERSION = "nexus-20261231-clean-home-26-27";
+const VERSION = "nexus-20261231-maps-guidance";
 const CACHE = VERSION;
 const NEVER_CACHE = ["/tools", "/agent", "/memory", "/signin", "/stocks",
   "/developers", "/view", "/vault-7f3k", "/moonbase-42", "/golden-door-9",
