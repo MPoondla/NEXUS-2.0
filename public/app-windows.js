@@ -430,6 +430,7 @@
       '<label class="nx-route-field"><span class="nx-route-dot to"></span>' +
       '<input id="nxTo" placeholder="Where do you want to go?" autocomplete="off" aria-label="Destination"></label>' +
       '<div class="nx-maps-btns"><button type="submit" class="nx-maps-btn">Directions</button>' +
+      '<button type="button" class="nx-maps-btn ghost" id="nxGoBtn" title="Fly to this place, anywhere in the world">🔎 Go there</button>' +
       '<button type="button" class="nx-maps-btn ghost" id="nxSwap" title="Swap start and destination">⇅</button></div>' +
       '<div class="nx-maps-btns"><button type="button" class="nx-maps-btn car" id="nxCarBtn" aria-pressed="false">🚗 Start guidance</button>' +
       '<button type="button" class="nx-maps-btn ghost" id="nxLocateBtn">◎ My location</button></div>' +
@@ -437,7 +438,8 @@
       '<button type="button" class="nx-maps-btn ghost" id="nxLayerBtn" aria-pressed="false">🛰 Satellite</button></div>' +
       "</form>" +
       '<div class="nx-gps-status" id="nxGpsStatus" role="status"><span class="nx-gps-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' +
-      '<span id="nxGpsText">GPS searching · high accuracy</span></div>' +
+      '<span id="nxGpsText">GPS searching · high accuracy</span>' +
+      '<span class="nx-gps-hint">tap GPS / marker to change car</span></div>' +
       '<p class="nx-maps-status" id="nxMapsStatus" role="status">Finding your location…</p>' +
       '<div class="nx-route-summary" id="nxRouteSummary"></div>' +
       '<ol class="nx-steps" id="nxSteps"></ol></aside>' +
@@ -471,6 +473,11 @@
     var dest = null, routeCoords = [], routeSteps = [], routeMeta = null;
     var carMode = false, guidance = false, follow = true, arrived = false, watchId = null, destroyed = false;
     var satellite = false, wakeLock = null, offRouteCount = 0, lastRerouteAt = 0, rerouting = false;
+    var viewLocked = false, gpsRetryTimer = null, gpsRetryMs = 3000, gpsErrorShown = false;
+    var dispMe = null, dispTimer = null;
+    var MARKERS = ["Navigation arrow", "Blue car", "Red car", "GPS dot"];
+    var markerStyle = 0;
+    try { markerStyle = Math.abs(parseInt(localStorage.getItem("nexus2-marker-style") || "0", 10)) % MARKERS.length; } catch (e) {}
     var spoken = {}, lastNextIndex = -1;
     var voiceOn = true;
     try { voiceOn = localStorage.getItem("nexus2-maps-voice") !== "off"; } catch (e) {}
@@ -539,21 +546,31 @@
           '<circle cx="0" cy="-30" r="6" fill="#fff"/></g>';
       }
       if (me) {
-        var m = toScreen(me.lat, me.lon);
+        var shown = dispMe || me;
+        var m = toScreen(shown.lat, shown.lon);
         if (gpsAccuracy != null && isFinite(gpsAccuracy)) {
           var mpp = 156543.03392 * Math.cos(me.lat * Math.PI / 180) / Math.pow(2, zoom);
           var accR = Math.max(14, Math.min(220, gpsAccuracy / Math.max(mpp, 0.01)));
           s += '<circle cx="' + m.x + '" cy="' + m.y + '" r="' + accR.toFixed(1) +
             '" fill="rgba(47,125,246,.10)" stroke="rgba(47,125,246,.35)" stroke-width="1.5"/>';
         }
-        if (carMode) {
-          s += '<g transform="translate(' + m.x + "," + m.y + ") rotate(" + heading + ')">' +
-            '<circle r="21" fill="rgba(47,125,246,.22)"/>' +
-            '<path d="M0 -17 L11 13 L0 7 L-11 13 Z" fill="#2f7df6" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></g>';
+        s += '<g class="nx-me-marker" transform="translate(' + m.x + "," + m.y + ") rotate(" + heading + ')">' +
+          '<circle r="23" fill="rgba(47,125,246,.20)"/>';
+        if (markerStyle === 1 || markerStyle === 2) {
+          var bodyFill = markerStyle === 1 ? "#2563eb" : "#e11d48";
+          s += '<rect x="-11" y="-19" width="22" height="38" rx="8" fill="' + bodyFill + '" stroke="#fff" stroke-width="2.5"/>' +
+            '<rect x="-8" y="-11" width="16" height="13" rx="4" fill="#dbeafe"/>' +
+            '<rect x="-8" y="4" width="16" height="9" rx="3" fill="#93c5fd"/>' +
+            '<rect x="-14" y="-14" width="4" height="9" rx="2" fill="#111827"/><rect x="10" y="-14" width="4" height="9" rx="2" fill="#111827"/>' +
+            '<rect x="-14" y="7" width="4" height="9" rx="2" fill="#111827"/><rect x="10" y="7" width="4" height="9" rx="2" fill="#111827"/>' +
+            '<circle cx="-6" cy="-17" r="2.4" fill="#fef08a"/><circle cx="6" cy="-17" r="2.4" fill="#fef08a"/>';
+        } else if (markerStyle === 3) {
+          s += '<path d="M0 -26 L10 -6 L-10 -6 Z" fill="rgba(47,125,246,.55)"/>' +
+            '<circle r="9" fill="#2f7df6" stroke="#fff" stroke-width="3"/>';
         } else {
-          s += '<circle cx="' + m.x + '" cy="' + m.y + '" r="17" fill="rgba(47,125,246,.22)"/>' +
-            '<circle cx="' + m.x + '" cy="' + m.y + '" r="8.5" fill="#2f7df6" stroke="#fff" stroke-width="3"/>';
+          s += '<path d="M0 -18 L12 14 L0 8 L-12 14 Z" fill="#2f7df6" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>';
         }
+        s += "</g>";
       }
       svg.innerHTML = s;
     }
@@ -567,8 +584,26 @@
 
     /* pan + zoom */
     var drag = null;
+    function cycleMarker() {
+      markerStyle = (markerStyle + 1) % MARKERS.length;
+      try { localStorage.setItem("nexus2-marker-style", String(markerStyle)); } catch (e) {}
+      setStatus("GPS marker: " + MARKERS[markerStyle] + ". Tap the GPS pill or your marker again to change it.");
+      render();
+    }
+    gpsStatus.title = "Tap to change the car / arrow marker";
+    gpsStatus.style.cursor = "pointer";
+    gpsStatus.addEventListener("click", cycleMarker);
     wrap.addEventListener("pointerdown", function (e) {
       if (e.target.closest(".nx-map-ctl")) return;
+      if (me) {
+        var rect = wrap.getBoundingClientRect();
+        var mp = toScreen((dispMe || me).lat, (dispMe || me).lon);
+        if (Math.hypot(e.clientX - rect.left - mp.x, e.clientY - rect.top - mp.y) <= 36) {
+          cycleMarker();
+          return;
+        }
+      }
+      viewLocked = true;
       drag = { x: e.clientX, y: e.clientY, c: project(center.lat, center.lon, zoom) };
       wrap.setPointerCapture(e.pointerId);
       if (carMode && follow) {
@@ -586,13 +621,15 @@
     });
     wrap.addEventListener("wheel", function (e) {
       e.preventDefault();
-      zoom = Math.max(3, Math.min(19, zoom + (e.deltaY < 0 ? 1 : -1)));
+      viewLocked = true;
+      zoom = Math.max(2, Math.min(19, zoom + (e.deltaY < 0 ? 1 : -1)));
       render();
     }, { passive: false });
     body.querySelector("#nxZoomIn").addEventListener("click", function () { zoom = Math.min(19, zoom + 1); render(); });
-    body.querySelector("#nxZoomOut").addEventListener("click", function () { zoom = Math.max(3, zoom - 1); render(); });
+    body.querySelector("#nxZoomOut").addEventListener("click", function () { zoom = Math.max(2, zoom - 1); render(); });
     body.querySelector("#nxRecenter").addEventListener("click", function () {
       follow = true;
+      viewLocked = false;
       if (me) { center = { lat: me.lat, lon: me.lon }; zoom = Math.max(zoom, guidance ? 17 : 15); render(); }
       else locate(true);
     });
@@ -650,7 +687,10 @@
       if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
     }
     function onVisibility() {
-      if (document.visibilityState === "visible" && guidance) requestWakeLock();
+      if (document.visibilityState === "visible") {
+        if (guidance) requestWakeLock();
+        startWatch();
+      }
     }
     document.addEventListener("visibilitychange", onVisibility);
 
@@ -734,7 +774,9 @@
       else if (dist <= 80) speak(label + " now.", "m" + next.index + "-now");
     }
 
-    function onPosition(pos, first) {
+    function onPosition(pos, opts) {
+      opts = opts || {};
+      var first = !!opts.first;
       prevMe = me;
       me = { lat: pos.coords.latitude, lon: pos.coords.longitude };
       gpsAccuracy = pos.coords.accuracy != null && isFinite(pos.coords.accuracy)
@@ -747,15 +789,28 @@
       speedMph = pos.coords.speed != null && !isNaN(pos.coords.speed) && pos.coords.speed >= 0
         ? Math.round(pos.coords.speed * 2.237)
         : (prevMe && pos.timestamp ? speedMph : 0);
+      gpsRetryMs = 3000;
+      gpsErrorShown = false;
+      if (!dispMe) dispMe = { lat: me.lat, lon: me.lon };
+      if (!dispTimer) {
+        dispTimer = setInterval(function () {
+          if (destroyed || !me || !dispMe) return;
+          var dLat = me.lat - dispMe.lat, dLon = me.lon - dispMe.lon;
+          if (Math.abs(dLat) < 1e-7 && Math.abs(dLon) < 1e-7) return;
+          dispMe = { lat: dispMe.lat + dLat * 0.35, lon: dispMe.lon + dLon * 0.35 };
+          if (carMode && follow) center = { lat: dispMe.lat, lon: dispMe.lon };
+          render();
+        }, 60);
+      }
       body.querySelector("#nxSpeed").textContent = speedMph;
       updateGpsUi();
       if (!fromInput.value) fromInput.placeholder = "From — your location";
-      if (first || (carMode && follow)) {
+      if (opts.force || (carMode && follow) || (first && !viewLocked && !dest)) {
         center = { lat: me.lat, lon: me.lon };
-        if (first) zoom = 15;
+        if (opts.force || first) zoom = Math.max(zoom, 15);
         else if (guidance) zoom = Math.max(zoom, 17);
       }
-      if (first && !guidance) {
+      if (first && !guidance && !dest) {
         setStatus("You are here (GPS ±" + Math.round(gpsAccuracy || 0) +
           " m). Type where you want to go, then tap Directions.");
       }
@@ -783,13 +838,13 @@
         render();
         return;
       }
-      setStatus("Finding your location with high-accuracy GPS… allow location if your browser asks.");
+      if (manual) { viewLocked = false; setStatus("Finding your location with high-accuracy GPS… allow location if your browser asks."); }
       navigator.geolocation.getCurrentPosition(
-        function (pos) { onPosition(pos, true); },
+        function (pos) { onPosition(pos, { first: true, force: !!manual }); },
         function (err) {
           gpsAccuracy = null;
           updateGpsUi();
-          setStatus(locationErrorText(err));
+          if (manual || !viewLocked) setStatus(locationErrorText(err));
           render();
         },
         { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
@@ -799,13 +854,30 @@
     body.querySelector("#nxLocateBtn").addEventListener("click", function () { locate(true); });
 
     function startWatch() {
-      if (watchId != null || !navigator.geolocation) return;
+      if (watchId != null || !navigator.geolocation || destroyed) return;
       watchId = navigator.geolocation.watchPosition(
-        function (pos) { onPosition(pos, false); },
+        function (pos) { onPosition(pos, {}); },
         function (err) {
-          setStatus(locationErrorText(err) + (guidance
-            ? " Guidance is paused until GPS returns — drive safely and do not use the phone while moving."
-            : ""));
+          gpsText.textContent = err && err.code === 1
+            ? "GPS blocked · allow location" : "GPS reconnecting · high accuracy";
+          if (guidance || !gpsErrorShown) {
+            gpsErrorShown = true;
+            if (!viewLocked || guidance) setStatus(locationErrorText(err) + (guidance
+              ? " Guidance is paused until GPS returns — drive safely and do not use the phone while moving."
+              : ""));
+          }
+          /* Keep trying to connect: satellite fixes often arrive late,
+             especially indoors or right after permission is granted. */
+          if (err && err.code !== 1 && !gpsRetryTimer) {
+            gpsRetryTimer = setTimeout(function () {
+              gpsRetryTimer = null;
+              if (destroyed) return;
+              if (watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
+              watchId = null;
+              startWatch();
+            }, gpsRetryMs);
+            gpsRetryMs = Math.min(30000, gpsRetryMs * 2);
+          }
         },
         { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
       );
@@ -869,9 +941,43 @@
       return fetch("/api/geocode?q=" + encodeURIComponent(q))
         .then(function (r) { return r.json(); })
         .then(function (d) {
-          if (!d || !d.found) throw new Error("Could not find “" + q + "”. Try adding a city or ZIP.");
-          return { lat: d.lat, lon: d.lon, name: d.name || q };
+          if (!d || !d.found) throw new Error("Could not find “" + q + "”. Try adding a city or country.");
+          return { lat: d.lat, lon: d.lon, name: d.name || q, bbox: d.bbox || null, type: d.type || "" };
         });
+    }
+    function fitBounds(bbox, fallbackZoom) {
+      if (!bbox || bbox.length !== 4 || !wrap.clientWidth) { zoom = fallbackZoom || 12; render(); return; }
+      var south = bbox[0], north = bbox[1], west = bbox[2], east = bbox[3];
+      /* Arctic territories (Canada/Russia) would force a whole-world
+         zoom; frame the populated part instead. */
+      if (north - south > 30) north = south + 30;
+      center = { lat: (south + north) / 2, lon: (west + east) / 2 };
+      for (var z = 17; z >= 2; z--) {
+        var a = project(north, west, z), b = project(south, east, z);
+        if (Math.abs(b.x - a.x) < wrap.clientWidth * 0.9 &&
+            Math.abs(b.y - a.y) < wrap.clientHeight * 0.9) { zoom = z; break; }
+        zoom = z;
+      }
+      render();
+    }
+    function isLargePlace(place) {
+      if (!place) return false;
+      if (place.type === "country" || place.type === "state") return true;
+      return !!(place.bbox && (Math.abs(place.bbox[3] - place.bbox[2]) > 8 ||
+        Math.abs(place.bbox[1] - place.bbox[0]) > 6));
+    }
+    function flyToPlace(place, note) {
+      viewLocked = true;
+      follow = false;
+      dest = place;
+      routeCoords = []; routeSteps = []; routeMeta = null;
+      summary.classList.remove("show");
+      stepsEl.innerHTML = "";
+      turnBanner.classList.remove("show");
+      var fallback = place.type === "country" ? 3 : place.type === "state" ? 6 :
+        (place.type === "city" || place.type === "town") ? 11 : 14;
+      fitBounds(place.bbox, fallback);
+      setStatus(note || ("Here's " + place.name + ". Type a city or address and tap Directions for driving directions."));
     }
     function fmtDist(m) {
       return m >= 1609 ? (m / 1609.34).toFixed(m >= 16093 ? 0 : 1) + " mi"
@@ -904,7 +1010,7 @@
       var lons = routeCoords.map(function (c) { return c[0]; });
       center = { lat: (Math.min.apply(null, lats) + Math.max.apply(null, lats)) / 2,
                  lon: (Math.min.apply(null, lons) + Math.max.apply(null, lons)) / 2 };
-      for (var z = 17; z >= 4; z--) {
+      for (var z = 17; z >= 2; z--) {
         var a = project(Math.max.apply(null, lats), Math.min.apply(null, lons), z);
         var b = project(Math.min.apply(null, lats), Math.max.apply(null, lons), z);
         if (Math.abs(b.x - a.x) < wrap.clientWidth * 0.86 && Math.abs(b.y - a.y) < wrap.clientHeight * 0.86) {
@@ -987,12 +1093,29 @@
       var fromQ = fromInput.value.trim(), toQ = toInput.value.trim();
       if (!toQ) { setStatus("Type where you want to go first."); toInput.focus(); return; }
       setStatus("Looking up places…");
-      var fromP = fromQ ? geocode(fromQ)
-        : me ? Promise.resolve({ lat: me.lat, lon: me.lon, name: "Your location" })
-        : Promise.reject(new Error("Type a starting place, or allow location so Nexus Maps knows where you are."));
-      Promise.all([fromP, geocode(toQ)])
-        .then(function (pair) { return route(pair[0], pair[1]); })
-        .catch(function (err) { setStatus(err.message || "Directions could not load right now."); });
+      geocode(toQ).then(function (to) {
+        /* A whole country/state is a place to fly to, not a driving
+           destination -- show all of it, anywhere in the world. */
+        if (isLargePlace(to) && !fromQ) { flyToPlace(to); return null; }
+        var fromP = fromQ ? geocode(fromQ)
+          : me ? Promise.resolve({ lat: me.lat, lon: me.lon, name: "Your location" })
+          : null;
+        if (!fromP) { flyToPlace(to); return null; }
+        return fromP.then(function (from) {
+          return route(from, to).catch(function (err) {
+            flyToPlace(to, "Here's " + to.name + ". " +
+              (err.message || "No driving route there") +
+              " — you can still explore it, or type a closer city/address.");
+          });
+        });
+      }).catch(function (err) { setStatus(err.message || "Directions could not load right now."); });
+    });
+    body.querySelector("#nxGoBtn").addEventListener("click", function () {
+      var q = toInput.value.trim() || fromInput.value.trim();
+      if (!q) { setStatus("Type a place — a city, country, landmark, anywhere in the world."); toInput.focus(); return; }
+      setStatus("Flying to " + q + "…");
+      geocode(q).then(function (place) { flyToPlace(place); })
+        .catch(function (err) { setStatus(err.message || "Could not find that place."); });
     });
     body.querySelector("#nxSwap").addEventListener("click", function () {
       var t = fromInput.value;
@@ -1001,16 +1124,20 @@
     });
 
     updateGpsUi();
-    /* Auto-request location as soon as Nexus Maps opens (browser prompt),
-       and again whenever the window is reopened/restored. */
+    /* Auto-request location as soon as Nexus Maps opens (browser prompt)
+       and keep a live GPS watch running so the marker connects and
+       moves with you. It never steals the view from a searched place. */
     locate(false);
-    if (rec) rec.onFocus = function () { if (!guidance) locate(false); };
+    startWatch();
+    if (rec) rec.onFocus = function () { startWatch(); render(); };
     setTimeout(function () { toInput.focus(); }, 350);
 
     return function cleanup() {
       destroyed = true;
       guidance = false;
       carMode = false;
+      if (gpsRetryTimer) clearTimeout(gpsRetryTimer);
+      if (dispTimer) clearInterval(dispTimer);
       if (watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
       document.removeEventListener("visibilitychange", onVisibility);
       releaseWakeLock();

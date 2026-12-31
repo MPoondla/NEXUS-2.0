@@ -113,6 +113,7 @@ body.nx-win-open{overflow:hidden}
 .nx-car-hud .speed{font-size:26px;font-weight:850;line-height:1}
 .nx-car-hud small{display:block;opacity:.75;font-size:11px}
 /* Live guidance: GPS status, next-turn banner, active step */
+.nx-gps-hint{margin-left:auto;font-size:11px;opacity:.65;font-weight:650}
 .nx-gps-status{display:flex;align-items:center;gap:9px;margin-top:12px;padding:9px 12px;border-radius:999px;
   background:#eef7ff;border:1px solid #cfe6ff;color:#14532d;font-size:13px;font-weight:750}
 .nx-gps-bars{display:inline-flex;align-items:flex-end;gap:2.5px;height:16px}

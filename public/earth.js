@@ -218,6 +218,11 @@
     var mapZoom = 3;
     var dayNight = true, spin = true, grid = false;
     var me = null, markers = [], selected = null;
+    var userTarget = false, followingMe = false, watchId = null, gpsRetryTimer = null, gpsRetryMs = 3000;
+    var heading = 0, prevMe = null;
+    var MARKERS = ["Navigation arrow", "Blue car", "Red car", "GPS dot"];
+    var markerStyle = 0;
+    try { markerStyle = Math.abs(parseInt(localStorage.getItem("nexus2-marker-style") || "0", 10)) % MARKERS.length; } catch (e) {}
     var destroyed = false, raf = 0, lastT = 0, idleSince = 0;
     var velLon = 0, velLat = 0, flyAnim = null;
     var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -512,9 +517,19 @@
         b.style.left = x + "px";
         b.style.top = y + "px";
         b.setAttribute("aria-label", pin.name || fmtCoord(pin.lat, pin.lon));
-        b.innerHTML = "<i></i><span>" + esc(pin.name || fmtCoord(pin.lat, pin.lon)) + "</span>";
+        if (pin.me && markerStyle === 1) b.innerHTML = '<i class="car blue">🚙</i><span>You are here · tap to change car</span>';
+        else if (pin.me && markerStyle === 2) b.innerHTML = '<i class="car red">🚗</i><span>You are here · tap to change car</span>';
+        else if (pin.me && markerStyle === 0) b.innerHTML = '<i class="arrow" style="transform:rotate(' + heading + 'deg)">➤</i><span>You are here · tap to change car</span>';
+        else b.innerHTML = "<i></i><span>" + esc(pin.name || fmtCoord(pin.lat, pin.lon)) + "</span>";
         b.addEventListener("click", function (e) {
           e.stopPropagation();
+          if (pin.me) {
+            markerStyle = (markerStyle + 1) % MARKERS.length;
+            try { localStorage.setItem("nexus2-marker-style", String(markerStyle)); } catch (err) {}
+            setStatus("GPS marker: " + MARKERS[markerStyle] + ". Tap your marker again to change it.");
+            renderMarkers();
+            return;
+          }
           selectPin(pin, true);
         });
         markersEl.appendChild(b);
@@ -583,6 +598,12 @@
       updateCoords();
     }
 
+    function stopSpin() {
+      if (!spin) return;
+      spin = false;
+      var b = body.querySelector("#nxEarthSpin");
+      if (b) b.setAttribute("aria-pressed", "false");
+    }
     /* ---------- fly-to ---------- */
     function flyTo(lat, lon, opts) {
       opts = opts || {};
@@ -659,6 +680,7 @@
     body.querySelectorAll("[data-preset]").forEach(function (b) {
       b.addEventListener("click", function () {
         var p = PRESETS[Number(b.getAttribute("data-preset"))];
+        userTarget = true; followingMe = false; stopSpin();
         var pin = addMarker(p[1], p[2], p[0]);
         if (mode === "map") mapZoom = Math.max(mapZoom, 5);
         flyTo(p[1], p[2], { zoom: mode === "globe" ? Math.max(globeZoom, 1.15) : mapZoom });
@@ -681,15 +703,70 @@
             setStatus("Could not find “" + q + "”. Try adding a city or country.");
             return;
           }
+          userTarget = true; followingMe = false; stopSpin();
           var pin = addMarker(d.lat, d.lon, d.name || q);
-          flyTo(d.lat, d.lon, { zoom: mode === "globe" ? 1.5 : Math.max(mapZoom, 10) });
+          var span = d.bbox ? Math.max(Math.abs(d.bbox[3] - d.bbox[2]), Math.abs(d.bbox[1] - d.bbox[0])) : 0;
+          var globeZ = span > 60 ? 0.72 : span > 30 ? 0.88 : span > 12 ? 1.05 :
+            span > 4 ? 1.3 : span > 1 ? 1.55 : 1.75;
+          var mapZ = span > 0
+            ? Math.max(2, Math.min(16, Math.floor(Math.log2(360 / span)) + 1))
+            : (d.type === "country" ? 3 : 12);
+          flyTo(d.lat, d.lon, { zoom: mode === "globe" ? globeZ : mapZ });
           selectPin(pin, true);
-          setStatus("Found " + (d.name || q) + " — tap Zoom to street level to go all the way down.");
+          setStatus("Here's " + (d.name || q) + " — scroll to zoom, or tap Zoom to street level to go all the way down.");
         })
         .catch(function () {
           if (!destroyed) setStatus("Place search could not load right now — check your connection and try again.");
         });
     });
+    function onEarthPosition(pos, manual) {
+      if (destroyed) return;
+      prevMe = me;
+      me = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+      if (pos.coords.heading != null && !isNaN(pos.coords.heading) && pos.coords.heading >= 0) {
+        heading = pos.coords.heading;
+      } else if (prevMe) {
+        var dLat = me.lat - prevMe.lat, dLon = (me.lon - prevMe.lon) * Math.cos(me.lat * Math.PI / 180);
+        if (Math.hypot(dLat, dLon) > 0.00008) heading = (Math.atan2(dLon, dLat) * 180 / Math.PI + 360) % 360;
+      }
+      gpsRetryMs = 3000;
+      if (manual) {
+        userTarget = false;
+        followingMe = true;
+        stopSpin();
+        flyTo(me.lat, me.lon, { zoom: mode === "globe" ? 1.35 : Math.max(mapZoom, 12) });
+        selectPin({ lat: me.lat, lon: me.lon, name: "You are here", me: true }, true);
+        setStatus("You are here — " + fmtCoord(me.lat, me.lon) +
+          (pos.coords.accuracy ? " (GPS ±" + Math.round(pos.coords.accuracy) + " m)" : "") +
+          ". Nexus Earth follows your live GPS; tap your marker to change the car/arrow.");
+      } else if (followingMe && !userTarget) {
+        centerLat = clamp(me.lat, -85, 85);
+        centerLon = normLon(me.lon);
+      }
+      /* Auto-location never steals the view from a searched place. */
+      renderMarkers();
+    }
+    function startEarthWatch() {
+      if (watchId != null || !navigator.geolocation || destroyed) return;
+      watchId = navigator.geolocation.watchPosition(
+        function (pos) { onEarthPosition(pos, false); },
+        function (err) {
+          if (!userTarget) setStatus(err && err.code === 1
+            ? "Location permission was denied, so Nexus Earth cannot show where you are. Allow location for this site, then tap ◎. Search and exploring still work."
+            : "GPS reconnecting — weak satellite signal right now. Search still works anywhere in the world.");
+          if (err && err.code !== 1 && !gpsRetryTimer) {
+            gpsRetryTimer = setTimeout(function () {
+              gpsRetryTimer = null;
+              if (destroyed) return;
+              if (watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
+              watchId = null;
+              startEarthWatch();
+            }, gpsRetryMs);
+            gpsRetryMs = Math.min(30000, gpsRetryMs * 2);
+          }
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+    }
     function locate(manual) {
       if (!navigator.geolocation) {
         setStatus("Location is not available in this browser. Search a place or click the globe instead.");
@@ -697,19 +774,15 @@
       }
       if (manual) setStatus("Finding your location… allow location if your browser asks.");
       navigator.geolocation.getCurrentPosition(function (pos) {
-        if (destroyed) return;
-        me = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-        flyTo(me.lat, me.lon, { zoom: mode === "globe" ? 1.35 : Math.max(mapZoom, 12) });
-        selectPin({ lat: me.lat, lon: me.lon, name: "You are here", me: true }, true);
-        setStatus("You are here — " + fmtCoord(me.lat, me.lon) +
-          (pos.coords.accuracy ? " (GPS ±" + Math.round(pos.coords.accuracy) + " m)" : "") + ".");
-        renderMarkers();
+        onEarthPosition(pos, manual);
+        startEarthWatch();
       }, function (err) {
         if (destroyed) return;
-        setStatus(err && err.code === 1
+        if (manual || !userTarget) setStatus(err && err.code === 1
           ? "Location permission was denied, so Nexus Earth cannot show where you are. Allow location for this site, then tap ◎. Search and exploring still work."
           : "Your position is unavailable right now (weak GPS signal). Search a place or tap ◎ to try again.");
-      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+        startEarthWatch();
+      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
     }
     body.querySelector("#nxEarthLocate").addEventListener("click", function () { locate(true); });
 
@@ -919,6 +992,8 @@
 
     return function cleanup() {
       destroyed = true;
+      if (gpsRetryTimer) clearTimeout(gpsRetryTimer);
+      if (watchId != null && navigator.geolocation) navigator.geolocation.clearWatch(watchId);
       cancelAnimationFrame(raf);
       if (resizeObs) resizeObs.disconnect();
     };

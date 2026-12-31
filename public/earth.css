@@ -43,6 +43,8 @@
   background:none;border:0;padding:0;font:inherit;text-align:center;filter:drop-shadow(0 4px 8px rgba(0,0,0,.55))}
 .nx-earth-pin i{display:block;width:18px;height:18px;margin:0 auto;border-radius:50% 50% 50% 0;
   transform:rotate(-45deg);background:linear-gradient(135deg,#ff4d6d,#e11d48);border:2.5px solid #fff}
+.nx-earth-pin.me i.car,.nx-earth-pin.me i.arrow{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.92);border:2.5px solid #2f7df6;font-size:20px;font-style:normal;box-shadow:0 0 0 7px rgba(47,125,246,.30)}
+.nx-earth-pin.me i.arrow{color:#2f7df6;font-size:19px}
 .nx-earth-pin.me i{border-radius:50%;transform:none;width:16px;height:16px;
   background:#2f7df6;box-shadow:0 0 0 7px rgba(47,125,246,.30)}
 .nx-earth-pin span{display:none;margin-top:5px;padding:3px 9px;border-radius:999px;white-space:nowrap;
