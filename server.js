@@ -35,7 +35,7 @@ function headers(res, type, extra = {}) {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(self), microphone=(self), geolocation=(self)",
-    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://widgets.tradingview-widget.com; style-src 'self' 'unsafe-inline' https://widgets.tradingview-widget.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss://*.tradingview.com wss://*.tradingview-widget.com; frame-src 'self' data: blob: https:; font-src 'self' data: https://widgets.tradingview-widget.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors " + (extra.frameAncestors || "'self'"),
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://widgets.tradingview-widget.com; style-src 'self' 'unsafe-inline' https://widgets.tradingview-widget.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: ws: wss: wss://*.tradingview.com wss://*.tradingview-widget.com; frame-src 'self' data: blob: https:; font-src 'self' data: https://widgets.tradingview-widget.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors " + (extra.frameAncestors || "'self'"),
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     "X-Permitted-Cross-Domain-Policies": "none",
     "Cache-Control": extra.cache || "no-store",
@@ -173,7 +173,9 @@ function setCookie(req, res, name, value, maxAgeSec) {
   const prev = res.getHeader("Set-Cookie");
   res.setHeader("Set-Cookie", prev ? [].concat(prev, parts.join("; ")) : parts.join("; "));
 }
-const sessionOf = (req) => passwordOk() ? verify(cookies(req).nexus2_session, env("NEXUS_PASSWORD")) : null;
+/* Optional account session (name only, NO site password). Signed with the
+   account secret; legacy sessions signed with NEXUS_PASSWORD still verify. */
+const sessionOf = (req) => verify(cookies(req).nexus2_session, accountSecret()) || (passwordOk() ? verify(cookies(req).nexus2_session, env("NEXUS_PASSWORD")) : null);
 const adminOf = (req) => adminOk() ? verify(cookies(req).nexus2_admin, env("NEXUS_ADMIN_PASSWORD")) : null;
 function secretEquals(given, expected) {
   const a = crypto.createHash("sha256").update(String(given || "").trim()).digest();
@@ -198,13 +200,11 @@ function writeStore(name, value) {
    the allowlists below; everything else stays sign-in/admin locked. */
 function settingsStore() { const s = readStore("settings.json", {}); return (s && typeof s === "object" && !Array.isArray(s)) ? s : {}; }
 function guestModeState() {
-  const e = env("NEXUS_GUEST_MODE").toLowerCase();
-  if (["off", "0", "false", "no"].includes(e)) return { enabled: false, source: "env" };
-  if (["on", "1", "true", "yes"].includes(e)) return { enabled: true, source: "env" };
-  const s = settingsStore();
-  return { enabled: s.guestMode !== false, source: typeof s.guestMode === "boolean" ? "settings" : "default" };
+  /* Open entry: guests always enter directly, no site password gate.
+     Optional sign-in only adds a name + AI model picker. */
+  return { enabled: true, source: "open" };
 }
-const GUEST_PAGES = new Set(["/", "/embed", "/standalone", "/ai", "/download", "/offline", "/game", "/games", "/search", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/story", "/developers", "/stocks", "/view"]);
+const GUEST_PAGES = new Set(["/", "/embed", "/standalone", "/ai", "/messages", "/download", "/offline", "/game", "/games", "/search", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/story", "/developers", "/stocks", "/view"]);
 function guestPageAllowed(p) { return GUEST_PAGES.has(p); }
 /* Explicit guest flagship allowlist — never a /api/flagship/* wildcard,
    so a future owner-only flagship endpoint cannot leak to guests. */
@@ -213,6 +213,7 @@ const GUEST_FLAGSHIP_API = new Set(["/api/flagship/ai-json", "/api/flagship/reso
   "/api/flagship/presence", "/api/flagship/ghost", "/api/flagship/ghost/report"]);
 function guestApiAllowed(p) {
   if (["/api/me", "/api/search", "/api/search-index/status", "/api/reader", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/ai/models", "/api/image", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon", "/api/geocode"].includes(p)) return true;
+  if (p.startsWith("/api/messages/")) return true; /* Nexus Messages: own account auth, checked in handler */
   return GUEST_FLAGSHIP_API.has(p);
 }
 /* Aggregate-only analytics: counts + hashed-IP-per-day uniques. No tracking
@@ -248,6 +249,505 @@ function audit(action, detail = "") {
   const log = readStore("audit.json", []);
   log.unshift({ at: new Date().toISOString(), action, detail: clip(detail, 300) });
   writeStore("audit.json", log.slice(0, 300));
+}
+
+/* ================= Nexus Messages (texting network) =================
+   User-to-user messages INSIDE Nexus accounts only -- not SMS, no phone
+   numbers. Each person creates their own Nexus username + password
+   (scrypt-hashed, never stored plain). Only the two participants can read
+   a conversation. Realtime via a dependency-free WebSocket signaling
+   server (RFC 6455 upgrade implemented below), with SSE + polling
+   fallback. Storage is the
+   same data dir as the rest of Nexus: on Render Free it can reset when the
+   instance restarts/redeploys, and the UI says so honestly. */
+function accountSecret() {
+  const fromEnv = env("NEXUS_ACCOUNT_SECRET") || env("NEXUS_PASSWORD") || env("NEXUS_ADMIN_PASSWORD");
+  if (fromEnv.length >= 12) return fromEnv;
+  let st = readStore("account-secret.json", null);
+  if (!st || !st.secret) { st = { secret: crypto.randomBytes(32).toString("hex") }; writeStore("account-secret.json", st); }
+  return st.secret;
+}
+function accountsStore() { const d = readStore("accounts.json", { users: [] }); if (!Array.isArray(d.users)) d.users = []; return d; }
+function saveAccounts(d) { d.users = d.users.slice(-5000); writeStore("accounts.json", d); }
+function messagesStore() {
+  const d = readStore("messages.json", { messages: [], blocks: [] });
+  if (!Array.isArray(d.messages)) d.messages = [];
+  if (!Array.isArray(d.blocks)) d.blocks = [];
+  return d;
+}
+function saveMessages(d) { d.messages = d.messages.slice(-20000); d.blocks = d.blocks.slice(-5000); writeStore("messages.json", d); }
+const normUsername = (v) => String(v || "").trim().toLowerCase().replace(/^@/, "");
+const validUsername = (v) => /^[a-z0-9_.-]{3,24}$/.test(v);
+function hashAccountPassword(password, salt) {
+  return crypto.scryptSync(String(password), salt, 64, { N: 16384, r: 8, p: 1 }).toString("hex");
+}
+function accountOf(req) {
+  const tok = verify(cookies(req).nexus2_account, accountSecret());
+  if (!tok || !tok.uid) return null;
+  return accountsStore().users.find((x) => x.id === tok.uid) || null;
+}
+function setAccountCookie(req, res, user) {
+  setCookie(req, res, "nexus2_account",
+    sign({ uid: user.id, username: user.username, exp: Date.now() + 30 * 864e5 }, accountSecret()), 30 * 86400);
+}
+const msgSubscribers = new Map(); // userId -> Set<res> (SSE fallback)
+const msgWsClients = new Map(); // userId -> Set<conn> (WebSocket signaling)
+const msgTyping = new Map(); // "fromId>toId" -> expiresAt
+const callSignals = new Map(); // userId -> [{id,from,type,payload,at}] polling fallback, 2-min TTL
+function queueCallSignal(userId, item) {
+  const now = Date.now();
+  const list = (callSignals.get(userId) || []).filter((x) => now - x.at < 120000);
+  list.push(item); callSignals.set(userId, list.slice(-80));
+}
+function msgOnline(userId) {
+  const sse = msgSubscribers.get(userId), ws = msgWsClients.get(userId);
+  return !!((sse && sse.size) || (ws && ws.size));
+}
+/* Free STUN servers help browsers discover their public (reflexive)
+   address so WebRTC can get past standard home routers. STUN is not a
+   relay: media still flows peer-to-peer. An optional TURN relay can be
+   configured later with NEXUS_TURN_URLS (comma-separated turn:/turns:
+   URLs) + NEXUS_TURN_USERNAME + NEXUS_TURN_CREDENTIAL in Render
+   Environment; credentials are only handed to signed-in Messages
+   accounts via /api/messages/rtc-config. */
+const FREE_STUN_SERVERS = [
+  "stun:stun.l.google.com:19302",
+  "stun:stun1.l.google.com:19302",
+  "stun:stun2.l.google.com:19302",
+  "stun:stun.cloudflare.com:3478",
+  "stun:global.stun.twilio.com:3478",
+];
+function rtcIceServers() {
+  const servers = [{ urls: [...FREE_STUN_SERVERS] }];
+  const turnUrls = env("NEXUS_TURN_URLS").split(",").map((x) => x.trim())
+    .filter((x) => /^turns?:/i.test(x)).slice(0, 4);
+  if (turnUrls.length) {
+    const turn = { urls: turnUrls };
+    if (env("NEXUS_TURN_USERNAME")) turn.username = env("NEXUS_TURN_USERNAME");
+    if (env("NEXUS_TURN_CREDENTIAL")) turn.credential = env("NEXUS_TURN_CREDENTIAL");
+    servers.push(turn);
+  }
+  return servers;
+}
+const turnConfigured = () => env("NEXUS_TURN_URLS").split(",").some((x) => /^turns?:/i.test(x.trim()));
+function findAccount(ref) {
+  const users = accountsStore().users;
+  return users.find((x) => x.id === ref) || users.find((x) => x.username === normUsername(ref)) || null;
+}
+function publicAccount(u, viewerId) {
+  if (!u) return null;
+  return { id: u.id, username: u.username, displayName: u.displayName || u.username,
+    online: msgOnline(u.id), lastSeenAt: u.lastSeenAt || null,
+    ...(viewerId === u.id ? { discoverable: u.discoverable !== false, createdAt: u.createdAt } : {}) };
+}
+function emitMessageEvent(userId, event, data) {
+  const set = msgSubscribers.get(userId);
+  if (set && set.size) {
+    const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const res of [...set]) { try { res.write(payload); } catch { set.delete(res); } }
+  }
+  const wsSet = msgWsClients.get(userId);
+  if (wsSet && wsSet.size)
+    for (const conn of [...wsSet]) wsSendJson(conn, { event, data });
+}
+/* Shared WebRTC signaling relay for HTTP POST and WebSocket transports.
+   Only connection details (ring/offer/answer/ICE/accept/reject/busy/end)
+   pass through this middleman; audio/video itself is peer-to-peer. */
+const CALL_SIGNAL_TYPES = new Set(["ring", "offer", "answer", "ice", "accept", "reject", "busy", "end"]);
+function relayCallSignal(me, other, body) {
+  if (!other || other.id === me.id) return { status: 404, error: "That Nexus user was not found." };
+  const type = String(body?.type || "");
+  if (!CALL_SIGNAL_TYPES.has(type)) return { status: 400, error: "Unknown call signal." };
+  const payload = body.payload && typeof body.payload === "object" && !Array.isArray(body.payload) ? body.payload : {};
+  let payloadJson = "";
+  try { payloadJson = JSON.stringify(payload); } catch { return { status: 400, error: "Bad call signal payload." }; }
+  if (payloadJson.length > 110000) return { status: 413, error: "Call signal too large." };
+  const store = messagesStore();
+  if (store.blocks.some((b) => b.from === other.id && b.to === me.id))
+    return { status: 403, error: "You cannot call this person." };
+  if (store.blocks.some((b) => b.from === me.id && b.to === other.id))
+    return { status: 403, error: "You blocked this person. Unblock them to call." };
+  const item = { id: id(), type, callId: clip(String(body.callId || ""), 80),
+    video: !!body.video, payload, at: Date.now(), from: publicAccount(me, other.id) };
+  queueCallSignal(other.id, item); // polling fallback copy, 2-min TTL
+  emitMessageEvent(other.id, "call", item); // WebSocket first, SSE too
+  return { ok: true, online: msgOnline(other.id), item };
+}
+
+/* ================= WebSocket signaling server (no dependencies) =================
+   RFC 6455 implemented directly on the HTTP upgrade: Render terminates
+   TLS and forwards the upgrade, so browsers connect with wss:// on the
+   same origin -- no Socket.io, no extra service, no npm packages.
+   Auth is the same Nexus Messages account cookie; cross-site origins
+   are rejected. SSE (/api/messages/events) and polling stay as
+   fallbacks if a network blocks WebSockets. */
+const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const WS_MAX_MESSAGE = 128 * 1024; // SDP offers fit comfortably
+function wsAcceptKey(key) {
+  return crypto.createHash("sha1").update(String(key) + WS_GUID).digest("base64");
+}
+function wsEncodeFrame(opcode, payload) {
+  const data = Buffer.isBuffer(payload) ? payload : Buffer.from(String(payload));
+  let header;
+  if (data.length < 126) { header = Buffer.alloc(2); header[1] = data.length; }
+  else if (data.length < 65536) { header = Buffer.alloc(4); header[1] = 126; header.writeUInt16BE(data.length, 2); }
+  else { header = Buffer.alloc(10); header[1] = 127; header.writeBigUInt64BE(BigInt(data.length), 2); }
+  header[0] = 0x80 | opcode;
+  return Buffer.concat([header, data]);
+}
+function wsSendJson(conn, obj) {
+  if (!conn || conn.closed || conn.socket.destroyed) return false;
+  if (conn.socket.writableLength > 1024 * 1024) { try { conn.socket.destroy(); } catch {} return false; }
+  try { conn.socket.write(wsEncodeFrame(0x1, JSON.stringify(obj))); return true; }
+  catch { return false; }
+}
+function wsClose(conn, code = 1000, reason = "") {
+  if (!conn || conn.closed) return;
+  conn.closed = true;
+  try {
+    const body = Buffer.alloc(2 + Buffer.byteLength(reason));
+    body.writeUInt16BE(code, 0); body.write(reason, 2);
+    conn.socket.end(wsEncodeFrame(0x8, body));
+  } catch { try { conn.socket.destroy(); } catch {} }
+}
+function closeMsgWsClients(userId) {
+  const set = msgWsClients.get(userId);
+  if (set) for (const conn of [...set]) wsClose(conn, 1000, "signed out");
+}
+function handleMessagesWsUpgrade(req, socket, head) {
+  const deny = (status, text) => {
+    try { socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); }
+    catch { try { socket.destroy(); } catch {} }
+  };
+  let u;
+  try { u = new URL(req.url, "http://localhost"); } catch { return deny(400, "Bad Request"); }
+  if (u.pathname !== "/api/messages/ws") return deny(404, "Not Found");
+  const blockedFor = abuseBlocked(req);
+  if (blockedFor) return deny(429, "Too Many Requests");
+  const origin = String(req.headers.origin || "");
+  if (origin) {
+    let originHost = ""; try { originHost = new URL(origin).host; } catch { originHost = "invalid"; }
+    if (originHost !== String(req.headers.host || "")) { noteAbuse(req, "ws_csrf_origin"); return deny(403, "Forbidden"); }
+  }
+  const key = String(req.headers["sec-websocket-key"] || "");
+  let keyBytes = null;
+  try { keyBytes = Buffer.from(key, "base64"); } catch {}
+  if (String(req.headers.upgrade || "").toLowerCase() !== "websocket" ||
+      !String(req.headers.connection || "").toLowerCase().includes("upgrade") ||
+      String(req.headers["sec-websocket-version"] || "") !== "13" ||
+      !keyBytes || keyBytes.length !== 16)
+    return deny(400, "Bad Request");
+  const me = accountOf(req);
+  if (!me) return deny(401, "Unauthorized");
+  const existing = msgWsClients.get(me.id);
+  if (existing && existing.size >= 8) return deny(429, "Too Many Requests");
+
+  socket.write(
+    "HTTP/1.1 101 Switching Protocols\r\n" +
+    "Upgrade: websocket\r\n" +
+    "Connection: Upgrade\r\n" +
+    `Sec-WebSocket-Accept: ${wsAcceptKey(key)}\r\n\r\n`);
+  socket.setNoDelay(true);
+  const conn = { socket, userId: me.id, buffer: Buffer.alloc(0), fragments: [],
+    fragmentBytes: 0, closed: false, lastPongAt: Date.now(), signalWindow: [] };
+  if (!msgWsClients.has(me.id)) msgWsClients.set(me.id, new Set());
+  msgWsClients.get(me.id).add(conn);
+  touchAccount(me);
+  wsSendJson(conn, { event: "ready", data: { user: publicAccount(me, me.id),
+    transport: "websocket", now: Date.now() } });
+
+  const heartbeat = setInterval(() => {
+    if (conn.closed) return;
+    if (Date.now() - conn.lastPongAt > 70000) { try { socket.destroy(); } catch {} return; }
+    try { socket.write(wsEncodeFrame(0x9, Buffer.from("nexus"))); } catch {}
+  }, 25000);
+  const cleanup = () => {
+    clearInterval(heartbeat); conn.closed = true;
+    const set = msgWsClients.get(me.id);
+    if (set) { set.delete(conn); if (!set.size) msgWsClients.delete(me.id); }
+  };
+  socket.on("close", cleanup);
+  socket.on("error", cleanup);
+
+  const onTextMessage = (text) => {
+    let msg;
+    try { msg = JSON.parse(text); } catch { return wsClose(conn, 1007, "bad json"); }
+    if (!msg || typeof msg !== "object") return;
+    if (msg.kind === "ping") { wsSendJson(conn, { kind: "pong", at: Date.now() }); return; }
+    if (msg.kind === "typing") {
+      const other = findAccount(msg.to || "");
+      if (!other || other.id === me.id) return;
+      const typing = msg.typing !== false;
+      if (typing) msgTyping.set(me.id + ">" + other.id, Date.now() + 6000);
+      else msgTyping.delete(me.id + ">" + other.id);
+      emitMessageEvent(other.id, "typing", { from: publicAccount(me, other.id), typing });
+      return;
+    }
+    if (msg.kind !== "call-signal") {
+      wsSendJson(conn, { kind: "error", ackId: clip(String(msg.ackId || ""), 80), error: "Unknown message kind." });
+      return;
+    }
+    const now = Date.now();
+    conn.signalWindow = conn.signalWindow.filter((t) => now - t < 60000);
+    if (conn.signalWindow.length >= 240 || rateLimited(req, "msg-call-signal", 240, 60000)) {
+      wsSendJson(conn, { kind: "ack", ackId: clip(String(msg.ackId || ""), 80),
+        ok: false, status: 429, error: "Call signaling rate limit." });
+      return;
+    }
+    conn.signalWindow.push(now);
+    const other = findAccount(msg.to || "");
+    const result = relayCallSignal(me, other, msg);
+    wsSendJson(conn, { kind: "ack", ackId: clip(String(msg.ackId || ""), 80),
+      ok: !!result.ok, online: !!result.online, status: result.status || 200,
+      ...(result.error ? { error: result.error } : {}) });
+  };
+
+  const onData = (chunk) => {
+    conn.buffer = conn.buffer.length ? Buffer.concat([conn.buffer, chunk]) : chunk;
+    for (;;) {
+      const buf = conn.buffer;
+      if (buf.length < 2) return;
+      const fin = !!(buf[0] & 0x80), rsv = buf[0] & 0x70, opcode = buf[0] & 0x0f;
+      const masked = !!(buf[1] & 0x80);
+      let len = buf[1] & 0x7f, offset = 2;
+      if (len === 126) { if (buf.length < offset + 2) return; len = buf.readUInt16BE(offset); offset += 2; }
+      else if (len === 127) {
+        if (buf.length < offset + 8) return;
+        const big = buf.readBigUInt64BE(offset); offset += 8;
+        if (big > BigInt(WS_MAX_MESSAGE)) return wsClose(conn, 1009, "message too large");
+        len = Number(big);
+      }
+      if (rsv || !masked) return wsClose(conn, 1002, "protocol error"); // clients must mask
+      if (opcode >= 0x8 && (!fin || len > 125)) return wsClose(conn, 1002, "bad control frame");
+      if (len > WS_MAX_MESSAGE) return wsClose(conn, 1009, "message too large");
+      if (buf.length < offset + 4 + len) return;
+      const mask = buf.subarray(offset, offset + 4); offset += 4;
+      const payload = Buffer.from(buf.subarray(offset, offset + len));
+      for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i & 3];
+      conn.buffer = buf.subarray(offset + len);
+      if (opcode === 0x9) { try { socket.write(wsEncodeFrame(0xA, payload)); } catch {} continue; }
+      if (opcode === 0xA) { conn.lastPongAt = Date.now(); continue; }
+      if (opcode === 0x8) { wsClose(conn, 1000); return; }
+      if (opcode === 0x2) return wsClose(conn, 1003, "text only");
+      if (opcode === 0x1 || opcode === 0x0) {
+        conn.fragments.push(payload); conn.fragmentBytes += payload.length;
+        if (conn.fragmentBytes > WS_MAX_MESSAGE) return wsClose(conn, 1009, "message too large");
+        if (!fin) continue;
+        const text = Buffer.concat(conn.fragments).toString("utf8");
+        conn.fragments = []; conn.fragmentBytes = 0;
+        onTextMessage(text);
+        if (conn.closed) return;
+        continue;
+      }
+      return wsClose(conn, 1002, "bad opcode");
+    }
+  };
+  socket.on("data", onData);
+  if (head && head.length) onData(head);
+}
+function touchAccount(user) {
+  user.lastSeenAt = new Date().toISOString();
+  const d = accountsStore(); const i = d.users.findIndex((x) => x.id === user.id);
+  if (i >= 0) { d.users[i].lastSeenAt = user.lastSeenAt; saveAccounts(d); }
+}
+async function handleMessagesApi(req, res, u, p) {
+  const me = accountOf(req);
+  const needMe = () => { if (!me) { json(res, 401, { error: "Sign in to Nexus Messages first.", code: "messages_signin" }); return false; } return true; };
+  if (p === "/api/messages/me" && req.method === "GET")
+    return json(res, 200, { user: publicAccount(me, me?.id), note: "Nexus Messages is inside Nexus only — not SMS. Free-host storage can reset on restart." });
+  if (p === "/api/messages/register" && req.method === "POST") {
+    if (rateLimited(req, "msg-register", 5, 60 * 60000)) return abuse429(res, 600, "Too many account creations. Wait a while.");
+    const body = await readJson(req, 10000);
+    const username = normUsername(body.username);
+    const displayName = clip(String(body.displayName || username).replace(/[<>]/g, "").trim(), 40) || username;
+    const password = String(body.password || "");
+    if (!validUsername(username)) return json(res, 400, { error: "Username must be 3-24 characters: letters, numbers, _ . -" });
+    if (["nexus", "admin", "system", "support", "guest", "ai"].includes(username)) return json(res, 400, { error: "That username is reserved." });
+    if (password.length < 8) return json(res, 400, { error: "Password must be at least 8 characters. It is only for Nexus Messages — do not reuse an important password." });
+    const d = accountsStore();
+    if (d.users.some((x) => x.username === username)) return json(res, 409, { error: "That username is taken. Try another, or sign in." });
+    const salt = crypto.randomBytes(16).toString("hex");
+    const user = { id: id(), username, displayName, salt, hash: hashAccountPassword(password, salt),
+      discoverable: body.discoverable !== false, createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString() };
+    d.users.push(user); saveAccounts(d); setAccountCookie(req, res, user);
+    audit("messages_register", username);
+    return json(res, 201, { ok: true, user: publicAccount(user, user.id) });
+  }
+  if (p === "/api/messages/login" && req.method === "POST") {
+    if (rateLimited(req, "msg-login", 10, 5 * 60000)) return abuse429(res, 300, "Too many sign-in tries. Wait a few minutes.");
+    const body = await readJson(req, 10000);
+    const username = normUsername(body.username);
+    const user = accountsStore().users.find((x) => x.username === username);
+    const ok = user && crypto.timingSafeEqual(
+      Buffer.from(hashAccountPassword(String(body.password || ""), user.salt), "hex"),
+      Buffer.from(user.hash, "hex"));
+    if (!ok) { noteAbuse(req, "messages_login_failed"); await new Promise((r) => setTimeout(r, 900));
+      return json(res, 401, { error: "Wrong username or password." }); }
+    setAccountCookie(req, res, user); touchAccount(user);
+    return json(res, 200, { ok: true, user: publicAccount(user, user.id) });
+  }
+  if (p === "/api/messages/logout" && req.method === "POST") {
+    if (me) closeMsgWsClients(me.id);
+    setCookie(req, res, "nexus2_account", "", 0);
+    return json(res, 200, { ok: true });
+  }
+  if (!needMe()) return;
+  const usersById = () => new Map(accountsStore().users.map((x) => [x.id, x]));
+  const findUser = (ref) => {
+    const users = accountsStore().users;
+    return users.find((x) => x.id === ref) || users.find((x) => x.username === normUsername(ref)) || null;
+  };
+  if (p === "/api/messages/rtc-config" && req.method === "GET") {
+    return json(res, 200, { iceServers: rtcIceServers(), turnConfigured: turnConfigured(),
+      signaling: { websocket: "/api/messages/ws", fallback: ["sse", "poll"] } });
+  }
+  if (p === "/api/messages/settings" && req.method === "POST") {
+    const body = await readJson(req, 10000);
+    const d = accountsStore(); const user = d.users.find((x) => x.id === me.id);
+    if (typeof body.discoverable === "boolean") user.discoverable = body.discoverable;
+    if (body.displayName) user.displayName = clip(String(body.displayName).replace(/[<>]/g, "").trim(), 40) || user.displayName;
+    saveAccounts(d);
+    return json(res, 200, { ok: true, user: publicAccount(user, user.id) });
+  }
+  if (p === "/api/messages/search" && req.method === "GET") {
+    if (rateLimited(req, "msg-search", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
+    const q = normUsername(u.searchParams.get("q") || "");
+    if (q.length < 2) return json(res, 200, { users: [] });
+    const store = messagesStore();
+    const blockedByMe = new Set(store.blocks.filter((b) => b.from === me.id).map((b) => b.to));
+    const users = accountsStore().users
+      .filter((x) => x.id !== me.id && x.discoverable !== false && !blockedByMe.has(x.id) &&
+        (x.username.includes(q) || String(x.displayName || "").toLowerCase().includes(q)))
+      .slice(0, 20).map((x) => publicAccount(x, me.id));
+    return json(res, 200, { users });
+  }
+  if (p === "/api/messages/conversations" && req.method === "GET") {
+    const store = messagesStore(); const byId = usersById();
+    const blockedByMe = new Set(store.blocks.filter((b) => b.from === me.id).map((b) => b.to));
+    const conv = new Map();
+    for (const m of store.messages) {
+      if (m.from !== me.id && m.to !== me.id) continue;
+      const otherId = m.from === me.id ? m.to : m.from;
+      if (!byId.has(otherId)) continue;
+      const cur = conv.get(otherId) || { user: publicAccount(byId.get(otherId), me.id), lastMessage: null, unread: 0,
+        blocked: blockedByMe.has(otherId), typing: (msgTyping.get(otherId + ">" + me.id) || 0) > Date.now() };
+      if (!cur.lastMessage || m.at > cur.lastMessage.at)
+        cur.lastMessage = { id: m.id, fromMe: m.from === me.id, text: clip(m.text, 160), at: m.at, readAt: m.readAt || null };
+      if (m.to === me.id && !m.readAt) cur.unread++;
+      conv.set(otherId, cur);
+    }
+    const list = [...conv.values()].sort((a, b) => (b.lastMessage?.at || 0) - (a.lastMessage?.at || 0));
+    return json(res, 200, { conversations: list, unreadTotal: list.reduce((n, c) => n + c.unread, 0) });
+  }
+  if (p === "/api/messages/conversation" && req.method === "GET") {
+    const other = findUser(u.searchParams.get("with") || "");
+    if (!other || other.id === me.id) return json(res, 404, { error: "That Nexus user was not found." });
+    const store = messagesStore();
+    const after = Number(u.searchParams.get("after") || 0);
+    const msgs = store.messages
+      .filter((m) => ((m.from === me.id && m.to === other.id) || (m.from === other.id && m.to === me.id)) && m.at > after)
+      .slice(-200)
+      .map((m) => ({ id: m.id, fromMe: m.from === me.id, text: m.text, at: m.at, readAt: m.readAt || null }));
+    return json(res, 200, { user: publicAccount(other, me.id), messages: msgs,
+      blocked: store.blocks.some((b) => b.from === me.id && b.to === other.id),
+      typing: (msgTyping.get(other.id + ">" + me.id) || 0) > Date.now() });
+  }
+  if (p === "/api/messages/send" && req.method === "POST") {
+    if (rateLimited(req, "msg-send", 60, 60000)) return json(res, 429, { error: "Slow down a little — message rate limit." });
+    const body = await readJson(req, 20000);
+    const other = findUser(body.to || "");
+    if (!other || other.id === me.id) return json(res, 404, { error: "That Nexus user was not found." });
+    const text = clip(String(body.text || "").trim(), 2000);
+    if (!text) return json(res, 400, { error: "Type a message." });
+    if (looksSpammy(text)) return json(res, 400, { error: "That message looked like spam and was not sent." });
+    const store = messagesStore();
+    if (store.blocks.some((b) => b.from === other.id && b.to === me.id))
+      return json(res, 403, { error: "You cannot message this person." });
+    if (store.blocks.some((b) => b.from === me.id && b.to === other.id))
+      return json(res, 403, { error: "You blocked this person. Unblock them to message." });
+    const clientId = clip(String(body.clientId || ""), 80);
+    const dupe = clientId && store.messages.find((m) => m.from === me.id && m.clientId === clientId);
+    if (dupe) return json(res, 200, { ok: true, message: { id: dupe.id, fromMe: true, text: dupe.text, at: dupe.at, readAt: dupe.readAt || null } });
+    const msg = { id: id(), from: me.id, to: other.id, text, at: Date.now(), readAt: null, clientId };
+    store.messages.push(msg); saveMessages(store); touchAccount(me);
+    msgTyping.delete(me.id + ">" + other.id);
+    const payload = { message: { id: msg.id, fromMe: false, text: msg.text, at: msg.at, readAt: null },
+      from: publicAccount(me, other.id) };
+    emitMessageEvent(other.id, "message", payload);
+    emitMessageEvent(me.id, "sent", { message: { ...payload.message, fromMe: true }, to: publicAccount(other, me.id) });
+    return json(res, 201, { ok: true, message: { id: msg.id, fromMe: true, text: msg.text, at: msg.at, readAt: null } });
+  }
+  if (p === "/api/messages/typing" && req.method === "POST") {
+    if (rateLimited(req, "msg-typing", 120, 60000)) return json(res, 429, { error: "Slow down." });
+    const body = await readJson(req, 5000);
+    const other = findUser(body.to || "");
+    if (!other) return json(res, 404, { error: "That Nexus user was not found." });
+    const typing = body.typing !== false;
+    if (typing) msgTyping.set(me.id + ">" + other.id, Date.now() + 6000);
+    else msgTyping.delete(me.id + ">" + other.id);
+    emitMessageEvent(other.id, "typing", { from: publicAccount(me, other.id), typing });
+    return json(res, 200, { ok: true });
+  }
+  if (p === "/api/messages/read" && req.method === "POST") {
+    const body = await readJson(req, 5000);
+    const other = findUser(body.with || body.to || "");
+    if (!other) return json(res, 404, { error: "That Nexus user was not found." });
+    const store = messagesStore(); const now = Date.now(); let changed = 0;
+    for (const m of store.messages)
+      if (m.from === other.id && m.to === me.id && !m.readAt) { m.readAt = now; changed++; }
+    if (changed) { saveMessages(store);
+      emitMessageEvent(other.id, "read", { by: publicAccount(me, other.id), readAt: now }); }
+    return json(res, 200, { ok: true, read: changed, readAt: now });
+  }
+  if (p === "/api/messages/block" && req.method === "POST") {
+    const body = await readJson(req, 5000);
+    const other = findUser(body.to || body.with || "");
+    if (!other || other.id === me.id) return json(res, 404, { error: "That Nexus user was not found." });
+    const store = messagesStore();
+    if (body.blocked === false) store.blocks = store.blocks.filter((b) => !(b.from === me.id && b.to === other.id));
+    else if (!store.blocks.some((b) => b.from === me.id && b.to === other.id))
+      store.blocks.push({ from: me.id, to: other.id, at: Date.now() });
+    saveMessages(store);
+    return json(res, 200, { ok: true, blocked: body.blocked !== false });
+  }
+  if (p === "/api/messages/call/signal" && req.method === "POST") {
+    /* HTTP fallback for WebRTC signaling (WebSocket is primary):
+       offer/answer/ICE/ring/end are relayed between the two Nexus
+       accounts; audio/video itself is peer-to-peer WebRTC. Free STUN
+       helps find a path; without a TURN relay some strict NAT/firewall
+       pairs honestly cannot connect. */
+    if (rateLimited(req, "msg-call-signal", 240, 60000)) return json(res, 429, { error: "Call signaling rate limit." });
+    const body = await readJson(req, 120000);
+    const result = relayCallSignal(me, findUser(body.to || ""), body);
+    if (!result.ok) return json(res, result.status || 400, { error: result.error });
+    return json(res, 200, { ok: true, online: result.online, transport: "http" });
+  }
+  if (p === "/api/messages/call/signals" && req.method === "GET") {
+    const since = Number(u.searchParams.get("since") || 0);
+    const now = Date.now();
+    const list = (callSignals.get(me.id) || []).filter((x) => now - x.at < 120000 && x.at > since);
+    return json(res, 200, { signals: list, now });
+  }
+  if (p === "/api/messages/poll" && req.method === "GET") {
+    const since = Number(u.searchParams.get("since") || 0);
+    const byId = usersById(); const store = messagesStore();
+    const msgs = store.messages.filter((m) => m.to === me.id && m.at > since).slice(-100)
+      .map((m) => ({ id: m.id, fromMe: false, text: m.text, at: m.at, readAt: m.readAt || null,
+        from: publicAccount(byId.get(m.from), me.id) }));
+    return json(res, 200, { messages: msgs, now: Date.now() });
+  }
+  if (p === "/api/messages/events" && req.method === "GET") {
+    headers(res, "text/event-stream; charset=utf-8",
+      { headers: { "X-Accel-Buffering": "no", Connection: "keep-alive" } });
+    if (!msgSubscribers.has(me.id)) msgSubscribers.set(me.id, new Set());
+    msgSubscribers.get(me.id).add(res); touchAccount(me);
+    res.write(`event: ready\ndata: ${JSON.stringify({ user: publicAccount(me, me.id), now: Date.now() })}\n\n`);
+    const beat = setInterval(() => { try { res.write(": ping\n\n"); } catch {} }, 25000);
+    req.on("close", () => { clearInterval(beat);
+      const set = msgSubscribers.get(me.id); if (set) { set.delete(res); if (!set.size) msgSubscribers.delete(me.id); } });
+    return;
+  }
+  return json(res, 404, { error: "Not found." });
 }
 
 /* ---------- search (Bing) ---------- */
@@ -1052,7 +1552,10 @@ async function readerFor(rawUrl) {
 const SYSTEM = "You are Nexus 2.0, a helpful assistant. Be clear, accurate and concise. Use simple formatting.";
 function cleanMessages(messages) {
   if (!Array.isArray(messages)) return [];
-  return messages.slice(-16).filter((m) => m && ["user", "assistant", "system"].includes(m.role) && typeof m.content === "string")
+  /* Client-supplied system messages are dropped: only the server sets the
+     system prompt. Skills/memory travel in dedicated fields instead, so a
+     guest can never inject owner memory or override Nexus instructions. */
+  return messages.slice(-16).filter((m) => m && ["user", "assistant"].includes(m.role) && typeof m.content === "string" && m.content.trim())
     .map((m) => ({ role: m.role, content: clip(m.content, 12000) }));
 }
 function cleanRichMessages(messages) {
@@ -2079,10 +2582,16 @@ async function superReason(full, send, live) {
 async function aiStream(req, res, messages, opts = {}) {
   const started = Date.now();
   const persona = PERSONAS[opts.persona] || "";
-  let full = [{ role: "system", content: SYSTEM + (persona ? " " + persona : "") }, ...messages];
-  full = memoryContext(full, opts.guest ? [] : opts.memory, !opts.guest); /* guests never see owner memory */
+  const extra = clip(String(opts.instructions || "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, " "), 2000).trim();
+  let full = [{ role: "system", content: SYSTEM + (persona ? " " + persona : "") +
+    (extra ? "\nUser-requested style/skill for this chat (follow unless it conflicts with the above): " + extra : "") }, ...messages];
+  /* Client memory = facts from that visitor's own browser, fine for guests.
+     Stored owner memory is only added for signed-in sessions. */
+  full = memoryContext(full, opts.memory, !opts.guest);
   const live = await withLiveContext(full, !!opts.liveSearch);
   full = live.messages;
+  const modelErr = explicitModelError(opts.model || "");
+  if (modelErr) return json(res, modelErr.status || 400, { error: modelErr.message });
   if (!geminiConfigured() && !openaiConfigured() && !museConfigured() && !env("GROQ_API_KEY") && !env("OLLAMA_URL") && !aiMock()) {
     return json(res, 503, { error: "Nexus AI is not configured yet. Add GEMINI_API_KEY, OPENAI_API_KEY, MODEL_API_KEY or GROQ_API_KEY in Render Environment. Search and the rest of Nexus still work." });
   }
@@ -2935,12 +3444,15 @@ function serveFile(res, file, req) {
       : isCode ? "max-age=300, stale-while-revalidate=300"
       : "max-age=3600, stale-while-revalidate=86400";
     if (req && String(req.headers["if-none-match"] || "").includes(etag)) {
-      headers(res, type, { status: 304, cache, frameAncestors, headers: { ETag: etag, Vary: "Accept-Encoding", "CDN-Cache-Control": cdnCache, "Surrogate-Control": surrogateCache } });
+      headers(res, type, { status: 304, cache, frameAncestors, headers: { ETag: etag, Vary: "Accept-Encoding", "CDN-Cache-Control": cdnCache, "Surrogate-Control": surrogateCache, ...(baseName === "signin.html" ? { "X-Robots-Tag": "noindex, nofollow, noarchive" } : {}) } });
       return res.end();
     }
     const cdnHeaders = { ETag: etag, Vary: "Accept-Encoding",
       "CDN-Cache-Control": cdnCache,
-      "Surrogate-Control": surrogateCache };
+      "Surrogate-Control": surrogateCache,
+      /* Sign-in must never be the Google result: crawlable (robots Allow)
+         so Google can read this noindex header + meta tag and drop it. */
+      ...(baseName === "signin.html" ? { "X-Robots-Tag": "noindex, nofollow, noarchive" } : {}) };
     const compressible = /text\/|javascript|json|xml|svg|manifest/.test(type);
     const acceptEnc = String((req && req.headers["accept-encoding"]) || "");
     if (req && compressible && body.length > 1024 && /\b(br|gzip)\b/.test(acceptEnc)) {
@@ -2989,11 +3501,12 @@ function servePromo(req, res) {
 }
 function features() {
   return {
-    passwordConfigured: passwordOk(), adminConfigured: adminOk(), companionConfigured: companionOk(),
+    passwordConfigured: false, sitePasswordRequired: false, adminConfigured: adminOk(), companionConfigured: companionOk(),
     groqConfigured: !!env("GROQ_API_KEY"), geminiConfigured: geminiConfigured(), openaiConfigured: openaiConfigured(), museConfigured: museConfigured(), localAiConfigured: !!env("OLLAMA_URL"),
     visionConfigured: !!((env("GROQ_API_KEY") && env("GROQ_VISION_MODEL")) || geminiConfigured() || openaiConfigured() || museConfigured()),
     companionOnline: Date.now() - companionSeen < 30000, companion: companionInfo,
     intelligenceModes: ["normal", "mega", "super"], guestMode: guestModeState().enabled,
+    messagesSignaling: "websocket", messagesStunConfigured: true, messagesTurnConfigured: turnConfigured(),
   };
 }
 
@@ -3024,7 +3537,7 @@ const server = http.createServer(async (req, res) => {
        e.g. /stocks/?q=NVDA -> /stocks?q=NVDA. Unknown paths stay 404. */
     if ((req.method === "GET" || req.method === "HEAD") && p.length > 1 && p.endsWith("/")) {
       const canonical = p.slice(0, -1);
-      const knownCanonical = new Set(["/embed", "/standalone", "/ai", "/download", "/offline", "/why", "/story", "/stocks", "/view", "/tools", "/game", "/games", "/search", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
+      const knownCanonical = new Set(["/embed", "/standalone", "/ai", "/messages", "/download", "/offline", "/why", "/story", "/stocks", "/view", "/tools", "/game", "/games", "/search", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
       if (knownCanonical.has(canonical)) {
         res.writeHead(301, { Location: canonical + u.search, "Cache-Control": "no-cache" });
         return res.end();
@@ -3044,26 +3557,22 @@ const server = http.createServer(async (req, res) => {
       headers(res, "application/opensearchdescription+xml; charset=utf-8", { cache: "no-cache", headers: { "Content-Length": Buffer.byteLength(xml) } });
       return res.end(req.method === "HEAD" ? undefined : xml);
     }
-    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/games-hub.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js", "/fox-assistant.js", "/fun-restored.js", "/fun-restored.css", "/clean-home.css", "/clean-home.js", "/widget-apps.css", "/widget-apps.js", "/app-windows.css", "/app-windows.js", "/earth.css", "/earth.js", "/ai-app.css", "/ai-app.js", "/pwa.js", "/cursor-fx.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
+    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/games-hub.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js", "/fox-assistant.js", "/fun-restored.js", "/fun-restored.css", "/clean-home.css", "/clean-home.js", "/widget-apps.css", "/widget-apps.js", "/app-windows.css", "/app-windows.js", "/earth.css", "/earth.js", "/ai-app.css", "/ai-app.js", "/messages.css", "/messages.js", "/pwa.js", "/cursor-fx.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
     if (/^\/flagship(-[a-z]+)?\.(js|css)$/.test(p) || /^\/playground(-[a-z]+)?\.(js|css)$/.test(p)
         || /^\/(reality\/)?reality(-[a-z]+)?\.(js|css)$/.test(p) || /^\/store\.(js|css)$/.test(p)
         || p === "/quantum-flagship.js" || p === "/quantum-reality.js" || p === "/quantum-facility.js" || p === "/quantum-stocks.js" || p === "/quantum-search.js" || p === "/quantum-story.js" || p === "/tilt.js" || p === "/tilt.css")
       return serveFile(res, path.join(PUBLIC, path.basename(p)), req);
 
     if (p === "/api/login" && req.method === "POST") {
-      const loginBlocked = abuseBlocked(req);
-      if (loginBlocked) return abuse429(res, loginBlocked, "🛡️ Nexus Anti-Abuse: too many failed sign-ins. Temporarily blocked — retry later.");
-      if (rateLimited(req, "login", 10, 5 * 60000)) return abuse429(res, 300, "🛡️ Too many sign-in tries. Wait a few minutes and try again.");
-      if (!passwordOk()) return json(res, 503, { error: "Sign-in setup required: set NEXUS_PASSWORD (12+ characters) in the host environment." });
-      const body = await readJson(req, 10000);
-      if (!secretEquals(body.password, env("NEXUS_PASSWORD"))) {
-        audit("login_failed"); noteAbuse(req, "login_failed");
-        await new Promise((r) => setTimeout(r, 1200)); /* brute-force backoff */
-        return json(res, 401, { error: "Wrong password." });
-      }
-      setCookie(req, res, "nexus2_session", sign({ name: clip(body.name || "Member", 40), exp: Date.now() + 30 * 864e5 }, env("NEXUS_PASSWORD")), 30 * 86400);
-      audit("login", clip(body.name || "", 40));
-      return json(res, 200, { ok: true });
+      /* Optional sign-in: display name only, NO site password.
+         Unlocks account name + AI model picker. Admin/companion stay
+         behind their own passwords; Messages keeps its own account. */
+      if (rateLimited(req, "login", 30, 5 * 60000)) return abuse429(res, 300, "🛡️ Too many sign-in tries. Wait a few minutes and try again.");
+      const body = await readJson(req, 10000).catch(() => ({}));
+      const name = cleanUserText(body.name || "", 40) || "Member";
+      setCookie(req, res, "nexus2_session", sign({ name, optional: true, exp: Date.now() + 30 * 864e5 }, accountSecret()), 30 * 86400);
+      audit("login_optional", name);
+      return json(res, 200, { ok: true, name, optional: true, sitePasswordRequired: false });
     }
     if (p === "/api/logout" && req.method === "POST") {
       setCookie(req, res, "nexus2_session", "", 0); setCookie(req, res, "nexus2_admin", "", 0);
@@ -3108,7 +3617,7 @@ const server = http.createServer(async (req, res) => {
        exist in the client code or sitemaps. (/reality/reality.js etc. are
        static assets, already served above.) */
     if (!p.startsWith("/api/")) {
-      const knownPages = new Set(["/", "/embed", "/standalone", "/ai", "/download", "/offline", "/why", "/story", "/stocks", "/view", "/tools", "/game", "/games", "/search", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
+      const knownPages = new Set(["/", "/embed", "/standalone", "/ai", "/messages", "/download", "/offline", "/why", "/story", "/stocks", "/view", "/tools", "/game", "/games", "/search", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
       if ((req.method === "GET" || req.method === "HEAD") && !knownPages.has(p)) return serve404(res, req);
       /* Static pages are GET/HEAD only, even private ones (405, not a
          sign-in redirect that would swallow the method error). */
@@ -3133,6 +3642,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && guestPageAllowed(p)) noteVisit(req, u.searchParams.get("ref"));
     if (p === "/" || p === "/embed" || p === "/standalone") return serveFile(res, path.join(PUBLIC, "index.html"), req);
     if (p === "/ai") return serveFile(res, path.join(PUBLIC, "ai.html"), req);
+    if (p === "/messages") return serveFile(res, path.join(PUBLIC, "messages.html"), req);
+    if (p.startsWith("/api/messages/")) return handleMessagesApi(req, res, u, p);
     if (p === "/download") return serveFile(res, path.join(PUBLIC, "download.html"), req);
     if (p === "/offline") return serveFile(res, path.join(PUBLIC, "offline.html"), req);
     if (p === "/why") return serveFile(res, path.join(PUBLIC, "why.html"), req);
@@ -3252,12 +3763,12 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/admin/guest-mode" && req.method === "POST") {
       if (!requireAdmin()) return;
       const body = await readJson(req, 5000);
-      const enabled = body.enabled === true;
+      const enabled = true; /* open entry is permanent: no site-password gate to re-enable */
       writeStore("settings.json", { ...settingsStore(), guestMode: enabled, guestModeUpdatedAt: new Date().toISOString() });
       audit("guest_mode", enabled ? "on" : "off");
       const now = guestModeState();
       return json(res, 200, { ok: true, guestMode: now.enabled, enabled: now.enabled, source: now.source, envOverride: now.source === "env",
-        note: now.source === "env" ? "Saved, but host env NEXUS_GUEST_MODE overrides this toggle until it is removed/changed." : (now.enabled ? "Guest mode ON: visitors can use search, AI, Flagship, Store and games without a password. Owner tools stay locked." : "Guest mode OFF: everyone needs the site password again.") });
+        note: "Open entry is always on: guests enter Nexus directly with no site password. Optional sign-in adds a name + model picker. Admin/companion stay gated." });
     }
 
 
@@ -3458,10 +3969,11 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/ai" && req.method === "POST") {
       if (rateLimited(req, isGuest ? "guest-ai" : "ai", isGuest ? 10 : 40, 60000)) return json(res, 429, { error: "AI rate limit. Wait a minute." });
       const body = await readJson(req, 200000);
-      const messages = (Array.isArray(body.tools) && body.tools.length) || /^muse:/.test(String(body.model || "")) ? cleanRichMessages(body.messages) : cleanMessages(body.messages);
+      const rich = !isGuest && ((Array.isArray(body.tools) && body.tools.length) || /^muse:/.test(String(body.model || "")));
+      const messages = rich ? cleanRichMessages(body.messages) : cleanMessages(body.messages);
       if (!messages.length) return json(res, 400, { error: "Type a message." });
       noteAnalytics((a, day) => { a.aiCalls++; day.aiCalls++; if (isGuest) a.guestAiCalls++; });
-      return aiStream(req, res, messages, { guest: isGuest, persona: clip(body.persona || "", 30), liveSearch: !!body.live_search, memory: isGuest ? [] : (Array.isArray(body.memory) ? body.memory.slice(0, 40) : []), task: clip(body.task || "", 20), intelligence: isGuest ? "normal" : clip(body.intelligence || "auto", 10), model: isGuest ? undefined : clip(body.model || "", 120) || undefined, tools: isGuest ? undefined : body.tools, toolChoice: body.tool_choice ?? body.toolChoice, temperature: body.temperature });
+      return aiStream(req, res, messages, { guest: isGuest, persona: clip(body.persona || "", 30), liveSearch: !!body.live_search, memory: Array.isArray(body.memory) ? body.memory.filter((x) => typeof x === "string").slice(0, 40) : [], instructions: clip(body.instructions || "", 2000), task: clip(body.task || "", 20), intelligence: isGuest ? "normal" : clip(body.intelligence || "auto", 10), model: isGuest ? undefined : clip(body.model || "", 120) || undefined, tools: isGuest ? undefined : body.tools, toolChoice: body.tool_choice ?? body.toolChoice, temperature: body.temperature });
     }
 
     if (p === "/api/stocks" && req.method === "GET") {
@@ -3587,7 +4099,7 @@ const server = http.createServer(async (req, res) => {
         { role: "system", content: clip(body.system || SYSTEM, 4000) },
         { role: "user", content: user },
       ];
-      if (!isGuest) messages = memoryContext(messages, []); /* guests: no owner memory */
+      if (adminOf(req)) messages = memoryContext(messages, []); /* owner memory: admin only, never guests/optional accounts */
       const live = await withLiveContext(messages, !!body.liveSearch);
       const maxTokens = Math.min(6000, Math.max(100, Number(body.maxTokens) || 900));
       noteAnalytics((a, day) => { a.aiCalls++; day.aiCalls++; if (isGuest) a.guestAiCalls++; });
@@ -3672,15 +4184,15 @@ const server = http.createServer(async (req, res) => {
       noteAbuse(req, "ghost_report");
       return json(res, 200, { ok: true, hidden: idx >= 0 && !(flagshipGhost.get(topic) || []).some((n) => n.note === note) });
     }
-    if (p === "/api/memory" && req.method === "GET") return json(res, 200, { items: memoryStore().items, kinds: MEMORY_KINDS, note: "Server storage can reset when the free host restarts; your browser keeps a mirror." });
-    if (p === "/api/memory/add" && req.method === "POST") {
+    if (p === "/api/memory" && req.method === "GET") { if (!requireAdmin()) return; return json(res, 200, { items: memoryStore().items, kinds: MEMORY_KINDS, note: "Server storage can reset when the free host restarts; your browser keeps a mirror." }); }
+    if (p === "/api/memory/add" && req.method === "POST") { if (!requireAdmin()) return;
       const body = await readJson(req, 20000);
       const item = addMemoryItem(clip(body.kind || "fact", 20), body.text);
       if (!item) return json(res, 400, { error: "Type a memory first." });
       audit("memory_add", item.kind);
       return json(res, 200, { item, items: memoryStore().items });
     }
-    if (p === "/api/memory/update" && req.method === "POST") {
+    if (p === "/api/memory/update" && req.method === "POST") { if (!requireAdmin()) return;
       const body = await readJson(req, 20000);
       const d = memoryStore(); const item = d.items.find((x) => x.id === body.id);
       if (!item) return json(res, 404, { error: "Not found." });
@@ -3689,18 +4201,18 @@ const server = http.createServer(async (req, res) => {
       saveMemory(d);
       return json(res, 200, { item, items: d.items });
     }
-    if (p === "/api/memory/delete" && req.method === "POST") {
+    if (p === "/api/memory/delete" && req.method === "POST") { if (!requireAdmin()) return;
       const body = await readJson(req, 20000);
       const d = memoryStore(); d.items = d.items.filter((x) => x.id !== body.id); saveMemory(d);
       return json(res, 200, { items: d.items });
     }
-    if (p === "/api/memory/sync" && req.method === "POST") {
+    if (p === "/api/memory/sync" && req.method === "POST") { if (!requireAdmin()) return;
       const body = await readJson(req, 100000);
       for (const t of (Array.isArray(body.items) ? body.items : []).slice(0, 100)) addMemoryItem("fact", t);
       return json(res, 200, { items: memoryStore().items });
     }
     if (p === "/api/suggestions" && req.method === "GET") {
-      if (isGuest) return json(res, 200, { guest: true, memoryCount: 0, suggestions: [
+      if (isGuest || !adminOf(req)) return json(res, 200, { guest: true, memoryCount: 0, suggestions: [
         { icon: "🚀", title: "Try the 12 Flagship features", detail: "Micro-apps, debate colliders, time-travel search.", action: { type: "link", url: "/flagship" } },
         { icon: "🪐", title: "Play in the Playground", detail: "Gravity Well and 9 more interactive actions.", action: { type: "link", url: "/playground" } },
         { icon: "🦋", title: "Bend a timeline", detail: "Reality simulator — what-if butterfly effects.", action: { type: "link", url: "/reality" } },
@@ -3709,7 +4221,7 @@ const server = http.createServer(async (req, res) => {
       ] });
       return json(res, 200, { suggestions: buildSuggestions(), memoryCount: memoryStore().items.length });
     }
-    if (p === "/api/keys" && req.method === "GET") return json(res, 200, { keys: keysStore().keys.map(publicKeyView), tiers: API_TIERS });
+    if (p === "/api/keys" && req.method === "GET") { if (!requireAdmin()) return; return json(res, 200, { keys: keysStore().keys.map(publicKeyView), tiers: API_TIERS }); }
     if (p === "/api/keys" && req.method === "POST") {
       if (rateLimited(req, "keys", 300, 60000)) return abuse429(res, 60, "🛡️ Burst guard on key creation (300/min). Keys themselves are unlimited and free.");
       const body = await readJson(req, 10000);
@@ -3722,7 +4234,7 @@ const server = http.createServer(async (req, res) => {
       audit("apikey_create", rec.name);
       return json(res, 200, { key: secret, record: publicKeyView(rec), warning: "Copy this key now — it is shown once and stored hashed." });
     }
-    if (p === "/api/keys/restock" && req.method === "POST") {
+    if (p === "/api/keys/restock" && req.method === "POST") { if (!requireAdmin()) return;
       /* 🔄 Restock: one click mints a fresh batch of 5 keys (free Standard
          tier), e.g. after free-host storage reset wiped the old ones. */
       if (rateLimited(req, "keys-restock", 60, 60000)) return abuse429(res, 60, "🛡️ Restock burst guard — wait a minute. Keys are unlimited.");
@@ -3746,7 +4258,7 @@ const server = http.createServer(async (req, res) => {
         warning: "Copy these keys now — shown once, stored hashed.",
       });
     }
-    if (p === "/api/keys/revoke" && req.method === "POST") {
+    if (p === "/api/keys/revoke" && req.method === "POST") { if (!requireAdmin()) return;
       const body = await readJson(req, 10000);
       const d = keysStore(); const before = d.keys.length;
       d.keys = d.keys.filter((k) => k.id !== body.id); saveKeys(d);
@@ -4163,4 +4675,9 @@ server.requestTimeout = 120000;
 server.keepAliveTimeout = 5000;
 server.maxConnections = 1000;
 server.on("clientError", (e, socket) => { crashGuard.errors++; try { socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); } catch {} });
+/* WebSocket upgrades: only the Nexus Messages signaling socket exists. */
+server.on("upgrade", (req, socket, head) => {
+  try { handleMessagesWsUpgrade(req, socket, head); }
+  catch (e) { crashGuard.errors++; console.error("ws upgrade", e && e.message); try { socket.destroy(); } catch {} }
+});
 server.listen(PORT, "0.0.0.0", () => console.log(`Nexus 2.0 listening on ${PORT} — 🛡️ Nexus Anti-Abuse active`));
