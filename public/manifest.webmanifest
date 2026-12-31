@@ -1,7 +1,27 @@
 {
-  "background_color": "#202124",
-  "description": "Nexus \u2014 free search, Nexus AI, secret features, app builder, 3D worlds and games.",
+  "id": "/",
+  "name": "Nexus",
+  "short_name": "Nexus",
+  "description": "Nexus \u2014 search, Nexus AI, Watch, Maps and Stocks in one installable app.",
+  "lang": "en",
+  "dir": "ltr",
+  "scope": "/",
+  "start_url": "/",
   "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "any",
+  "background_color": "#141a3c",
+  "theme_color": "#141a3c",
+  "categories": [
+    "productivity",
+    "utilities",
+    "news",
+    "finance"
+  ],
   "icons": [
     {
       "src": "/favicon.png?v=20261230-favicon2",
@@ -34,9 +54,67 @@
       "purpose": "maskable"
     }
   ],
-  "name": "Nexus",
-  "scope": "/",
-  "short_name": "Nexus",
-  "start_url": "/",
-  "theme_color": "#202124"
+  "shortcuts": [
+    {
+      "name": "Nexus AI",
+      "short_name": "Nexus AI",
+      "description": "Open Nexus AI full-screen",
+      "url": "/ai",
+      "icons": [
+        {
+          "src": "/favicon-192.png?v=20261230-favicon2",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "New AI chat",
+      "short_name": "New chat",
+      "description": "Start a new Nexus AI chat",
+      "url": "/ai?view=chat",
+      "icons": [
+        {
+          "src": "/favicon-192.png?v=20261230-favicon2",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Nexus Search",
+      "short_name": "Search",
+      "description": "Search the web with Nexus",
+      "url": "/",
+      "icons": [
+        {
+          "src": "/favicon-192.png?v=20261230-favicon2",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Stocks",
+      "short_name": "Stocks",
+      "description": "Markets and TradingView widgets",
+      "url": "/stocks",
+      "icons": [
+        {
+          "src": "/favicon-192.png?v=20261230-favicon2",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/og-image.png?v=20261230-favicon2",
+      "sizes": "1200x630",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Nexus"
+    }
+  ]
 }

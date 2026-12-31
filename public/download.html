@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141a3c">
+<meta name="description" content="Download and install Nexus and Nexus AI as an app on phone, tablet and computer.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nexus">
+<title>Download Nexus</title>
+<link rel="manifest" href="/manifest.webmanifest?v=20261231-aiapp">
+<link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-favicon2">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2">
+<link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/download">
+<style>
+:root{--navy:#141a3c;--violet:#6d4bd8;--teal:#38c6d8;--ink:#171a2e;--muted:#5b6076;--line:#e3e5f2}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);
+background:radial-gradient(720px 460px at 50% 0,rgba(109,75,216,.16),transparent 65%),
+radial-gradient(560px 380px at 88% 12%,rgba(56,198,216,.14),transparent 65%),#f6f7fb}
+main{max-width:860px;margin:0 auto;padding:36px 20px 60px}
+.brand{display:flex;align-items:center;gap:12px;color:var(--ink);text-decoration:none;font-size:20px}
+.brand img{border-radius:10px}
+h1{font-size:clamp(32px,5vw,48px);letter-spacing:-.02em;margin:34px 0 10px}
+.sub{color:var(--muted);font-size:17px;line-height:1.55;max-width:640px}
+.hero{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:26px 0}
+.hero img{border-radius:22px;box-shadow:0 16px 44px rgba(20,26,60,.25)}
+.btn{border:0;border-radius:999px;padding:14px 26px;font-size:16px;font-weight:650;color:#fff;cursor:pointer;
+background:linear-gradient(90deg,var(--violet),#2f7df6 60%,var(--teal))}
+.btn:hover{filter:brightness(1.08)}
+.btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:26px}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px}
+.card h2{font-size:18px;margin:0 0 10px}
+.card ol{margin:0;padding-left:20px;color:var(--muted);line-height:1.65}
+.note{background:#fff7e0;border:1px solid #f0d98c;border-radius:14px;padding:14px 18px;color:#5c4a08;margin-top:20px;line-height:1.55}
+.links{margin-top:28px;display:flex;gap:18px;flex-wrap:wrap}
+.links a{color:#2f5fd0;text-decoration:none;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <a class="brand" href="/"><img src="/favicon-192.png?v=20261230-favicon2" alt="" width="40" height="40"> Nexus</a>
+  <h1>Download Nexus</h1>
+  <p class="sub">Install Nexus — search, Nexus AI, Watch, Maps and Stocks — as a real app on your phone, tablet or computer. It opens full-screen from its own icon, works offline for the app shell, and stays up to date automatically. Free, no app store needed.</p>
+  <div class="hero">
+    <img src="/favicon-512.png?v=20261230-favicon2" alt="Nexus app icon" width="104" height="104">
+    <div>
+      <button type="button" class="btn" data-install-nexus><span data-install-label>Install Nexus app</span></button>
+      <p class="sub" style="margin:12px 0 0">Or download a desktop shortcut:</p>
+      <p style="display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 0">
+        <button type="button" class="btn ghost" data-download-shortcut="/ai">Nexus AI shortcut</button>
+        <button type="button" class="btn ghost" data-download-shortcut="/">Nexus shortcut</button>
+      </p>
+    </div>
+  </div>
+  <div class="note" id="nxInstallNote" hidden>
+    Your browser didn't offer an install prompt just now. Use the steps for your device below — they install the same app.
+  </div>
+  <div class="grid">
+    <section class="card"><h2>📱 iPhone / iPad (Safari)</h2>
+      <ol><li>Open Nexus in Safari.</li><li>Tap the <strong>Share</strong> button.</li>
+      <li>Tap <strong>Add to Home Screen</strong>.</li><li>Tap <strong>Add</strong> — Nexus AI opens full-screen from the icon.</li></ol></section>
+    <section class="card"><h2>🤖 Android (Chrome)</h2>
+      <ol><li>Open Nexus in Chrome.</li><li>Tap <strong>Install Nexus app</strong> above, or the ⋮ menu.</li>
+      <li>Tap <strong>Install app</strong> / <strong>Add to Home screen</strong>.</li><li>Open Nexus from your app drawer.</li></ol></section>
+    <section class="card"><h2>💻 Computer (Chrome / Edge)</h2>
+      <ol><li>Open Nexus in Chrome or Edge.</li><li>Click <strong>Install Nexus app</strong> above, or the install icon in the address bar.</li>
+      <li>Click <strong>Install</strong>.</li><li>Nexus opens in its own window; pin it to your taskbar or dock.</li></ol></section>
+  </div>
+  <p class="sub" style="margin-top:24px">Honest note: installing adds the app shell and icon. Nexus AI answers, search, maps and stocks still need an internet connection — the AI models run on the Nexus server with your configured keys.</p>
+  <nav class="links">
+    <a href="/ai">Open Nexus AI</a>
+    <a href="/">Nexus search</a>
+    <a href="/stocks">Stocks</a>
+  </nav>
+</main>
+<script src="/pwa.js?v=20261231-aiapp" defer></script>
+</body>
+</html>

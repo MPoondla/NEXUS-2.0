@@ -3,18 +3,25 @@
 (function () {
   "use strict";
 
-  /* ---- No games visible: remove any game entry points from display.
-     Direct URLs still exist; nothing links to them here. ---- */
+  /* ---- Relevant launcher only: no games, Quantum, Facility or fun/
+     irrelevant apps are displayed anywhere in the launcher. ---- */
+  var HIDDEN_APPS = ["games","quantum","facility","playground","reality","secrets",
+    "flagship","store","agent","memory","thoughtmap","os"];
   function removeGames() {
     document.querySelectorAll(
       '#launcherGamesPane,#launcherTabGames,.g-launcher-tabs,' +
-      'a[href="/games"],a[href^="/games#"],a[href="/game"],[data-app="games"]'
+      'a[href="/games"],a[href^="/games#"],a[href="/game"],' +
+      HIDDEN_APPS.map(function (id) {
+        return '[data-app="' + id + '"],[data-fav="' + id + '"]';
+      }).join(",") +
+      ',a[href="#quantum"],a[href="#nexusFacility"],#logoCard,[data-widget="logo"]'
     ).forEach(function (el) { el.remove(); });
     try {
       var favs = JSON.parse(localStorage.getItem("nexus2-favorites") || "null");
-      if (Array.isArray(favs) && favs.indexOf("games") !== -1) {
-        localStorage.setItem("nexus2-favorites",
-          JSON.stringify(favs.filter(function (id) { return id !== "games"; })));
+      if (Array.isArray(favs)) {
+        var clean = favs.filter(function (id) { return HIDDEN_APPS.indexOf(id) === -1; });
+        if (clean.length !== favs.length)
+          localStorage.setItem("nexus2-favorites", JSON.stringify(clean));
       }
     } catch (e) {}
   }
@@ -29,21 +36,12 @@
     ai:       ["#6d4bd8", "#38c6d8", "Ask anything", '<path d="M12 3l1.8 5.4L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.6z"/><path d="M18.5 15.5l.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9z"/>'],
     media:    ["#ff4d6d", "#6d4bd8", "Video & music", '<path d="M8 5.5v13l11-6.5z" fill="#fff" stroke="none"/>'],
     discover: ["#f59e0b", "#ff4d6d", "For you", '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>'],
+    explore:  ["#38c6d8", "#6d4bd8", "Explore Nexus", '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>'],
     dashboard:["#2f7df6", "#6d4bd8", "Your widgets", '<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="3.5" width="7.5" height="4.5" rx="2"/><rect x="13" y="10" width="7.5" height="10.5" rx="2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/>'],
     weather:  ["#2b9fd8", "#f5b921", "Forecast", '<circle cx="8" cy="8" r="3.2"/><path d="M8 2v1.6M2.5 8H4M4 4l1.1 1.1M12 4l-1.1 1.1"/><path d="M10 20h8.5a3.5 3.5 0 0 0 .6-6.95A5 5 0 0 0 9.6 14 3.2 3.2 0 0 0 10 20z"/>'],
     stocks:   ["#0b7a5c", "#12c48b", "Markets", '<path d="M4 19V5"/><path d="M4 19h16"/><path d="m6.5 15 3.5-4 3 2.5L18 7"/><path d="M14.5 7H18v3.5"/>'],
-    tools:    ["#f59e0b", "#e8542f", "25k tools", '<path d="M14.7 6.3a4.6 4.6 0 0 0-6.1 6.1L3 18l3 3 5.6-5.6a4.6 4.6 0 0 0 6.1-6.1L14 13l-3-3z"/>'],
+    tools:    ["#f59e0b", "#e8542f", "Tools", '<path d="M14.7 6.3a4.6 4.6 0 0 0-6.1 6.1L3 18l3 3 5.6-5.6a4.6 4.6 0 0 0 6.1-6.1L14 13l-3-3z"/>'],
     api:      ["#334155", "#6d4bd8", "Developers", '<path d="m8 8-4.5 4L8 16M16 8l4.5 4L16 16M13.5 5l-3 14"/>'],
-    quantum:  ["#0e9f8a", "#2f7df6", "Catalogue", '<circle cx="12" cy="12" r="1.7" fill="#fff" stroke="none"/><ellipse cx="12" cy="12" rx="10" ry="4.2"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4.2" transform="rotate(120 12 12)"/>'],
-    playground:["#ff7a45", "#f5b921", "Create & try", '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>'],
-    reality:  ["#3b2a7a", "#b04bd8", "Simulate", '<circle cx="12" cy="12" r="8.5"/><ellipse cx="12" cy="12" rx="8.5" ry="3.4"/><path d="M12 3.5c2.4 2.3 3.6 5.2 3.6 8.5S14.4 18.2 12 20.5c-2.4-2.3-3.6-5.2-3.6-8.5S9.6 5.8 12 3.5z"/>'],
-    facility: ["#0b7a5c", "#2f7df6", "Sim world", '<path d="M4 21V9l5 3V9l5 3V5h6v16z"/><path d="M2.5 21h19M8 17h.01M12 17h.01M16 17h.01"/>'],
-    secrets:  ["#7c2d5e", "#ff4d6d", "Vault", '<rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.6"/>'],
-    flagship: ["#2f7df6", "#6d4bd8", "AI flagship", '<path d="M12 15c5-4 7-9 7-12-3 0-8 2-12 7l-3 7 7-3z"/><circle cx="14.5" cy="9.5" r="1.8"/><path d="M5 15c-1.5.5-2.5 2-3 5 3-.5 4.5-1.5 5-3"/>'],
-    store:    ["#12a150", "#0e9f8a", "Free apps", '<path d="M5 8h14l-1.2 12H6.2z"/><path d="M8.5 10V6a3.5 3.5 0 0 1 7 0v4"/>'],
-    agent:    ["#334155", "#0e9f8a", "Autonomous", '<rect x="4" y="8" width="16" height="11" rx="3.5"/><path d="M12 8V4.5M8.5 4.5h7"/><circle cx="9" cy="13" r="1" fill="#fff"/><circle cx="15" cy="13" r="1" fill="#fff"/><path d="M9.5 16.5h5"/>'],
-    memory:   ["#b04bd8", "#ff7ab8", "Recall", '<path d="M12 20.5S4 15.5 4 9.8A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.8c0 5.7-8 10.7-8 10.7z"/>'],
-    thoughtmap:["#6d4bd8", "#2f7df6", "Mind map", '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="9" cy="18" r="2.5"/><circle cx="19" cy="18" r="2"/><path d="M8.3 7.2 15.6 7.8M7.2 8.3l1.2 7.2M11.4 17.4l5.6.4M16.8 10.2l1.4 5.8"/>'],
     files:    ["#f5b921", "#f59e0b", "Your files", '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'],
     calendar: ["#e8542f", "#ff4d6d", "Plan ahead", '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="8" cy="14" r="1" fill="#fff"/><circle cx="12" cy="14" r="1" fill="#fff"/><circle cx="16" cy="17" r="1" fill="#fff"/>'],
     os:       ["#141a3c", "#2f7df6", "Desktop", '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20.5h6M12 16.5v4"/>']

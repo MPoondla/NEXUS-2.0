@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141a3c">
+<meta name="description" content="Nexus AI — full-screen AI app. Chat, tasks, notebooks, images and scheduled prompts with Gemini, OpenAI, Muse and Groq models.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Nexus AI">
+<title>Nexus AI</title>
+<link rel="manifest" href="/manifest.webmanifest?v=20261231-aiapp">
+<link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-favicon2">
+<link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png?v=20261230-favicon2">
+<link rel="shortcut icon" href="/favicon.ico?v=20261230-favicon2">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2">
+<link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/ai">
+<link rel="stylesheet" href="/ai-app.css?v=20261231-aiapp">
+</head>
+<body>
+<div class="nxai" id="nxai">
+  <!-- ---------- sidebar ---------- -->
+  <aside class="nxai-side" id="nxaiSide" aria-label="Nexus AI sidebar">
+    <div class="nxai-brand">
+      <a class="nxai-brand-link" href="/" title="Nexus home">
+        <img src="/favicon-192.png?v=20261230-favicon2" alt="" width="34" height="34">
+        <span>Nexus <strong>AI</strong></span>
+      </a>
+      <button type="button" class="nxai-icon-btn nxai-side-close" id="nxaiSideClose" aria-label="Close sidebar">×</button>
+    </div>
+
+    <label class="nxai-search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+      <input id="nxaiChatSearch" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off">
+    </label>
+
+    <nav class="nxai-nav" aria-label="Nexus AI sections">
+      <button type="button" class="nxai-nav-item" id="nxaiNewChat">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+        New chat</button>
+      <button type="button" class="nxai-nav-item" data-view="library">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 9v11"/></svg>
+        Library</button>
+      <button type="button" class="nxai-nav-item" data-view="images">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m5 19 5-5 3 3 3-3 3 3"/></svg>
+        Images</button>
+      <button type="button" class="nxai-nav-item" data-view="scheduled">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+        Scheduled</button>
+    </nav>
+
+    <div class="nxai-side-head">
+      <span>Notebooks</span>
+      <button type="button" class="nxai-mini-btn" id="nxaiNewNotebook" title="New notebook" aria-label="New notebook">+</button>
+    </div>
+    <div class="nxai-notebooks" id="nxaiNotebooks"></div>
+
+    <div class="nxai-side-head"><span>All chats</span></div>
+    <div class="nxai-chats" id="nxaiChats"></div>
+
+    <div class="nxai-side-foot">
+      <button type="button" class="nxai-install" data-install-nexus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15 7.5 10.5"/><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17"/></svg>
+        <span data-install-label>Get the Nexus app</span>
+      </button>
+      <div class="nxai-user-row">
+        <span class="nxai-avatar" id="nxaiAvatar" aria-hidden="true">N</span>
+        <span class="nxai-user-meta">
+          <strong id="nxaiUserName">Nexus user</strong>
+          <small id="nxaiUserSub">Guest</small>
+        </span>
+        <button type="button" class="nxai-icon-btn" id="nxaiSettingsBtn" title="Settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </div>
+  </aside>
+  <div class="nxai-scrim" id="nxaiScrim" hidden></div>
+
+  <!-- ---------- main ---------- -->
+  <main class="nxai-main">
+    <header class="nxai-topbar">
+      <button type="button" class="nxai-icon-btn nxai-menu-btn" id="nxaiMenuBtn" aria-label="Open sidebar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <span class="nxai-top-title" id="nxaiTopTitle">Nexus AI</span>
+      <span class="nxai-top-spacer"></span>
+      <span class="nxai-model-status" id="nxaiModelStatus" role="status"></span>
+      <button type="button" class="nxai-getapp" data-install-nexus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15 7.5 10.5"/><path d="M4 17v2.5A1.5 1.5 0 0 0 5.5 21h13a1.5 1.5 0 0 0 1.5-1.5V17"/></svg>
+        <span data-install-label>Get app</span>
+      </button>
+      <a class="nxai-home-link" href="/">Nexus home</a>
+    </header>
+
+    <div class="nxai-due" id="nxaiDue" hidden></div>
+
+    <!-- chat view -->
+    <section class="nxai-view nxai-chat-view" id="view-chat" aria-label="Chat">
+      <div class="nxai-scroll" id="nxaiScroll">
+        <div class="nxai-empty" id="nxaiEmpty">
+          <img class="nxai-empty-logo" src="/favicon-192.png?v=20261230-favicon2" alt="" width="64" height="64">
+          <h1>Where should we start?</h1>
+          <p class="nxai-empty-sub">Ask anything, plan a task, or pick a suggestion. Type <kbd>@</kbd> for connectors and skills.</p>
+        </div>
+        <div class="nxai-messages" id="nxaiMessages" aria-live="polite"></div>
+      </div>
+
+      <div class="nxai-composer-wrap">
+        <div class="nxai-suggestions" id="nxaiSuggestions"></div>
+        <div class="nxai-at-menu" id="nxaiAtMenu" hidden role="listbox" aria-label="Connectors and skills"></div>
+        <div class="nxai-plus-menu" id="nxaiPlusMenu" hidden role="menu" aria-label="Add to chat"></div>
+        <div class="nxai-file-chips" id="nxaiFileChips" hidden></div>
+        <form class="nxai-composer" id="nxaiForm">
+          <button type="button" class="nxai-comp-btn" id="nxaiPlusBtn" title="Add files, memory, prompts…" aria-label="Add to chat" aria-haspopup="true" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <textarea id="nxaiInput" rows="1" placeholder="Ask anything — type @ for connectors, skills and more"
+            aria-label="Message Nexus AI" autocomplete="off"></textarea>
+          <label class="nxai-model-wrap" title="Nexus AI model — sign in to pick any Gemini, OpenAI, Muse or Groq model your keys can access">
+            <select id="nxaiModel" aria-label="Nexus AI model">
+              <option value="">Default</option>
+            </select>
+          </label>
+          <button type="button" class="nxai-comp-btn" id="nxaiMicBtn" title="Voice input" aria-label="Voice input">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3Z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>
+          </button>
+          <button type="submit" class="nxai-send" id="nxaiSendBtn" title="Send" aria-label="Send">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-6 6m6-6 6 6"/></svg>
+          </button>
+          <button type="button" class="nxai-send nxai-stop" id="nxaiStopBtn" title="Stop reply" aria-label="Stop reply" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+          </button>
+        </form>
+        <div class="nxai-mode-row">
+          <div class="nxai-mode-toggle" role="group" aria-label="Mode">
+            <button type="button" id="nxaiModeChat" class="on" aria-pressed="true">Chat</button>
+            <button type="button" id="nxaiModeTask" aria-pressed="false">Task</button>
+          </div>
+          <span class="nxai-mode-hint" id="nxaiModeHint">Chat answers directly. Task plans steps, then does the work.</span>
+        </div>
+        <p class="nxai-disclaimer">Nexus AI can make mistakes — check important facts. Chats, notebooks and memory stay in this browser.</p>
+      </div>
+      <input type="file" id="nxaiFile" accept=".txt,.md,.json,.csv,.js,.log,text/plain,text/markdown,application/json,text/csv,text/javascript" multiple hidden>
+    </section>
+
+    <!-- library view -->
+    <section class="nxai-view nxai-page" id="view-library" hidden aria-label="Library">
+      <h1>Library</h1>
+      <p class="nxai-page-sub">Your saved chats, prompt templates and AI memory — stored in this browser.</p>
+      <h2>Saved chats</h2>
+      <div class="nxai-cards" id="nxaiLibraryChats"></div>
+      <h2>Prompt templates</h2>
+      <div class="nxai-cards" id="nxaiLibraryPrompts"></div>
+      <h2>AI memory</h2>
+      <div id="nxaiLibraryMemory"></div>
+    </section>
+
+    <!-- images view -->
+    <section class="nxai-view nxai-page" id="view-images" hidden aria-label="Images">
+      <h1>Images</h1>
+      <p class="nxai-page-sub">Describe an image and Nexus creates it. Generation is admin-gated on this Nexus — unlock once if asked.</p>
+      <form class="nxai-image-form" id="nxaiImageForm">
+        <input id="nxaiImagePrompt" placeholder="A gold 2027 balloon over a futuristic city at dawn" aria-label="Image prompt">
+        <button class="nxai-primary" type="submit" id="nxaiImageBtn">Create image</button>
+      </form>
+      <div class="nxai-image-unlock" id="nxaiImageUnlock" hidden>
+        <p>Image creation needs the Nexus admin unlock.</p>
+        <form id="nxaiUnlockForm">
+          <input type="password" id="nxaiUnlockPass" placeholder="Admin password" aria-label="Admin password" autocomplete="current-password">
+          <button class="nxai-primary" type="submit">Unlock</button>
+        </form>
+        <p class="nxai-page-sub" id="nxaiUnlockMsg" role="status"></p>
+      </div>
+      <p class="nxai-page-sub" id="nxaiImageStatus" role="status"></p>
+      <div class="nxai-image-grid" id="nxaiImageGrid"></div>
+    </section>
+
+    <!-- scheduled view -->
+    <section class="nxai-view nxai-page" id="view-scheduled" hidden aria-label="Scheduled">
+      <h1>Scheduled</h1>
+      <p class="nxai-page-sub">Save a prompt for later. Nexus AI reminds you here when it's due and can run it in one tap — it runs while Nexus is open in this browser.</p>
+      <form class="nxai-sched-form" id="nxaiSchedForm">
+        <input id="nxaiSchedTitle" placeholder="Title, e.g. Morning market brief" aria-label="Scheduled title" required>
+        <input id="nxaiSchedPrompt" placeholder="Prompt to run" aria-label="Scheduled prompt" required>
+        <input id="nxaiSchedWhen" type="datetime-local" aria-label="When" required>
+        <select id="nxaiSchedRepeat" aria-label="Repeat">
+          <option value="once">Once</option>
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+        </select>
+        <button class="nxai-primary" type="submit">Schedule</button>
+      </form>
+      <div class="nxai-cards" id="nxaiSchedList"></div>
+    </section>
+
+    <!-- notebook view -->
+    <section class="nxai-view nxai-page" id="view-notebook" hidden aria-label="Notebook">
+      <div class="nxai-notebook-head">
+        <input id="nxaiNotebookTitle" aria-label="Notebook title">
+        <button type="button" class="nxai-primary" id="nxaiNotebookAsk">Ask Nexus AI about this notebook</button>
+        <button type="button" class="nxai-danger" id="nxaiNotebookDelete">Delete</button>
+      </div>
+      <p class="nxai-page-sub">Notes save automatically in this browser.</p>
+      <textarea id="nxaiNotebookNotes" placeholder="Write notes, sources, study material…" aria-label="Notebook notes"></textarea>
+    </section>
+
+    <!-- settings view -->
+    <section class="nxai-view nxai-page" id="view-settings" hidden aria-label="Settings">
+      <h1>Settings</h1>
+      <div class="nxai-settings">
+        <label>Persona
+          <select id="nxaiPersona">
+            <option value="default">Default</option>
+            <option value="coder">Coder</option>
+            <option value="summarizer">Summarizer</option>
+            <option value="tutor">Tutor</option>
+            <option value="hacker">Hacker</option>
+          </select>
+        </label>
+        <label>Intelligence
+          <select id="nxaiIntel">
+            <option value="auto">Auto intelligence</option>
+            <option value="normal">Normal</option>
+            <option value="mega">Mega Intelligence</option>
+            <option value="super">Super Intelligence</option>
+          </select>
+        </label>
+        <label class="nxai-check"><input type="checkbox" id="nxaiLive"> Live search with sources</label>
+        <label class="nxai-check"><input type="checkbox" id="nxaiTts"> Speak AI replies</label>
+        <label>Voice speed <span id="nxaiTtsRateVal">0.85×</span>
+          <input type="range" id="nxaiTtsRate" min="0.6" max="1.2" step="0.05" value="0.85">
+        </label>
+        <div class="nxai-settings-actions">
+          <button type="button" class="nxai-primary" data-install-nexus><span data-install-label>Download / install Nexus</span></button>
+          <a class="nxai-link-btn" href="/download">Download page &amp; instructions</a>
+          <button type="button" id="nxaiExportBtn">Export current chat (Markdown)</button>
+          <button type="button" id="nxaiClearChatsBtn">Delete all saved chats</button>
+          <a class="nxai-link-btn" href="/signin?returnTo=%2Fai" id="nxaiSignInLink">Sign in</a>
+          <button type="button" id="nxaiSignOutBtn" hidden>Sign out</button>
+        </div>
+        <p class="nxai-page-sub" id="nxaiSettingsStatus" role="status"></p>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="nxai-toast" id="nxaiToast" hidden role="status"></div>
+<script src="/pwa.js?v=20261231-aiapp" defer></script>
+<script src="/ai-app.js?v=20261231-aiapp" defer></script>
+<script src="/cursor-fx.js?v=20261231-aiapp" defer></script>
+</body>
+</html>

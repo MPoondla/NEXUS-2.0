@@ -4,21 +4,28 @@
    embeds in the preview player). Nexus AI opens with its model picker.
    Maps is a working map: OSM/satellite tiles, high-accuracy GPS,
    driving directions (OSRM), live next-turn + voice guidance, off-route
-   rerouting and arrival detection. No games, no Facility shown. */
+   rerouting and arrival detection. No games/Quantum/Facility shown.
+   Nexus AI opens full-screen at /ai; section apps open maximized. */
 (function () {
   "use strict";
 
-  /* ---------- remove games + Facility from display ---------- */
+  /* ---- No games/Quantum/Facility/fun apps displayed anywhere ---- */
+  var HIDDEN_APPS = ["games","quantum","facility","playground","reality","secrets",
+    "flagship","store","agent","memory","thoughtmap","os"];
   function sweepHidden() {
     document.querySelectorAll(
-      'a[data-app="facility"],a[data-fav="facility"],a[href="#nexusFacility"],' +
       '#launcherGamesPane,#launcherTabGames,.g-launcher-tabs,' +
-      'a[href="/games"],a[href^="/games#"],a[href="/game"],[data-app="games"],[data-fav="games"]'
+      'a[href="/games"],a[href^="/games#"],a[href="/game"],a[href="#quantum"],' +
+      'a[href="#nexusFacility"],#quantum,#nexusFacility,.president-facility-head,' +
+      '#logoCard,[data-widget="logo"],' +
+      HIDDEN_APPS.map(function (id) {
+        return '[data-app="' + id + '"],[data-fav="' + id + '"]';
+      }).join(",")
     ).forEach(function (el) { el.remove(); });
     try {
       var favs = JSON.parse(localStorage.getItem("nexus2-favorites") || "null");
       if (Array.isArray(favs)) {
-        var clean = favs.filter(function (id) { return id !== "games" && id !== "facility"; });
+        var clean = favs.filter(function (id) { return HIDDEN_APPS.indexOf(id) === -1; });
         if (clean.length !== favs.length) localStorage.setItem("nexus2-favorites", JSON.stringify(clean));
       }
     } catch (e) {}
@@ -100,29 +107,21 @@
 
   /* ---------- app catalogue ---------- */
   var APPS = {
-    media:    { title: "Nexus Watch", sub: "Video & music", icon: "▶", g: ["#ff4d6d", "#6d4bd8"], w: 1180, h: 780, section: "media" },
+    media:    { title: "Nexus Watch", sub: "Video & music", icon: "▶", g: ["#ff4d6d", "#6d4bd8"], w: 1180, h: 780, section: "media", full: true },
+    explore:  { title: "Explore Nexus", sub: "Search, Watch, AI, Tools", icon: "🧭", g: ["#38c6d8", "#6d4bd8"], w: 1080, h: 780, section: "explore", full: true },
     ai:       { title: "Nexus AI", sub: "Ask anything", icon: "✦", g: ["#6d4bd8", "#38c6d8"], w: 880, h: 760, section: "ai" },
     maps:     { title: "Nexus Maps", sub: "Places & driving routes", icon: "⌖", g: ["#12a150", "#37c978"], w: 1180, h: 780, maps: true },
     news:     { title: "News", sub: "Top stories", icon: "📰", g: ["#e8542f", "#f59e0b"], w: 860, h: 740, news: true },
     search:   { title: "Search", sub: "Search the web", icon: "⌕", g: ["#2f7df6", "#38c6d8"], w: 720, h: 520, search: true },
     weather:  { title: "Weather", sub: "Forecast", icon: "☀", g: ["#2b9fd8", "#f5b921"], w: 680, h: 620, weather: true },
     calendar: { title: "Calendar", sub: "Plan ahead", icon: "▦", g: ["#e8542f", "#ff4d6d"], w: 720, h: 640, calendar: true },
-    dashboard:{ title: "Dashboard", sub: "Your widgets", icon: "▤", g: ["#2f7df6", "#6d4bd8"], w: 980, h: 740, section: "dashboard" },
-    account:  { title: "Account", sub: "Your Nexus", icon: "●", g: ["#6d4bd8", "#b04bd8"], w: 980, h: 740, section: "dashboard" },
-    discover: { title: "Discover", sub: "For you", icon: "◎", g: ["#f59e0b", "#ff4d6d"], w: 980, h: 740, section: "discover" },
-    quantum:  { title: "Quantum", sub: "Catalogue", icon: "⚛", g: ["#0e9f8a", "#2f7df6"], w: 1080, h: 780, section: "quantum" },
-    stocks:   { title: "Stocks", sub: "Markets · TradingView", icon: "↗", g: ["#0b7a5c", "#12c48b"], w: 1180, h: 800, frame: "/stocks" },
-    tools:    { title: "Tools", sub: "25k tools", icon: "⚒", g: ["#f59e0b", "#e8542f"], w: 1100, h: 800, frame: "/tools" },
+    dashboard:{ title: "Dashboard", sub: "Your widgets", icon: "▤", g: ["#2f7df6", "#6d4bd8"], w: 980, h: 740, section: "dashboard" , full: true },
+    account:  { title: "Account", sub: "Your Nexus", icon: "●", g: ["#6d4bd8", "#b04bd8"], w: 980, h: 740, section: "dashboard" , full: true },
+    discover: { title: "Discover", sub: "For you", icon: "◎", g: ["#f59e0b", "#ff4d6d"], w: 980, h: 740, section: "discover" , full: true },
+    stocks:   { title: "Stocks", sub: "Markets · TradingView", icon: "↗", g: ["#0b7a5c", "#12c48b"], w: 1180, h: 800, frame: "/stocks", full: true },
+    tools:    { title: "Tools", sub: "Tools", icon: "⚒", g: ["#f59e0b", "#e8542f"], w: 1100, h: 800, frame: "/tools" },
     files:    { title: "Files", sub: "Your files", icon: "▭", g: ["#f5b921", "#f59e0b"], w: 1100, h: 800, frame: "/tools" },
     api:      { title: "API", sub: "Developers", icon: "</>", g: ["#334155", "#6d4bd8"], w: 1040, h: 780, frame: "/developers" },
-    playground:{ title: "Playground", sub: "Create & try", icon: "✿", g: ["#ff7a45", "#f5b921"], w: 1100, h: 800, frame: "/playground" },
-    reality:  { title: "Reality Simulator", sub: "Simulate", icon: "◐", g: ["#3b2a7a", "#b04bd8"], w: 1100, h: 800, frame: "/reality" },
-    flagship: { title: "Flagship", sub: "AI flagship", icon: "➤", g: ["#2f7df6", "#6d4bd8"], w: 1100, h: 800, frame: "/flagship" },
-    store:    { title: "Store", sub: "Free apps", icon: "▣", g: ["#12a150", "#0e9f8a"], w: 1040, h: 780, frame: "/store" },
-    agent:    { title: "Agent", sub: "Autonomous", icon: "⬢", g: ["#334155", "#0e9f8a"], w: 1040, h: 780, frame: "/agent" },
-    memory:   { title: "Memory", sub: "Recall", icon: "♥", g: ["#b04bd8", "#ff7ab8"], w: 980, h: 760, frame: "/memory" },
-    thoughtmap:{ title: "ThoughtMap", sub: "Mind map", icon: "✧", g: ["#6d4bd8", "#2f7df6"], w: 1100, h: 800, frame: "/thoughtmap" },
-    secrets:  { title: "Secrets", sub: "Vault", icon: "⚿", g: ["#7c2d5e", "#ff4d6d"], w: 980, h: 760, frame: "/vault-7f3k" }
   };
 
   /* ---------- window manager ---------- */
@@ -178,6 +177,8 @@
   }
 
   function openApp(id) {
+    if (id === "ai") { location.href = "/ai"; return true; }
+    if (HIDDEN_APPS.indexOf(id) !== -1) return false;
     var app = APPS[id];
     if (!app) return false;
     if (open[id]) { focusApp(id); return true; }
@@ -185,7 +186,7 @@
     if (panel) panel.hidden = true;
 
     var win = document.createElement("section");
-    win.className = "nx-win";
+    win.className = "nx-win" + (app.full ? " maximized" : "");
     win.setAttribute("role", "dialog");
     win.setAttribute("aria-label", app.title);
     var vw = window.innerWidth, vh = window.innerHeight;
@@ -258,15 +259,10 @@
           marker.remove();
         };
       }
-      if (id === "ai" || id === "media" || id === "discover" || id === "quantum") {
+      if (id === "media" || id === "discover" || id === "explore") {
         if (typeof window.loadNexusPacks === "function") window.loadNexusPacks();
       }
-      if (id === "quantum" && typeof window.loadQuantum === "function") window.loadQuantum();
       if (id === "media" && typeof window.NexusWatchLoad === "function") window.NexusWatchLoad();
-      if (id === "ai") setTimeout(function () {
-        var input = document.getElementById("aiInput");
-        if (input) input.focus();
-      }, 250);
     } else if (app.frame) {
       body.innerHTML = '<div class="nx-win-loading">Opening ' + esc(app.title) + "…</div>";
       var frame = document.createElement("iframe");
@@ -998,7 +994,10 @@
     });
 
     updateGpsUi();
+    /* Auto-request location as soon as Nexus Maps opens (browser prompt),
+       and again whenever the window is reopened/restored. */
     locate(false);
+    if (rec) rec.onFocus = function () { if (!guidance) locate(false); };
     setTimeout(function () { toInput.focus(); }, 350);
 
     return function cleanup() {
@@ -1028,13 +1027,19 @@
         return;
       }
     }
-    var link = e.target.closest && e.target.closest('a[href="#ai"],a[href="#media"],a[href="#maps"]');
+    var link = e.target.closest && e.target.closest(
+      'a[href="#media"],a[href="#maps"],a[href="#discover"],a[href="#explore"],a[href="#dashboard"],a[href="#stocks"]');
     if (link && !link.closest(".nx-win")) {
       e.preventDefault();
       e.stopPropagation();
-      openApp(link.getAttribute("href") === "#ai" ? "ai" : link.getAttribute("href") === "#media" ? "media" : "maps");
+      var hash = link.getAttribute("href");
+      openApp(hash === "#media" ? "media" : hash === "#maps" ? "maps" :
+        hash === "#discover" ? "discover" : hash === "#explore" ? "explore" :
+        hash === "#stocks" ? "stocks" : "dashboard");
       return;
     }
+    var dead = e.target.closest && e.target.closest('a[href="#quantum"],a[href="#nexusFacility"],a[href="#logo"]');
+    if (dead) { e.preventDefault(); e.stopPropagation(); return; }
     var aiBtn = e.target.closest && e.target.closest("#presidentAiMode,#presidentBrainstorm,#presidentPlusAI");
     if (aiBtn) {
       e.preventDefault();
@@ -1044,27 +1049,29 @@
       var text = aiBtn.id === "presidentBrainstorm"
         ? (q ? "Brainstorm ideas about: " + q : "Brainstorm some fun, creative ideas for me today. Give me 5 different directions.")
         : q;
-      openApp("ai");
-      if (typeof window.loadNexusPacks === "function") window.loadNexusPacks();
-      setTimeout(function () {
-        var input = document.getElementById("aiInput"), form = document.getElementById("aiForm");
-        if (input && text) input.value = text;
-        if (input) input.focus();
-        if (text && form) setTimeout(function () { form.requestSubmit(); }, 350);
-      }, 200);
+      location.href = "/ai" + (text ? "?q=" + encodeURIComponent(text) : "");
     }
   }, true);
 
-  /* Ask-a-file: open the AI window once a file is chosen (the existing
-     reader fills + submits the prompt; it just lands in the window). */
+  /* Ask-a-file: go to the full-screen AI app; attach the file there. */
   document.addEventListener("change", function (e) {
-    if (e.target && e.target.id === "presidentFile" && e.target.files && e.target.files[0]) openApp("ai");
+    if (e.target && e.target.id === "presidentFile" && e.target.files && e.target.files[0]) {
+      location.href = "/ai?q=" + encodeURIComponent("Analyze the file I attach next.");
+    }
   }, true);
 
   /* Deep links: #ai / #media open the app window instead of scrolling. */
   function openFromHash() {
-    if (location.hash === "#ai") openApp("ai");
+    if (location.hash === "#ai") { location.replace("/ai"); return; }
+    else if (location.hash === "#quantum" || location.hash === "#nexusFacility") {
+      try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+      return;
+    }
     else if (location.hash === "#media") openApp("media");
+    else if (location.hash === "#discover") openApp("discover");
+    else if (location.hash === "#explore") openApp("explore");
+    else if (location.hash === "#dashboard") openApp("dashboard");
+    else if (location.hash === "#stocks") openApp("stocks");
     else if (location.hash === "#maps") openApp("maps");
     else return;
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
