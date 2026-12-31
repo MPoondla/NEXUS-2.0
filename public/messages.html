@@ -3,13 +3,113 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#141a3c">
+<meta name="theme-color" content="#ffffff">
 <meta name="description" content="Nexus Messages — text other Nexus users inside Nexus. Not SMS.">
 <title>Nexus Messages</title>
 <link rel="manifest" href="/manifest.webmanifest?v=20261231-messages">
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-favicon2">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2">
-<link rel="stylesheet" href="/messages.css?v=20261231-webrtc-ws">
+<link rel="stylesheet" href="/messages.css?v=20261231-messages-ui">
+<style id="nxmsg-inline-css">
+/* Nexus Messages — clean white phone style: grey incoming bubbles,
+   blue gradient outgoing bubbles, bottom Message bar.
+   This stylesheet is ALSO inlined into messages.html so the page can
+   never render unstyled if this file is missing from an upload. */
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;background:#fff;color:#111827;-webkit-font-smoothing:antialiased}
+button{font:inherit;cursor:pointer}
+input,textarea{font:inherit}
+[hidden]{display:none!important}
+.nxmsg{display:grid;grid-template-columns:360px 1fr;height:100dvh;background:#fff}
+/* ---------- sidebar / inbox ---------- */
+.nxmsg-side{background:#fff;color:#111827;display:flex;flex-direction:column;min-height:0;border-right:1px solid #e5e7eb}
+.nxmsg-brand{display:flex;align-items:center;gap:10px;padding:16px 18px;border-bottom:1px solid #f0f1f4}
+.nxmsg-brand a{display:flex;align-items:center;gap:10px;color:#111827;text-decoration:none;font-size:21px;font-weight:700;letter-spacing:-.01em}
+.nxmsg-brand a strong{font-weight:700}
+.nxmsg-brand img{border-radius:9px}
+.nxmsg-live{margin-left:auto;color:#d1d5db;font-size:13px}
+.nxmsg-live.on{color:#2563eb}
+.nxmsg-auth,.nxmsg-inbox{padding:14px 18px 18px;overflow-y:auto;min-height:0}
+.nxmsg-auth h1{font-size:25px;margin:10px 0 6px;letter-spacing:-.02em}
+.nxmsg-auth p{color:#6b7280;line-height:1.45}
+.nxmsg-tabs{display:grid;grid-template-columns:1fr 1fr;background:#f3f4f6;border-radius:12px;padding:4px;margin:16px 0}
+.nxmsg-tabs button{border:0;background:transparent;color:#6b7280;padding:9px;border-radius:9px;font-weight:650}
+.nxmsg-tabs button.on{background:#fff;color:#111827;box-shadow:0 1px 4px #11182714}
+.nxmsg-auth label{display:block;margin:12px 0;font-weight:650;font-size:14px}
+.nxmsg-auth input:not([type=checkbox]){display:block;width:100%;margin-top:6px;padding:12px 14px;border-radius:12px;border:1px solid #e5e7eb;background:#fff;color:#111827;outline:none}
+.nxmsg-auth input:focus{border-color:#2563eb}
+.nxmsg-check{display:flex!important;gap:9px;align-items:flex-start;font-weight:500!important}
+.nxmsg-primary{width:100%;border:0;border-radius:999px;padding:13px;background:linear-gradient(90deg,#2563eb,#06b6d4);color:#fff;font-weight:750;margin-top:8px}
+.nxmsg-primary:disabled{opacity:.6}
+.nxmsg-note{font-size:12.5px;color:#9ca3af!important;line-height:1.45}
+.nxmsg-error{color:#dc2626!important;min-height:20px;font-weight:650}
+.nxmsg-me{display:flex;align-items:center;gap:10px;padding:4px 0 14px}
+.nxmsg-avatar{width:42px;height:42px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;background:linear-gradient(140deg,#2563eb,#06b6d4);color:#fff;font-weight:800}
+.nxmsg-me-meta{display:flex;flex-direction:column;min-width:0;flex:1}
+.nxmsg-me-meta small,.nxmsg-peer-meta small{color:#9ca3af}
+.nxmsg-me button,.nxmsg-thread-head button{border:1px solid #e5e7eb;background:#fff;color:#374151;border-radius:999px;padding:7px 11px;font-weight:600}
+.nxmsg-me button:hover,.nxmsg-thread-head button:hover{background:#f3f4f6}
+.nxmsg-settings{background:#f9fafb;border:1px solid #f0f1f4;border-radius:14px;padding:12px;margin-bottom:12px}
+.nxmsg-search input{width:100%;padding:12px 16px;border-radius:999px;border:1px solid #e5e7eb;background:#f9fafb;color:#111827;outline:none}
+.nxmsg-search input:focus{border-color:#2563eb;background:#fff}
+.nxmsg-inbox h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#9ca3af;margin:18px 0 8px}
+.nxmsg-conv,.nxmsg-result{display:flex;gap:11px;align-items:center;width:100%;text-align:left;border:0;background:transparent;color:#111827;padding:11px 8px;border-radius:14px}
+.nxmsg-conv:hover,.nxmsg-result:hover,.nxmsg-conv.on{background:#f3f4f6}
+.nxmsg-conv-meta{flex:1;min-width:0;display:flex;flex-direction:column}
+.nxmsg-conv-meta small{color:#9ca3af;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nxmsg-badge{background:#2563eb;color:#fff;border-radius:999px;min-width:22px;height:22px;display:grid;place-items:center;font-size:12px;font-weight:800;padding:0 6px}
+.nxmsg-dot{width:10px;height:10px;border-radius:50%;background:#d1d5db;flex:0 0 auto}
+.nxmsg-dot.on{background:#22c55e}
+/* ---------- thread ---------- */
+.nxmsg-main{min-height:0;display:flex;flex-direction:column;background:#fff}
+.nxmsg-empty{margin:auto;text-align:center;padding:30px;color:#6b7280}
+.nxmsg-empty h1{color:#111827;letter-spacing:-.02em}
+.nxmsg-empty img{border-radius:16px}
+.nxmsg-thread{display:flex;flex-direction:column;min-height:0;flex:1}
+.nxmsg-thread-head{display:flex;align-items:center;gap:11px;padding:12px 16px;background:#fff;border-bottom:1px solid #f0f1f4;color:#111827}
+#nxmsgBack{display:none;font-size:24px;line-height:1;padding:2px 12px}
+.nxmsg-peer-meta{display:flex;flex-direction:column;flex:1;min-width:0}
+.nxmsg-messages{flex:1;overflow-y:auto;padding:20px 16px;display:flex;flex-direction:column;gap:6px;background:#fff}
+.nxmsg-day{align-self:center;color:#9ca3af;font-size:12px;margin:8px 0}
+.nxmsg-bubble{max-width:min(74%,620px);padding:11px 15px;border-radius:20px;line-height:1.42;font-size:16px;white-space:pre-wrap;word-break:break-word;background:#f0f1f4;color:#111827;align-self:flex-start;border-bottom-left-radius:6px}
+.nxmsg-bubble.me{align-self:flex-end;background:linear-gradient(135deg,#2563eb,#06b6d4);color:#fff;border-bottom-left-radius:20px;border-bottom-right-radius:6px}
+.nxmsg-bubble small{display:block;margin-top:4px;font-size:11px;opacity:.75;text-align:right}
+.nxmsg-typing{margin:0;padding:4px 22px;color:#9ca3af;font-size:13px}
+/* ---------- bottom Message bar (phone style) ---------- */
+.nxmsg-composer{display:flex;align-items:center;gap:8px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #f0f1f4}
+.nxmsg-plus,.nxmsg-emoji{flex:0 0 auto;width:38px;height:38px;border:0;background:transparent;color:#2563eb;font-size:26px;line-height:1;display:grid;place-items:center;border-radius:50%}
+.nxmsg-emoji{font-size:22px;color:#6b7280}
+.nxmsg-plus:hover,.nxmsg-emoji:hover{background:#f3f4f6}
+.nxmsg-composer textarea{flex:1;resize:none;max-height:140px;padding:11px 16px;border-radius:22px;border:1px solid #e5e7eb;outline:none;background:#fff;color:#111827;font-size:16px}
+.nxmsg-composer textarea:focus{border-color:#2563eb}
+.nxmsg-send{flex:0 0 auto;width:42px;height:42px;border-radius:50%;border:0;color:#2563eb;background:transparent;font-size:24px;font-weight:800;display:grid;place-items:center}
+.nxmsg-send:hover{background:#eff6ff}
+.nxmsg-send:disabled{opacity:.45}
+.nxmsg-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111827;color:#fff;padding:11px 16px;border-radius:999px;box-shadow:0 10px 30px #11182733;z-index:50;max-width:92vw;text-align:center}
+@media(max-width:820px){
+  .nxmsg{grid-template-columns:1fr}
+  .nxmsg-main{display:none}
+  .nxmsg-side{border-right:0}
+  .nxmsg.thread-open .nxmsg-side{display:none}
+  .nxmsg.thread-open .nxmsg-main{display:flex}
+  #nxmsgBack{display:block}
+  .nxmsg-bubble{max-width:84%}
+}
+/* ---------- call overlay ---------- */
+.nxmsg-call{position:fixed;inset:0;background:#0d1230;z-index:60;color:#fff}
+#nxmsgRemoteVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#141a3c}
+#nxmsgLocalVideo{position:absolute;right:18px;top:18px;width:min(220px,34vw);aspect-ratio:4/3;object-fit:cover;border-radius:16px;border:2px solid #ffffff55;background:#000;z-index:2}
+.nxmsg-call-card{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);z-index:3;text-align:center;background:#141a3ccc;backdrop-filter:blur(10px);border:1px solid #ffffff2a;border-radius:24px;padding:20px 24px;width:min(520px,92vw)}
+.nxmsg-call-avatar{width:64px;height:64px;font-size:26px;margin:0 auto}
+.nxmsg-call-card h2{margin:10px 0 4px}
+.nxmsg-call-card p{margin:4px 0;color:#c6cdf2}
+.nxmsg-call-note{font-size:12px}
+.nxmsg-call-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+.nxmsg-call-actions button{border:1px solid #ffffff44;background:#ffffff1c;color:#fff;border-radius:999px;padding:11px 18px;font-weight:700}
+.nxmsg-call-actions .accept{background:#1faa59;border-color:#1faa59}
+.nxmsg-call-actions .end{background:#d92d20;border-color:#d92d20}
+</style>
 </head>
 <body>
 <div class="nxmsg" id="nxmsg">
@@ -82,9 +182,11 @@
       <div class="nxmsg-messages" id="nxmsgMessages" aria-live="polite"></div>
       <p class="nxmsg-typing" id="nxmsgTyping" hidden></p>
       <form class="nxmsg-composer" id="nxmsgForm">
+        <button type="button" class="nxmsg-plus" id="nxmsgPlus" aria-label="More">+</button>
         <textarea id="nxmsgInput" rows="1" maxlength="2000" placeholder="Message…"
           aria-label="Message" autocomplete="off"></textarea>
-        <button class="nxmsg-send" type="submit" id="nxmsgSend" aria-label="Send">↑</button>
+        <button type="button" class="nxmsg-emoji" id="nxmsgEmoji" aria-label="Emoji">😊</button>
+        <button class="nxmsg-send" type="submit" id="nxmsgSend" aria-label="Send">➤</button>
       </form>
     </section>
   </main>
@@ -106,7 +208,7 @@
   </div>
 </section>
 <div class="nxmsg-toast" id="nxmsgToast" hidden role="status"></div>
-<script src="/messages.js?v=20261231-webrtc-ws" defer></script>
+<script src="/messages.js?v=20261231-messages-ui" defer></script>
 <script src="/cursor-fx.js?v=20261231-holiday-cursor" defer></script>
 </body>
 </html>

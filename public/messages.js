@@ -221,6 +221,14 @@
   els.input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#nxmsgForm").requestSubmit(); }
   });
+  const EMOJIS = ["😊","👍","❤️","😂","🎉","🔥","👏","🙏","😎","🤔"];
+  let emojiAt = 0;
+  $("#nxmsgEmoji")?.addEventListener("click", () => {
+    els.input.value += EMOJIS[emojiAt++ % EMOJIS.length];
+    els.input.dispatchEvent(new Event("input")); els.input.focus();
+  });
+  $("#nxmsgPlus")?.addEventListener("click", () =>
+    toast("Voice 📞 and video 🎥 call buttons are at the top of the chat."));
   $("#nxmsgForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = els.input.value.trim();
