@@ -819,11 +819,14 @@
   let pc = null, localStream = null, callPeer = null, callId = null;
   let callVideo = false, incoming = null, pendingIce = [], callTimer = null, callStarted = 0;
   let noAnswerTimer = null, incomingTimer = null, iceRestarted = false;
+  let connectTimer = null, connectNudgeTimer = null, disconnectTimer = null;
+  let callRole = null, lastCall = null; // for Retry after a failed connect
   const earlyIce = []; // ICE that arrived before its ring/offer (poll reordering)
   const callEls = {
     box: $("#nxmsgCall"), remote: $("#nxmsgRemoteVideo"), local: $("#nxmsgLocalVideo"),
     name: $("#nxmsgCallName"), status: $("#nxmsgCallStatus"), avatar: $("#nxmsgCallAvatar"),
-    accept: $("#nxmsgCallAccept"), mute: $("#nxmsgCallMute"), camera: $("#nxmsgCallCamera"),
+    accept: $("#nxmsgCallAccept"), retry: $("#nxmsgCallRetry"),
+    mute: $("#nxmsgCallMute"), camera: $("#nxmsgCallCamera"),
   };
   async function signalTo(username, type, payload, opts = {}) {
     const body = { to: username, type, callId: opts.callId || callId,
@@ -855,9 +858,97 @@
   function callStatus(text) { callEls.status.textContent = text; }
   function showCall(user, status) {
     callEls.box.hidden = false;
+    callEls.box.classList.remove("is-connected", "is-group");
+    callEls.retry.hidden = true;
     callEls.name.textContent = user.displayName || user.username;
     callEls.avatar.textContent = initial(user);
     callStatus(status);
+  }
+  function clearConnectTimers() {
+    clearTimeout(connectTimer); connectTimer = null;
+    clearTimeout(connectNudgeTimer); connectNudgeTimer = null;
+    clearTimeout(disconnectTimer); disconnectTimer = null;
+  }
+  // Wait briefly for ICE gathering so the offer/answer SDP already carries
+  // host + reflexive candidates; trickle still runs for the rest. This
+  // makes the call connect even if a trickle signal is lost/reordered.
+  function waitForIceGathering(peerConn, maxMs = 3000) {
+    if (!peerConn || peerConn.iceGatheringState === "complete") return Promise.resolve();
+    return new Promise((resolve) => {
+      let done = false, srflxTimer = null;
+      const finish = () => { if (done) return; done = true;
+        clearTimeout(maxTimer); clearTimeout(srflxTimer);
+        peerConn.removeEventListener?.("icecandidate", onCand);
+        peerConn.removeEventListener?.("icegatheringstatechange", onState);
+        resolve(); };
+      const onCand = (e) => {
+        const c = e.candidate?.candidate || "";
+        if (/ typ (srflx|relay) /.test(c) && !srflxTimer)
+          srflxTimer = setTimeout(finish, 700); // public path found; don't wait full timeout
+        if (!e.candidate) finish();
+      };
+      const onState = () => { if (peerConn.iceGatheringState === "complete") finish(); };
+      const maxTimer = setTimeout(finish, maxMs);
+      peerConn.addEventListener?.("icecandidate", onCand);
+      peerConn.addEventListener?.("icegatheringstatechange", onState);
+    });
+  }
+  async function iceRestart(reason) {
+    if (!pc || iceRestarted || pc.connectionState === "connected") return false;
+    if (callRole === "callee") {
+      // Only the caller re-offers (avoids glare); ask it to restart.
+      callStatus("Still connecting… asking the other side to retry the route");
+      signal("accept", { iceRestart: true }).catch(() => {});
+      return true;
+    }
+    iceRestarted = true;
+    try {
+      callStatus(reason || "Still connecting… retrying the route");
+      const offer = await pc.createOffer({ iceRestart: true });
+      await pc.setLocalDescription(offer);
+      await waitForIceGathering(pc);
+      await signal("offer", { sdp: pc.localDescription, iceRestart: true });
+      return true;
+    } catch { return false; }
+  }
+  // Watchdog: "Connecting…" must never hang forever. Nudge with one ICE
+  // restart at 12s, then fail honestly at 30s with a Retry button.
+  function armConnectTimeout() {
+    clearConnectTimers();
+    connectNudgeTimer = setTimeout(() => {
+      if (pc && pc.connectionState !== "connected" && !callStarted) iceRestart();
+    }, 12000);
+    connectTimer = setTimeout(() => {
+      if (pc && pc.connectionState !== "connected" && !callStarted)
+        failCall("Could not connect. One network may block peer-to-peer calls " +
+          "(Nexus has STUN but no TURN relay yet). Tap Retry, try Wi-Fi, or text instead.");
+    }, 30000);
+  }
+  function teardownCall(notify, keepBox) {
+    if (notify && callPeer && callId) signal("end", {}).catch(() => {});
+    clearInterval(callTimer); callTimer = null; callStarted = 0;
+    clearTimeout(noAnswerTimer); noAnswerTimer = null;
+    clearTimeout(incomingTimer); incomingTimer = null;
+    clearConnectTimers();
+    iceRestarted = false; callRole = null;
+    if (pc) { pc.close(); pc = null; }
+    if (localStream) { for (const t of localStream.getTracks()) t.stop(); localStream = null; }
+    callEls.remote.srcObject = null; callEls.local.srcObject = null;
+    callEls.box.classList.remove("is-connected");
+    callEls.accept.hidden = true;
+    callEls.mute.textContent = "Mute"; callEls.camera.textContent = "Camera off";
+    callPeer = null; callId = null; incoming = null; pendingIce = [];
+    if (!keepBox) { callEls.box.hidden = true; callEls.retry.hidden = true; }
+  }
+  function failCall(message) {
+    const user = callPeer || lastCall?.peer;
+    if (user) lastCall = { peer: user, video: callVideo };
+    teardownCall(true, true); // keep the centered card up with Retry/End
+    callEls.box.hidden = false;
+    if (user) { callEls.name.textContent = user.displayName || user.username;
+      callEls.avatar.textContent = initial(user); }
+    callStatus(message);
+    callEls.retry.hidden = !lastCall;
   }
   function mediaError(err, video) {
     const name = err?.name || "";
@@ -896,7 +987,10 @@
   }
   function newPeerConnection() {
     pc = new RTCPeerConnection(RTC_CONFIG);
-    pc.onicecandidate = (e) => { if (e.candidate) signal("ice", { candidate: e.candidate }).catch(() => {}); };
+    pc.onicecandidate = (e) => {
+      if (e.candidate) signal("ice", { candidate: e.candidate }).catch(() => {});
+      else signal("ice", { candidate: null, end: true }).catch(() => {}); // end-of-candidates
+    };
     pc.ontrack = (e) => {
       callEls.remote.srcObject = e.streams[0];
       callEls.remote.play?.().catch(() => {}); // iOS/Safari autoplay guard
@@ -904,6 +998,9 @@
     pc.onconnectionstatechange = () => {
       if (!pc) return;
       if (pc.connectionState === "connected") {
+        clearConnectTimers();
+        callEls.box.classList.add("is-connected"); // card shrinks to bottom, video visible
+        callEls.retry.hidden = true;
         callStarted = Date.now();
         clearInterval(callTimer);
         callTimer = setInterval(() => {
@@ -911,34 +1008,37 @@
           callStatus("Connected · " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"));
         }, 1000);
         callStatus("Connected");
+      } else if (pc.connectionState === "connecting") {
+        if (!callStarted) callStatus("Connecting… finding a route");
       } else if (pc.connectionState === "disconnected") {
         callStatus("Connection interrupted — trying to reconnect…");
+        clearTimeout(disconnectTimer);
+        disconnectTimer = setTimeout(() => {
+          if (pc && pc.connectionState === "disconnected") iceRestart();
+        }, 6000);
       } else if (pc.connectionState === "failed") {
-        callStatus("Could not connect directly. One network may block peer-to-peer calls " +
-          "(Nexus has STUN but no TURN relay yet). Try again on Wi-Fi, or text instead.");
+        if (!iceRestarted) iceRestart("Connection failed — retrying the route…");
+        else failCall("Could not connect directly. One network may block peer-to-peer calls " +
+          "(Nexus has STUN but no TURN relay yet). Tap Retry, try Wi-Fi, or text instead.");
       }
     };
-    pc.oniceconnectionstatechange = async () => {
-      if (!pc || pc.iceConnectionState !== "failed" || iceRestarted) return;
-      // One ICE restart attempt (caller re-offers) before giving up.
-      if (incoming) return; // callee waits for the caller's new offer
-      iceRestarted = true;
-      try {
-        callStatus("Reconnecting…");
-        const offer = await pc.createOffer({ iceRestart: true });
-        await pc.setLocalDescription(offer);
-        await signal("offer", { sdp: pc.localDescription });
-      } catch {}
+    pc.oniceconnectionstatechange = () => {
+      if (!pc) return;
+      if (pc.iceConnectionState === "checking" && !callStarted)
+        callStatus("Connecting… finding a route");
+      else if (["connected", "completed"].includes(pc.iceConnectionState)) clearConnectTimers();
+      else if (pc.iceConnectionState === "failed" && !callStarted) iceRestart();
     };
     return pc;
   }
-  async function startCall(video) {
-    if (!peer) { toast("Open a conversation first, then call."); return; }
-    if (blocked) { toast("You blocked this person. Unblock them to call."); return; }
-    if (me && peer.id === me.id) { toast("You cannot call yourself. Pick another Nexus user."); return; }
+  async function startCall(video, target = peer) {
+    if (!target) { toast("Open a conversation first, then call."); return; }
+    if (blocked && target === peer) { toast("You blocked this person. Unblock them to call."); return; }
+    if (me && target.id === me.id) { toast("You cannot call yourself. Pick another Nexus user."); return; }
     if (pc || incoming || gc) { toast("Already in a call"); return; }
-    callPeer = peer; callVideo = video;
-    logCall({ name: peer.displayName || peer.username, username: peer.username,
+    callPeer = target; callVideo = video; callRole = "caller";
+    lastCall = { peer: target, video };
+    logCall({ name: target.displayName || target.username, username: target.username,
       video, dir: "outgoing", at: Date.now() });
     callId = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
     incoming = null; pendingIce = []; iceRestarted = false;
@@ -957,13 +1057,12 @@
       callStatus(ring.online ? "Ringing…" : "Calling… (they look offline; they will see it if they open Nexus soon)");
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
+      await waitForIceGathering(pc); // SDP carries candidates even if trickle is lost
       await signal("offer", { sdp: pc.localDescription });
       clearTimeout(noAnswerTimer);
       noAnswerTimer = setTimeout(() => {
-        if (pc && pc.connectionState !== "connected" && !callStarted) {
-          toast("No answer. They may be offline or have Nexus closed.");
-          endCall(true);
-        }
+        if (pc && pc.connectionState !== "connected" && !callStarted)
+          failCall("No answer. They may be offline or have Nexus closed. Tap Retry to call again.");
       }, 60000);
     } catch (err) {
       toast(err.message);
@@ -974,7 +1073,8 @@
     if (!incoming) return;
     clearTimeout(incomingTimer); incomingTimer = null;
     const from = incoming.from;
-    callPeer = from; callVideo = !!incoming.video;
+    callPeer = from; callVideo = !!incoming.video; callRole = "callee";
+    lastCall = { peer: from, video: callVideo };
     callEls.accept.hidden = true;
     showCall(from, "Connecting…");
     try {
@@ -999,27 +1099,18 @@
       pendingIce = [];
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
+      await waitForIceGathering(pc);
       await signal("answer", { sdp: pc.localDescription });
       incoming = null;
+      callStatus("Connecting… finding a route");
+      armConnectTimeout(); // never hang on Connecting… forever
     } catch (err) {
       toast(err.message);
       signal("reject", {}).catch(() => {});
       endCall(false);
     }
   }
-  function endCall(notify) {
-    if (notify && callPeer && callId) signal("end", {}).catch(() => {});
-    clearInterval(callTimer); callTimer = null; callStarted = 0;
-    clearTimeout(noAnswerTimer); noAnswerTimer = null;
-    clearTimeout(incomingTimer); incomingTimer = null;
-    iceRestarted = false;
-    if (pc) { pc.close(); pc = null; }
-    if (localStream) { for (const t of localStream.getTracks()) t.stop(); localStream = null; }
-    callEls.remote.srcObject = null; callEls.local.srcObject = null;
-    callEls.box.hidden = true; callEls.accept.hidden = true;
-    callEls.mute.textContent = "Mute"; callEls.camera.textContent = "Camera off";
-    callPeer = null; callId = null; incoming = null; pendingIce = [];
-  }
+  function endCall(notify) { teardownCall(notify, false); }
   async function onCallSignal(sig) {
     if (!sig || seenSignals.has(sig.id)) return;
     if (sig.payload?.groupCall) { seenSignals.add(sig.id); return onGroupCallSignal(sig); }
@@ -1073,7 +1164,7 @@
       return;
     }
 
-    if (sig.type === "ice" && sig.payload?.candidate) {
+    if (sig.type === "ice" && (sig.payload?.candidate || sig.payload?.end)) {
       if (sameCall || (callPeer && from.id === callPeer.id)) {
         if (pc && pc.remoteDescription) await pc.addIceCandidate(sig.payload.candidate).catch(() => {});
         else pendingIce.push(sig.payload.candidate);
@@ -1091,14 +1182,22 @@
       await pc.setRemoteDescription(sig.payload.sdp).catch(() => {});
       for (const c of pendingIce) await pc.addIceCandidate(c).catch(() => {});
       pendingIce = [];
-      callStatus("Connecting…");
-    } else if (sig.type === "reject") { toast("Call declined"); endCall(false); }
+      callStatus("Connecting… finding a route");
+      armConnectTimeout();
+    } else if (sig.type === "accept" && sig.payload?.iceRestart) { iceRestart(); }
+    else if (sig.type === "reject") { toast("Call declined"); endCall(false); }
     else if (sig.type === "busy") { toast("They are in another call"); endCall(false); }
     else if (sig.type === "end") { toast("Call ended"); endCall(false); }
   }
   $("#nxmsgVoiceBtn").addEventListener("click", () => activeGroup ? startGroupCall(false) : startCall(false));
   $("#nxmsgVideoBtn").addEventListener("click", () => activeGroup ? startGroupCall(true) : startCall(true));
   callEls.accept.addEventListener("click", () => gcIncoming ? acceptGroupCall() : acceptCall());
+  callEls.retry.addEventListener("click", () => {
+    if (!lastCall) return;
+    const { peer: target, video } = lastCall;
+    teardownCall(true, false);
+    startCall(video, target);
+  });
   $("#nxmsgCallEnd").addEventListener("click", () => {
     if (gc || gcIncoming) { endGroupCall(true); return; }
     if (incoming && !pc) signal("reject", {}).catch(() => {});
@@ -1576,7 +1675,8 @@
       stream, peers: new Map(), roster: new Map(), ringing: [] };
     gc.roster.set(me.username, { id: me.id, username: me.username, displayName: me.displayName });
     callEls.box.hidden = false;
-    callEls.accept.hidden = true;
+    callEls.box.classList.remove("is-connected"); callEls.box.classList.add("is-group");
+    callEls.accept.hidden = true; callEls.retry.hidden = true;
     callEls.remote.hidden = true;
     $("#nxmsgCallGrid").hidden = false;
     $("#nxmsgCallGrid").innerHTML = "";
@@ -1641,8 +1741,9 @@
     $("#nxmsgCallGrid").hidden = true;
     $("#nxmsgCallGrid").innerHTML = "";
     callEls.remote.hidden = false;
+    callEls.box.classList.remove("is-group", "is-connected");
     callEls.box.hidden = true;
-    callEls.accept.hidden = true;
+    callEls.accept.hidden = true; callEls.retry.hidden = true;
     callEls.mute.textContent = "Mute"; callEls.camera.textContent = "Camera off";
   }
   async function onGroupCallSignal(sig) {
@@ -1658,7 +1759,8 @@
       gcIncoming = { from, groupId: payload.groupId, groupName: payload.groupName || "Group",
         host: payload.host || from.username, video: !!sig.video, callId: sig.callId };
       callEls.box.hidden = false;
-      callEls.accept.hidden = false;
+      callEls.box.classList.remove("is-connected", "is-group");
+      callEls.accept.hidden = false; callEls.retry.hidden = true;
       callEls.name.textContent = "👥 " + gcIncoming.groupName;
       callEls.avatar.textContent = "👥";
       callStatus((from.displayName || from.username) + " started a group " +
