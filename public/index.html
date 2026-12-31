@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#202124">
+<meta name="theme-color" content="#ffffff">
 <meta name="robots" content="index, follow">
 <meta name="googlebot" content="index, follow">
 <meta name="description" content="Nexus — web search, Nexus AI, media, stocks and tools in one place. Available to guests, no account needed.">
@@ -17,8 +17,6 @@
 <link rel="stylesheet" href="/launch.css">
 <title>Nexus</title>
 
-<script>/* President dark fix: dark homepage by default everywhere (one-time switch back; toggle still works after) */
-try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus2-president-v2","1");localStorage.setItem("nexus2-theme","dark");var st=JSON.parse(localStorage.getItem("nexus2-settings")||"{}");st.autoTheme=false;localStorage.setItem("nexus2-settings",JSON.stringify(st));}}catch(e){}</script>
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/mega.css">
 <link rel="stylesheet" href="/ultra.css" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/ultra.css"></noscript>
@@ -50,11 +48,9 @@ try{if(!localStorage.getItem("nexus2-president-v2")){localStorage.setItem("nexus
   }
 }
 </script>
-<link rel="stylesheet" href="/tilt.css" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="/tilt.css"></noscript>
-<link rel="stylesheet" href="/fun-restored.css"></head>
+<link rel="stylesheet" href="/clean-home.css?v=20261231-2627"></head>
 <body>
-<script>/* Theme classes pre-paint (no layout shift when president/chameleon JS loads) */
-try{var __dark=localStorage.getItem("nexus2-theme")!=="light";document.body.classList.add(__dark?"president-dark":"president-light");var __ch=localStorage.getItem("nexus2-chameleon");if(__ch&&__ch!=="off")document.body.classList.add("chameleon-on");}catch(e){document.body.classList.add("president-dark");}</script>
+<script>try{document.body.classList.add("clean-home","president-light");}catch(e){}</script>
 
 <aside class="nx-rail" aria-label="Nexus quick navigation">
   <a class="nx-rail-btn nx-rail-logo" href="/" data-tip="Nexus home" aria-label="Nexus home"><img class="nexus-logo-img" src="/favicon-192.png?v=20261230-favicon2" alt="Nexus logo" width="40" height="40"></a>
@@ -63,15 +59,12 @@ try{var __dark=localStorage.getItem("nexus2-theme")!=="light";document.body.clas
 </aside>
 <header class="topbar president-topbar">
   <nav class="president-left" aria-label="About Nexus">
-    <button type="button" class="president-link" data-president-dialog="aboutModal">✨ About</button>
-    <a class="president-link" href="/tools">🧰 Tools</a>
+    <button type="button" class="president-link" data-president-dialog="aboutModal">About</button>
+    <a class="president-link" href="/store">Store</a>
   </nav>
   <nav class="president-right-links" aria-label="Nexus sections">
-    <a class="president-link" href="#ai">🤖 Nexus AI</a>
-    <a class="president-link" href="#media">🎬 Media</a>
-    <a class="president-link" href="/agent">🕵️ Agent</a>
-    <a class="president-link" href="/thoughtmap">🧠 ThoughtMap</a>
-    <a class="president-link" href="/developers">🔑 API</a>
+    <a class="president-link" href="#ai">Nexus AI</a>
+    <a class="president-link" href="/?tab=images" id="cleanImagesLink">Images</a>
   </nav>
 <div class="top-actions">
     <span id="who" class="local-user-label"></span>
@@ -151,7 +144,7 @@ try{var __dark=localStorage.getItem("nexus2-theme")!=="light";document.body.clas
 
   <section class="hero" id="search">
     <p id="greeting" class="g-greeting president-greeting"></p>
-    <h1 class="g-logo" id="nexusLogo" tabindex="0" title="Nexus home"><img class="nexus-home-logo" src="/favicon-192.png?v=20261230-favicon2" alt="Nexus logo" width="40" height="40"><span class="gl-letter gl-blue">N</span><span class="gl-letter gl-red">E</span><span class="gl-letter gl-yellow">X</span><span class="gl-letter gl-blue">U</span><span class="gl-letter gl-green">S</span><span class="g-logo-badge">2.0</span></h1>
+    <div class="clean-logo-wrap"><span class="clean-confetti" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><h1 class="g-logo" id="nexusLogo" tabindex="0" title="Nexus home" aria-label="Nexus"><span class="clean-letter clean-blue">N</span><span class="clean-gold27 clean-year-doodle" data-year-doodle aria-hidden="true"><span class="clean-year-two">2</span><span class="clean-year-digit"><span class="clean-year-six">6</span><span class="clean-year-seven">7</span></span></span><span class="clean-letter clean-red">x</span><span class="clean-letter clean-yellow">u</span><span class="clean-letter clean-green">s</span></h1><button type="button" id="cleanShareBtn" class="clean-share" title="Share Nexus" aria-label="Share Nexus"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.6M8.2 13.2l7.6 4.6"/></svg></button></div>
 <script>/* Custom logo pre-paint (CLS-safe: logo box height is reserved) */
 try{var __logo=sessionStorage.getItem("nexus2-logo-session")?JSON.parse(localStorage.getItem(sessionStorage.getItem("nexus2-logo-session"))||"null"):null;if(__logo&&(__logo.text||__logo.emoji||__logo.image)){var __h=document.getElementById("nexusLogo");__h.dataset.defaultHtml=__h.innerHTML;__h.innerHTML="";if(__logo.image){var __img=document.createElement("img");__img.src=__logo.image;__img.alt=__logo.text||"Nexus";__img.className="g-logo-custom-img";__h.appendChild(__img);}var __t=document.createElement("span");__t.textContent=(__logo.emoji?__logo.emoji+" ":"")+(__logo.text||"");if(__logo.color)__t.style.color=__logo.color;__h.appendChild(__t);}}catch(e){}</script>
     <p class="hero-copy president-tagline">✨ Search the web, create, play, and ask Nexus AI — all in one place.</p>
@@ -190,18 +183,13 @@ try{var __logo=sessionStorage.getItem("nexus2-logo-session")?JSON.parse(localSto
       <div id="autocomplete" class="g-autocomplete" hidden role="listbox" aria-label="Search suggestions"></div>
     </form>
     <div class="president-pills" role="group" aria-label="Quick actions">
-      <button type="button" id="featuredToggle" class="president-pill" aria-pressed="false" aria-controls="featuredStrip" title="Fox — featured sections" aria-label="Fox, show featured sections"><svg viewBox="0 0 32 32" width="17" height="17" aria-hidden="true" focusable="false"><path fill="#e8710a" d="M4 3l8 5h8l8-5-2.2 12.4L16 29 6.2 15.4z"/><path fill="#f4f6f8" d="M8.6 15.8L16 29l7.4-13.2-4.6 2.4h-5.6z"/><path fill="#202124" d="M14.2 23.4h3.6L16 26.4z"/><circle cx="11" cy="14" r="1.15" fill="#202124"/><circle cx="21" cy="14" r="1.15" fill="#202124"/></svg> Fox</button>
-      <a class="president-pill" href="/tools">🎨 Create images</a>
-      <button type="button" id="presidentAskFiles" class="president-pill">📁 Ask about files</button>
+      <a class="president-pill" href="/tools"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m5 19 5-5 3 3 3-3 3 3"/></svg> Create images</a>
+      <button type="button" id="presidentAskFiles" class="president-pill"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg> Ask about files</button>
       <input id="presidentFile" type="file" accept=".txt,.md,.csv,.json,.html,.log,text/*" hidden aria-label="Choose a file to ask Nexus AI about">
-      <button type="button" id="presidentBrainstorm" class="president-pill">💡 Brainstorm</button>
-      <a class="president-pill" href="/thoughtmap">🧠 ThoughtMap</a>
-      <a class="president-pill" href="#quantum">⚛️ Quantum — 25,006</a>
-      <a class="president-pill" href="/flagship">🚀 Flagship</a>
-      <a class="president-pill" href="/playground">🎡 Playground</a>
-      <a class="president-pill" href="/reality">🌌 Reality Simulator</a>
-      <a class="president-pill" href="/store">🛍️ Store</a>
+      <button type="button" id="presidentBrainstorm" class="president-pill"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 1 3.5 10.9c-.7.5-1 1.2-1 2.1h-5c0-.9-.3-1.6-1-2.1A6 6 0 0 1 12 3z"/></svg> Brainstorm</button>
+      <button type="button" id="feelingLuckyBtn" class="president-pill">I&rsquo;m Feeling Lucky</button>
     </div>
+    <p class="clean-next-year"><a href="/?q=New+Year+2027">See you next year ✨</a></p>
     <nav id="featuredStrip" class="featured-strip" aria-label="Featured sections" hidden>
       <a href="/?q=latest+news&amp;tab=news">News</a>
       <a href="#ai">🤖 Nexus AI</a>
@@ -217,10 +205,7 @@ try{var __logo=sessionStorage.getItem("nexus2-logo-session")?JSON.parse(localSto
     </nav>
     <div id="fsResonanceHome" class="fs-home" role="region" aria-label="Neural Resonance"></div>
     <div id="fsOrganismHome" class="fs-home" role="region" aria-label="Living Organism"></div>
-    <div class="g-search-buttons president-search-buttons">
-      <button type="button" id="nexusSearchBtn" class="g-btn">Nexus Search</button>
-      <button type="button" id="feelingLuckyBtn" class="g-btn">🍀 I&rsquo;m Feeling Lucky</button>
-    </div>
+    <button type="button" id="nexusSearchBtn" hidden aria-hidden="true" tabindex="-1">Nexus Search</button>
     <p class="president-facility-link">🏭 <a href="#nexusFacility">Enter the Nexus Facility</a> · 🌌 <a href="#nexusFacility">Galaxy &amp; Sim World inside</a></p>
     <div class="fun-bar" role="group" aria-label="Fun buttons">
       <button type="button" class="bang-chip" data-fun="confetti">🎉 Confetti</button>
@@ -292,7 +277,7 @@ try{var __logo=sessionStorage.getItem("nexus2-logo-session")?JSON.parse(localSto
     <div class="trending-row" role="group" aria-label="Trending searches"><span>Trending:</span><span id="trendingPills"></span></div>
     </details>
     <div class="president-facility-head"><h2>🏭 Nexus Facility</h2><p>🎮 An interactive 3D playground with buildings, vehicles, weather and a map. Open it to explore the campus in first person.</p></div>
-    <div id="nexusFacility" role="region" aria-label="NEXUS facility"></div>
+    <div id="nexusFacility" role="region" aria-label="NEXUS facility"><div class="nexus-facility-placeholder">🏭 Loading the Nexus Facility… tap a person to talk, or go first-person and press E at a car, drone, door or rocket.</div></div>
   </section>
 
   <section class="quantum-section" id="quantum" aria-labelledby="quantumTitle">
@@ -422,7 +407,7 @@ try{var __logo=sessionStorage.getItem("nexus2-logo-session")?JSON.parse(localSto
     <div class="section-heading">
       <div>
         <p class="section-kicker">WEATHER · STOCKS · CUSTOMIZE</p>
-        <h2 id="dashTitle">Your dashboard</h2>
+        <h2 id="dashTitle">Your dashboard <span class="clean-gold27 clean-year-doodle clean-year-doodle--dash" data-year-doodle aria-hidden="true"><span class="clean-year-two">2</span><span class="clean-year-digit"><span class="clean-year-six">6</span><span class="clean-year-seven">7</span></span></span></h2>
       </div>
       <span class="network-status"><span class="live-dot"></span> Nexus 2.0</span>
     </div>
@@ -669,12 +654,12 @@ try{var __logo=sessionStorage.getItem("nexus2-logo-session")?JSON.parse(localSto
   <p class="destroyer-hint">Esc exits</p></div>
 
 <footer class="site-footer g-footer president-footer">
-  <nav class="g-footer-links" aria-label="About Nexus">
-    <button type="button" class="president-footer-link" data-president-dialog="aboutModal">✨ About</button>
-    <a href="/tools">🧰 Tools</a>
+  <nav class="g-footer-links" aria-label="Nexus business">
+    <a href="/why">Advertising</a>
+    <a href="/developers">Business</a>
     <a href="/search">How Search works</a>
   </nav>
-  <span class="president-footer-center">Search, media, stocks and tools with Nexus AI</span>
+  <span class="president-footer-center">Build, create, and do more with AI tools from Nexus</span>
   <nav class="g-footer-links" aria-label="Legal and settings">
     <button type="button" class="president-footer-link" data-president-dialog="privacyModal">Privacy</button>
     <button type="button" class="president-footer-link" data-president-dialog="termsModal">Terms</button>
@@ -723,20 +708,29 @@ try{var __logo=sessionStorage.getItem("nexus2-logo-session")?JSON.parse(localSto
    section nears the screen, or on first interaction — whichever is first.
    Order is preserved; every feature still arrives. */
 (function () {
-  var files = ["/mega-ai.js","/mega-apps.js","/ultra.js","/galaxy.js","/city.js","/facility.js","/chameleon.js","/secrets.js","/flagship-mind.js","/flagship-life.js"];
+  var files = ["/mega-ai.js","/mega-apps.js","/ultra.js","/galaxy.js","/city.js","/flagship-mind.js","/flagship-life.js"];
   var started = false;
+  function loadOne(src, retried) {
+    return new Promise(function (resolve) {
+      var sc = document.createElement("script");
+      sc.src = retried ? src + "?retry=1" : src;
+      sc.onload = resolve;
+      sc.onerror = function () {
+        if (!retried) loadOne(src, true).then(resolve); /* retry once */
+        else resolve();
+      };
+      document.body.appendChild(sc);
+    });
+  }
   window.loadNexusPacks = function () {
     if (started) return window.__nexusPacksPromise;
     started = true;
-    window.__nexusPacksPromise = files.reduce(function (chain, src) {
-      return chain.then(function () {
-        return new Promise(function (resolve) {
-          var sc = document.createElement("script");
-          sc.src = src; sc.onload = resolve; sc.onerror = resolve;
-          document.body.appendChild(sc);
-        });
-      });
+    /* Facility loads first, in parallel with the rest (which keep order) */
+    var facilityFirst = loadOne("/facility.js");
+    var rest = files.reduce(function (chain, src) {
+      return chain.then(function () { return loadOne(src); });
     }, Promise.resolve());
+    window.__nexusPacksPromise = Promise.all([facilityFirst, rest]);
     return window.__nexusPacksPromise;
   };
   function arm() {
@@ -746,6 +740,9 @@ try{var __logo=sessionStorage.getItem("nexus2-logo-session")?JSON.parse(localSto
       addEventListener(ev, function () { window.loadNexusPacks(); }, { once: true, passive: true });
     });
     var fac = document.getElementById("nexusFacility");
+    try {
+      if (new URLSearchParams(location.search).get("facility") || location.hash === "#nexusFacility") window.loadNexusPacks();
+    } catch (e) {}
     if (fac && "IntersectionObserver" in window) {
       var io = new IntersectionObserver(function (es) {
         if (es.some(function (e) { return e.isIntersecting; })) { io.disconnect(); window.loadNexusPacks(); }
@@ -762,14 +759,20 @@ try{var __logo=sessionStorage.getItem("nexus2-logo-session")?JSON.parse(localSto
 window.loadQuantum = function () {
   if (window.__quantumPromise) return window.__quantumPromise;
   var files = ["/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/quantum-flagship.js", "/quantum-reality.js", "/quantum-facility.js", "/quantum-stocks.js", "/quantum-search.js", "/quantum-story.js", "/quantum.js"];
-  window.__quantumPromise = files.reduce(function (chain, src) {
-    return chain.then(function () {
-      return new Promise(function (resolve) {
-        var s = document.createElement("script");
-        s.src = src; s.onload = resolve; s.onerror = resolve;
-        document.body.appendChild(s);
-      });
+  function loadOneQ(src, retried) {
+    return new Promise(function (resolve) {
+      var s = document.createElement("script");
+      s.src = retried ? src + "?retry=1" : src;
+      s.onload = resolve;
+      s.onerror = function () {
+        if (!retried) loadOneQ(src, true).then(resolve); /* retry once */
+        else resolve();
+      };
+      document.body.appendChild(s);
     });
+  }
+  window.__quantumPromise = files.reduce(function (chain, src) {
+    return chain.then(function () { return loadOneQ(src); });
   }, Promise.resolve());
   return window.__quantumPromise;
 };
@@ -796,6 +799,5 @@ window.loadQuantum = function () {
 })();
 </script>
 <script src="/launch.js" defer></script>
-<script src="/tilt.js" defer></script>
-<script src="/fun-restored.js" defer></script></body>
+<script src="/clean-home.js?v=20261231-2627" defer></script></body>
 </html>
