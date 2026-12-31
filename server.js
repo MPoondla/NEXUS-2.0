@@ -268,7 +268,7 @@ function accountSecret() {
   return st.secret;
 }
 function accountsStore() { const d = readStore("accounts.json", { users: [] }); if (!Array.isArray(d.users)) d.users = []; return d; }
-function saveAccounts(d) { d.users = d.users.slice(-5000); writeStore("accounts.json", d); }
+function saveAccounts(d) { writeStore("accounts.json", d); } /* no account cap: never drop accounts */
 function messagesStore() {
   const d = readStore("messages.json", { messages: [], blocks: [] });
   if (!Array.isArray(d.messages)) d.messages = [];
@@ -556,7 +556,10 @@ async function handleMessagesApi(req, res, u, p) {
   if (p === "/api/messages/me" && req.method === "GET")
     return json(res, 200, { user: publicAccount(me, me?.id), note: "Nexus Messages is inside Nexus only — not SMS. Free-host storage can reset on restart." });
   if (p === "/api/messages/register" && req.method === "POST") {
-    if (rateLimited(req, "msg-register", 5, 60 * 60000)) return abuse429(res, 600, "Too many account creations. Wait a while.");
+    /* No limit on account creations (Murali, 2026-12-31): no per-IP/hour
+       cap and no total-account cap. Basic validation stays: username
+       format, reserved names, taken-name check, 8+ character password,
+       scrypt hashing with a random salt (never stored plain). */
     const body = await readJson(req, 10000);
     const username = normUsername(body.username);
     const displayName = clip(String(body.displayName || username).replace(/[<>]/g, "").trim(), 40) || username;
@@ -3507,6 +3510,7 @@ function features() {
     companionOnline: Date.now() - companionSeen < 30000, companion: companionInfo,
     intelligenceModes: ["normal", "mega", "super"], guestMode: guestModeState().enabled,
     messagesSignaling: "websocket", messagesStunConfigured: true, messagesTurnConfigured: turnConfigured(),
+    accountCreation: "unlimited", messagesAccountCreation: "unlimited",
   };
 }
 
@@ -3520,7 +3524,7 @@ const server = http.createServer(async (req, res) => {
     if (Number(req.headers["content-length"] || 0) > 12 * 1024 * 1024) { noteAbuse(req, "huge_payload"); return json(res, 413, { error: "🛡️ Payload too large — blocked by Nexus Anti-Abuse." }); }
     if (p.startsWith("/api/") && !p.startsWith("/api/v1/")) {
       const blockedFor = abuseBlocked(req);
-      if (blockedFor && p !== "/api/login" && !p.startsWith("/api/admin/")) return abuse429(res, blockedFor);
+      if (blockedFor && p !== "/api/login" && p !== "/api/messages/register" && !p.startsWith("/api/admin/")) return abuse429(res, blockedFor);
     }
     /* Anti-Abuse: CSRF origin check on cookie-auth state-changing requests
        (Bearer API + companion token endpoints are exempt by design). */
@@ -3567,7 +3571,8 @@ const server = http.createServer(async (req, res) => {
       /* Optional sign-in: display name only, NO site password.
          Unlocks account name + AI model picker. Admin/companion stay
          behind their own passwords; Messages keeps its own account. */
-      if (rateLimited(req, "login", 30, 5 * 60000)) return abuse429(res, 300, "🛡️ Too many sign-in tries. Wait a few minutes and try again.");
+      /* No limit on optional Nexus account creation either: name-only,
+         no password to guess. Display-name cleaning/validation stays. */
       const body = await readJson(req, 10000).catch(() => ({}));
       const name = cleanUserText(body.name || "", 40) || "Member";
       setCookie(req, res, "nexus2_session", sign({ name, optional: true, exp: Date.now() + 30 * 864e5 }, accountSecret()), 30 * 86400);
