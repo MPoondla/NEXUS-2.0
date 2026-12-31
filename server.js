@@ -3262,25 +3262,122 @@ const server = http.createServer(async (req, res) => {
 
 
     if (p === "/api/geocode" && req.method === "GET") {
-      if (rateLimited(req, isGuest ? "guest-geocode" : "geocode", isGuest ? 30 : 90, 60000)) return json(res, 429, { error: "Slow down a little." });
+      if (rateLimited(req, isGuest ? "guest-geocode" : "geocode", isGuest ? 60 : 120, 60000)) return json(res, 429, { error: "Slow down a little." });
       const q = clip(u.searchParams.get("q") || "", 160).trim();
       if (!q) return json(res, 400, { error: "Missing q." });
       const hit = geocodeCache.get(q.toLowerCase());
       if (hit && Date.now() - hit.at < 24 * 60 * 60 * 1000) return json(res, 200, hit.data);
-      try {
-        const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=" + encodeURIComponent(q);
-        const r = await fetch(url, { headers: { "User-Agent": "NexusSearch/2.0 (guest maps tab; contact via site)", "Accept-Language": "en" },
-          signal: AbortSignal.timeout(8000) });
-        const rows = await r.json().catch(() => []);
-        const row = Array.isArray(rows) ? rows[0] : null;
-        const data = row ? { found: true, name: clip(row.display_name || q, 240),
-          lat: Number(row.lat), lon: Number(row.lon),
-          osmUrl: "https://www.openstreetmap.org/search?query=" + encodeURIComponent(q) }
-          : { found: false, osmUrl: "https://www.openstreetmap.org/search?query=" + encodeURIComponent(q) };
+      const osmUrl = "https://www.openstreetmap.org/search?query=" + encodeURIComponent(q);
+      /* Worldwide place search: Nominatim first (best names + bounding
+         boxes, so "Canada" fits the whole country), Photon and
+         Open-Meteo as fallbacks, then a built-in country table so a
+         country search works even if every upstream is down. Only
+         successful lookups are cached -- a transient failure must
+         never pin "not found" for a day. */
+      const norm = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+      const COUNTRIES = {
+        canada:[56.13,-106.35,[41.68,83.34,-141,-52.32]], "united states":[39.83,-98.58,[18.9,71.4,-179.1,-66.9]],
+        usa:[39.83,-98.58,[18.9,71.4,-179.1,-66.9]], mexico:[23.63,-102.55,[14.53,32.72,-118.4,-86.7]],
+        brazil:[-14.24,-51.93,[-33.75,5.27,-73.99,-34.79]], argentina:[-38.42,-63.62,[-55.06,-21.78,-73.56,-53.64]],
+        chile:[-35.68,-71.54,[-55.98,-17.5,-75.65,-66.42]], peru:[-9.19,-75.02,[-18.35,-0.04,-81.33,-68.65]],
+        colombia:[4.57,-74.3,[-4.23,13.39,-79.02,-66.87]], "united kingdom":[55.38,-3.44,[49.96,60.86,-8.62,1.76]],
+        england:[52.36,-1.17,[49.96,55.81,-6.42,1.76]], france:[46.6,2.5,[41.33,51.09,-5.14,9.56]],
+        germany:[51.17,10.45,[47.27,55.06,5.87,15.04]], spain:[40.46,-3.75,[35.94,43.79,-9.3,3.32]],
+        italy:[42.83,12.83,[35.49,47.09,6.63,18.52]], portugal:[39.56,-7.85,[36.96,42.15,-9.53,-6.19]],
+        netherlands:[52.13,5.29,[50.75,53.56,3.36,7.23]], ireland:[53.41,-8.24,[51.45,55.38,-10.48,-6.03]],
+        norway:[60.47,8.47,[57.96,71.18,4.64,31.17]], sweden:[60.13,18.64,[55.34,69.06,11.11,24.17]],
+        finland:[61.92,25.75,[59.81,70.09,20.65,31.59]], denmark:[56.26,9.5,[54.56,57.75,8.07,12.69]],
+        poland:[51.92,19.15,[49,54.84,14.12,24.15]], ukraine:[48.38,31.17,[44.39,52.38,22.14,40.23]],
+        russia:[61.52,105.32,[41.19,81.86,19.64,180]], turkey:[38.96,35.24,[35.81,42.11,25.66,44.79]],
+        egypt:[26.82,30.8,[22,31.67,24.7,36.9]], nigeria:[9.08,8.68,[4.24,13.89,2.69,14.68]],
+        kenya:[-0.02,37.91,[-4.68,5.62,33.91,41.91]], "south africa":[-30.56,22.94,[-34.84,-22.13,16.45,32.95]],
+        morocco:[31.79,-7.09,[27.66,35.92,-13.17,-0.99]], india:[21.13,78.38,[6.75,35.5,68.16,97.4]],
+        pakistan:[30.38,69.35,[23.63,37.08,60.87,77.84]], bangladesh:[23.68,90.36,[20.74,26.63,88.03,92.67]],
+        china:[35.86,104.2,[18.16,53.56,73.5,134.77]], japan:[36.2,138.25,[30.99,45.52,129.41,145.82]],
+        "south korea":[36.5,127.87,[33.11,38.61,126.11,129.59]], korea:[36.5,127.87,[33.11,38.61,126.11,129.59]],
+        thailand:[15.87,100.99,[5.61,20.46,97.34,105.64]], vietnam:[14.06,108.28,[8.56,23.39,102.14,109.46]],
+        indonesia:[-2.22,118.02,[-11,5.91,95.01,141.02]], philippines:[12.88,121.77,[4.59,21.12,116.95,126.6]],
+        malaysia:[4.21,101.98,[0.86,7.36,99.64,119.27]], singapore:[1.35,103.82,[1.23,1.47,103.6,104.04]],
+        australia:[-25.27,133.78,[-43.64,-10.69,112.92,153.64]], "new zealand":[-40.9,174.89,[-47.29,-34.45,166.51,178.52]],
+        iran:[32.43,53.69,[25.06,39.78,44.03,63.32]], iraq:[33.22,43.68,[29.06,37.38,38.79,48.57]],
+        "saudi arabia":[23.89,45.08,[16.38,32.15,34.57,55.67]], israel:[31.05,34.85,[29.5,33.33,34.27,35.9]],
+        greece:[39.07,21.82,[34.8,41.75,19.37,29.65]], iceland:[65,-18.57,[63.39,66.56,-24.55,-13.5]]
+      };
+      const finish = (results, source) => {
+        const clean = (results || []).filter((r) => r && isFinite(r.lat) && isFinite(r.lon) &&
+          Math.abs(r.lat) <= 90 && Math.abs(r.lon) <= 180).slice(0, 5);
+        if (!clean.length) return null;
+        const top = clean[0];
+        const builtinTop = COUNTRIES[norm(q)];
+        if (builtinTop && top.type === "country") {
+          top.lat = builtinTop[0]; top.lon = builtinTop[1]; top.bbox = builtinTop[2];
+        }
+        const data = { found: true, name: top.name, lat: top.lat, lon: top.lon,
+          bbox: top.bbox || null, type: top.type || "", source, results: clean, osmUrl };
         if (geocodeCache.size > 300) geocodeCache.clear();
         geocodeCache.set(q.toLowerCase(), { at: Date.now(), data });
         return json(res, 200, data);
-      } catch { return json(res, 200, { found: false, osmUrl: "https://www.openstreetmap.org/search?query=" + encodeURIComponent(q) }); }
+      };
+      try {
+        const url = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=" + encodeURIComponent(q);
+        const r = await fetch(url, { headers: { "User-Agent": "NexusSearch/2.0 (guest maps tab; contact via site)", "Accept-Language": "en" },
+          signal: AbortSignal.timeout(8000) });
+        const rows = r.ok ? await r.json().catch(() => []) : [];
+        if (Array.isArray(rows) && rows.length) {
+          const scored = rows.map((row) => {
+            let score = Number(row.importance) || 0;
+            if (norm(row.name) === norm(q)) score += 2;
+            if (row.addresstype === "country") score += 1;
+            return { score, name: clip(row.display_name || row.name || q, 240),
+              lat: Number(row.lat), lon: Number(row.lon),
+              bbox: Array.isArray(row.boundingbox) ? row.boundingbox.map(Number) : null,
+              type: row.addresstype || row.type || "" };
+          }).sort((a, b) => b.score - a.score);
+          const done = finish(scored, "nominatim");
+          if (done) return done;
+        }
+      } catch {}
+      try {
+        const r = await fetch("https://photon.komoot.io/api/?limit=5&q=" + encodeURIComponent(q),
+          { headers: { "User-Agent": "NexusSearch/2.0 (guest maps tab; contact via site)" }, signal: AbortSignal.timeout(8000) });
+        const d = r.ok ? await r.json().catch(() => null) : null;
+        const feats = d && Array.isArray(d.features) ? d.features : [];
+        if (feats.length) {
+          const scored = feats.map((f) => {
+            const p = f.properties || {}, c = (f.geometry || {}).coordinates || [];
+            const parts = [p.name, p.city, p.state, p.country].filter(Boolean);
+            let score = 0;
+            if (norm(p.name) === norm(q)) score += 2;
+            if (p.type === "country" || p.osm_value === "country") score += 1;
+            return { score, name: clip([...new Set(parts)].join(", ") || q, 240),
+              lat: Number(c[1]), lon: Number(c[0]),
+              bbox: Array.isArray(p.extent) ? [p.extent[3], p.extent[1], p.extent[0], p.extent[2]].map(Number) : null,
+              type: p.type || p.osm_value || "" };
+          }).sort((a, b) => b.score - a.score);
+          const done = finish(scored, "photon");
+          if (done) return done;
+        }
+      } catch {}
+      try {
+        const r = await fetch("https://geocoding-api.open-meteo.com/v1/search?count=5&language=en&format=json&name=" + encodeURIComponent(q),
+          { signal: AbortSignal.timeout(8000) });
+        const d = r.ok ? await r.json().catch(() => null) : null;
+        const rows = d && Array.isArray(d.results) ? d.results : [];
+        if (rows.length) {
+          const done = finish(rows.map((row) => ({
+            name: clip([row.name, row.admin1, row.country].filter(Boolean).join(", "), 240),
+            lat: Number(row.latitude), lon: Number(row.longitude), bbox: null, type: "place"
+          })), "open-meteo");
+          if (done) return done;
+        }
+      } catch {}
+      const builtin = COUNTRIES[norm(q)];
+      if (builtin) {
+        const done = finish([{ name: q.replace(/\b\w/g, (c) => c.toUpperCase()),
+          lat: builtin[0], lon: builtin[1], bbox: builtin[2], type: "country" }], "builtin");
+        if (done) return done;
+      }
+      return json(res, 200, { found: false, osmUrl });
     }
     if (p === "/api/search" && req.method === "POST") {
       if (rateLimited(req, isGuest ? "guest-search" : "search", isGuest ? 20 : 60, 60000)) return json(res, 429, { error: "Slow down a little." });
