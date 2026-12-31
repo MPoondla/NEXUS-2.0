@@ -5,8 +5,11 @@
 
   /* ---- Relevant launcher only: no games, Tools, Quantum, Facility or fun/
      irrelevant apps are displayed anywhere in the launcher. ---- */
-  var HIDDEN_APPS = ["games","tools","quantum","facility","playground","reality","secrets",
-    "flagship","store","agent","memory","thoughtmap","os"];
+  /* Single source in app-windows.js when present; fallback copy here only
+     because load order can vary with cached pages. account/explore are
+     removed duplicates (Dashboard / Discover). */
+  var HIDDEN_APPS = window.NEXUS_HIDDEN_APPS || ["games","tools","quantum","facility","playground","reality","secrets",
+    "flagship","store","agent","memory","thoughtmap","os","account","explore"];
   function removeGames() {
     document.querySelectorAll(
       '#launcherGamesPane,#launcherTabGames,.g-launcher-tabs,' +
@@ -33,7 +36,6 @@
      the little orbit-ring signature so the set reads as one family. */
   var APPS = {
     search:   ["#2f7df6", "#38c6d8", "Search the web", '<circle cx="10.5" cy="10.5" r="6.2"/><path d="m15.2 15.2 5.3 5.3"/><path d="M7.6 8.2c1.6-1.5 4.2-1.5 5.8 0" stroke="#bfe9ff"/>'],
-    account:  ["#6d4bd8", "#b04bd8", "Your Nexus", '<circle cx="12" cy="8.2" r="3.8"/><path d="M4.8 20.2c1.3-3.2 4-4.8 7.2-4.8s5.9 1.6 7.2 4.8"/><path d="M3.4 5.6c2.8-2 14.4-2 17.2 0" stroke="#e9d5ff"/>'],
     maps:     ["#12a150", "#37c978", "Places & routes", '<path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6 9 4z"/><path d="M9 4v14M15 6v14"/><path d="M12 8.2c1.9 0 3.1 1.3 3.1 2.9 0 2.2-3.1 4.6-3.1 4.6s-3.1-2.4-3.1-4.6c0-1.6 1.2-2.9 3.1-2.9z" fill="#fff" stroke="none"/><circle cx="12" cy="11.1" r="1.25" fill="#12a150" stroke="none"/>'],
     earth:    ["#2563eb", "#0e9f8a", "3D globe", '<circle cx="12" cy="11.4" r="7.8"/><ellipse cx="12" cy="11.4" rx="3.6" ry="7.8"/><path d="M4.5 8.6h15M4.5 14.2h15"/><path d="M2.4 19.6c3.6 2.3 15.6 2.3 19.2-2.4" stroke="#5eead4"/><circle cx="20.6" cy="16.4" r="1.15" fill="#5eead4" stroke="none"/>'],
     news:     ["#e8542f", "#f59e0b", "Top stories", '<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 8h2a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2"/><path d="M7 8.6h7M7 12.4h7M7 16.2h4.4"/><circle cx="18.6" cy="5.4" r="1.5" fill="#fff" stroke="none"/>'],
@@ -41,7 +43,6 @@
     messages: ["#12a150", "#2f7df6", "Text & call", '<path d="M20.5 11.8a8.3 8.3 0 0 1-12.2 7.3L3.6 20.4l1.5-4.4a8.3 8.3 0 1 1 15.4-4.2z"/><path d="M8.3 11.8h.01M12 11.8h.01M15.7 11.8h.01" stroke-width="2.6"/><path d="M3.2 4.6c3.2-1.9 14.4-1.9 17.6 0" stroke="#5eead4"/>'],
     media:    ["#ff4d6d", "#6d4bd8", "Video & music", '<rect x="3" y="5" width="18" height="14" rx="4"/><path d="M10.2 9.2v5.6l5-2.8z" fill="#fff" stroke="none"/><path d="M7 2.8 12 5l5-2.2"/>'],
     discover: ["#f59e0b", "#ff4d6d", "For you", '<circle cx="12" cy="12" r="8.8"/><path d="m15.6 8.4-2.1 5.1-5.1 2.1 2.1-5.1z" fill="#fff" stroke="none"/><circle cx="12" cy="12" r="1.15" fill="#f59e0b" stroke="none"/>'],
-    explore:  ["#0e9f8a", "#2f7df6", "Explore Nexus", '<path d="M4 20 13.5 10.5"/><path d="m13.8 6.2 4-2.6 2.6 4-4 2.6z"/><circle cx="18.4" cy="5.6" r="2.4"/><path d="M3.4 15.4c1.8-.4 3 .4 3.8 2M8.6 20.6c-.4-1.8.4-3 2-3.8" stroke="#5eead4"/>'],
     dashboard:["#2f7df6", "#6d4bd8", "Your widgets", '<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2.2"/><rect x="13" y="3.5" width="7.5" height="4.5" rx="2.2"/><rect x="13" y="10" width="7.5" height="10.5" rx="2.2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2.2"/><circle cx="7.2" cy="7.2" r="1.5" fill="#fff" stroke="none"/>'],
     weather:  ["#2b9fd8", "#f5b921", "Forecast", '<circle cx="8" cy="8" r="3.1" fill="#ffe9a8" stroke="none"/><path d="M8 2.2v1.7M2.4 8h1.7M4 4l1.2 1.2M12 4l-1.2 1.2"/><path d="M9.8 20.2h8.7a3.6 3.6 0 0 0 .6-7.1A5.1 5.1 0 0 0 9.4 14a3.3 3.3 0 0 0 .4 6.2z" fill="#fff" stroke="none"/>'],
     stocks:   ["#0b7a5c", "#12c48b", "Markets", '<path d="M4 19.5V4.5"/><path d="M4 19.5h16.5"/><path d="m6.4 15.2 3.4-3.9 2.9 2.4L17.8 7"/><path d="M14.2 7h3.6v3.6"/><circle cx="12.7" cy="13.7" r="1.2" fill="#5eead4" stroke="none"/>'],
@@ -72,49 +73,7 @@
       label.appendChild(sub);
     }
   }
-  /* Messages must always show, prominently: add its tile (custom logo) if
-     an older cached homepage lacks it, move it to 2nd in All apps, and pin
-     it 2nd in favorites once for browsers whose saved favorites predate it
-     (flagged, so a later unpin sticks). Never filtered as hidden. */
-  function ensureMessages() {
-    var panel = document.getElementById("appsPanel");
-    if (!panel) return;
-    var pane = panel.querySelector("#launcherAppsPane") || panel;
-    var tile = panel.querySelector('[data-app="messages"]');
-    if (!tile) {
-      tile = document.createElement("a");
-      tile.setAttribute("data-app", "messages");
-      tile.className = "g-app"; tile.href = "/messages";
-      tile.setAttribute("aria-label", "Messages — text and call Nexus users");
-      tile.innerHTML = '<span class="g-app-icon" style="--c:#12a150">' +
-        '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"></svg></span>' +
-        '<span class="g-app-label">Messages</span>';
-    }
-    var searchTile = pane.querySelector('[data-app="search"]');
-    if (searchTile && tile.previousElementSibling !== searchTile) searchTile.after(tile);
-    else if (!tile.parentNode) pane.appendChild(tile);
-    var grid = document.getElementById("favGrid");
-    try {
-      if (grid && !grid.querySelector('[data-fav="messages"]') &&
-          !localStorage.getItem("nexus2-messages-pinned-v1")) {
-        var favs = JSON.parse(localStorage.getItem("nexus2-favorites") || "null");
-        if (!Array.isArray(favs)) favs = ["search", "ai", "media", "maps", "earth", "news", "stocks"];
-        favs = favs.filter(function (id) { return id !== "messages"; });
-        favs.splice(Math.min(1, favs.length), 0, "messages");
-        localStorage.setItem("nexus2-favorites", JSON.stringify(favs));
-        localStorage.setItem("nexus2-messages-pinned-v1", "1");
-        var wrap = document.createElement("div"); wrap.className = "g-fav-item";
-        var clone = tile.cloneNode(true);
-        clone.removeAttribute("data-app"); clone.setAttribute("data-fav", "messages");
-        delete clone.dataset.polished;
-        clone.addEventListener("click", function () { panel.hidden = true; });
-        wrap.appendChild(clone);
-        grid.insertBefore(wrap, grid.children[1] || null);
-      }
-    } catch (e) {}
-  }
   function polishLauncher() {
-    ensureMessages();
     document.querySelectorAll("#appsPanel .g-app").forEach(polishTile);
   }
   polishLauncher();

@@ -1,7 +1,7 @@
 /* Nexus service worker — NETWORK-FIRST always.
    Fresh code wins online; cache is the offline app shell + safe data fallback.
    Private/admin/auth responses are never cached. Bump VERSION to clear old. */
-const VERSION = "nexus-20261231-call-fix";
+const VERSION = "nexus-20261231-messages-everything";
 const CACHE = VERSION;
 const SHELL = ["/", "/ai", "/messages", "/download", "/offline", "/stocks", "/search",
   "/styles.css", "/clean-home.css", "/clean-home.js", "/widget-apps.css",
@@ -79,4 +79,27 @@ self.addEventListener("fetch", (e) => {
       .then((hit) => hit || new Response("Nexus is offline. Reconnect and refresh.",
         { status: 503, headers: { "Content-Type": "text/plain" } })))
   );
+});
+
+/* ---- Web Push: Nexus Messages notifications ---- */
+self.addEventListener("push", (e) => {
+  let data = { title: "Nexus Messages", body: "New message", url: "/messages" };
+  try { data = { ...data, ...e.data.json() }; } catch {}
+  e.waitUntil(self.registration.showNotification(data.title, {
+    body: data.body, icon: "/favicon-192.png", badge: "/favicon-192.png",
+    tag: data.tag || "nexus-messages", data: { url: data.url || "/messages" },
+  }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = e.notification.data?.url || "/messages";
+  e.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+    for (const client of list) {
+      if (new URL(client.url).pathname === "/messages" && "focus" in client) {
+        client.navigate?.(url);
+        return client.focus();
+      }
+    }
+    return clients.openWindow(url);
+  }));
 });

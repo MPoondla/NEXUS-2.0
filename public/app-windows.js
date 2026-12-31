@@ -11,7 +11,8 @@
 
   /* ---- No games/Tools/Quantum/Facility/fun apps displayed anywhere ---- */
   var HIDDEN_APPS = ["games","tools","quantum","facility","playground","reality","secrets",
-    "flagship","store","agent","memory","thoughtmap","os"];
+    "flagship","store","agent","memory","thoughtmap","os","account","explore"];
+  window.NEXUS_HIDDEN_APPS = HIDDEN_APPS;
   function sweepHidden() {
     document.querySelectorAll(
       '#launcherGamesPane,#launcherTabGames,.g-launcher-tabs,' +
@@ -25,7 +26,13 @@
     try {
       var favs = JSON.parse(localStorage.getItem("nexus2-favorites") || "null");
       if (Array.isArray(favs)) {
-        var clean = favs.filter(function (id) { return HIDDEN_APPS.indexOf(id) === -1; });
+        var seen = {};
+        var clean = favs.map(function (id) {
+          return id === "account" ? "dashboard" : id === "explore" ? "discover" : id;
+        }).filter(function (id) {
+          if (HIDDEN_APPS.indexOf(id) !== -1 || seen[id]) return false;
+          seen[id] = 1; return true;
+        });
         if (clean.length !== favs.length) localStorage.setItem("nexus2-favorites", JSON.stringify(clean));
       }
     } catch (e) {}
@@ -110,7 +117,6 @@
     messages: { title: "Nexus Messages", sub: "Text & call Nexus users", icon: "💬", g: ["#12a150", "#2f7df6"], w: 1180, h: 800, frame: "/messages", full: true,
       iconSvg: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11.8a8.3 8.3 0 0 1-12.2 7.3L3.6 20.4l1.5-4.4a8.3 8.3 0 1 1 15.4-4.2z"/><path d="M8.3 11.8h.01M12 11.8h.01M15.7 11.8h.01" stroke-width="2.6"/><path d="M3.2 4.6c3.2-1.9 14.4-1.9 17.6 0" stroke="#5eead4"/></svg>' },
     media:    { title: "Nexus Watch", sub: "Video & music", icon: "▶", g: ["#ff4d6d", "#6d4bd8"], w: 1180, h: 780, section: "media", full: true },
-    explore:  { title: "Explore Nexus", sub: "Search, Watch, AI", icon: "🧭", g: ["#38c6d8", "#6d4bd8"], w: 1080, h: 780, section: "explore", full: true },
     ai:       { title: "Nexus AI", sub: "Ask anything", icon: "✦", g: ["#6d4bd8", "#38c6d8"], w: 880, h: 760, section: "ai" },
     maps:     { title: "Nexus Maps", sub: "Places & driving routes", icon: "⌖", g: ["#12a150", "#37c978"], w: 1180, h: 780, maps: true },
     earth:    { title: "Nexus Earth", sub: "3D globe · satellite · night lights", icon: "🌐", g: ["#2563eb", "#0e9f8a"], w: 1280, h: 840, earth: true, full: true,
@@ -120,7 +126,6 @@
     weather:  { title: "Weather", sub: "Forecast", icon: "☀", g: ["#2b9fd8", "#f5b921"], w: 680, h: 620, weather: true },
     calendar: { title: "Calendar", sub: "Plan ahead", icon: "▦", g: ["#e8542f", "#ff4d6d"], w: 720, h: 640, calendar: true },
     dashboard:{ title: "Dashboard", sub: "Your widgets", icon: "▤", g: ["#2f7df6", "#6d4bd8"], w: 980, h: 740, section: "dashboard" , full: true },
-    account:  { title: "Account", sub: "Your Nexus", icon: "●", g: ["#6d4bd8", "#b04bd8"], w: 980, h: 740, section: "dashboard" , full: true },
     discover: { title: "Discover", sub: "For you", icon: "◎", g: ["#f59e0b", "#ff4d6d"], w: 980, h: 740, section: "discover" , full: true },
     stocks:   { title: "Stocks", sub: "Markets · TradingView", icon: "↗", g: ["#0b7a5c", "#12c48b"], w: 1180, h: 800, frame: "/stocks", full: true },
     files:    { title: "Files", sub: "Your files", icon: "▭", g: ["#f5b921", "#f59e0b"], w: 1100, h: 800, frame: "/ai?view=library" },
@@ -180,6 +185,9 @@
   }
 
   function openApp(id) {
+    /* Removed duplicates still resolve: Account -> Dashboard, Explore -> Discover. */
+    if (id === "account") id = "dashboard";
+    if (id === "explore") id = "discover";
     if (id === "ai") { location.href = "/ai"; return true; }
     if (HIDDEN_APPS.indexOf(id) !== -1) return false;
     var app = APPS[id];

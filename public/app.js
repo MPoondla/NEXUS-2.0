@@ -104,7 +104,13 @@ document.addEventListener("click", (e) => {
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button > 0) return;
   saveSearchState(); // normal same-tab anchor navigation; Back restores this
 });
-$("#logout").onclick = async () => { try { sessionStorage.removeItem("nexus2-logo-session"); } catch {} await api("/api/logout"); location.href = "/"; };
+$("#logout").onclick = async () => {
+  /* Guest state turns this button into "Sign in" — it must GO to sign-in,
+     not call logout and reload (that made sign-in look broken). */
+  if ($("#logout").dataset.guest === "1") { location.href = "/signin?returnTo=%2F"; return; }
+  try { sessionStorage.removeItem("nexus2-logo-session"); } catch {}
+  await api("/api/logout"); location.href = "/";
+};
 fetch("/api/me").then((r) => r.json()).then((d) => {
   $("#who").textContent = (!d.guest && d.name) ? `Signed in as ${d.name}` : "";
   const f = d.features || {};
@@ -711,7 +717,7 @@ fetch("/api/me").then((r) => r.json()).then((d) => {
   const acctNote = document.querySelector("#accountPanel .small.muted");
   if (acctNote) acctNote.textContent = isGuest ? "Browsing as a guest — sign in for your account, tools and models." : "Signed in to Nexus 2.0";
   const logoutBtn = $("#logout");
-  if (logoutBtn && isGuest) logoutBtn.textContent = "Sign in";
+  if (logoutBtn) { logoutBtn.textContent = isGuest ? "Sign in" : "Sign out"; logoutBtn.dataset.guest = isGuest ? "1" : ""; }
 }).catch(() => {});
 
 function togglePanel(btn, panel) {
@@ -769,7 +775,15 @@ document.querySelectorAll("#appsPanel a").forEach((a) => a.addEventListener("cli
   let favorites;
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "null");
-    favorites = Array.isArray(saved) ? saved.filter((id) => catalog[id] && !["games","tools","quantum","facility","playground","reality","secrets","flagship","store","agent","memory","thoughtmap","os"].includes(id)) : DEFAULTS.slice();
+    /* De-dupe: Account was a second Dashboard tile and Explore duplicated
+       Discover, so both were removed; saved favorites migrate + dedupe. */
+    const ALIASES = { account: "dashboard", explore: "discover" };
+    favorites = Array.isArray(saved)
+      ? [...new Set(saved.map((id) => ALIASES[id] || id)
+          .filter((id) => catalog[id] && !["games","tools","quantum","facility","playground","reality","secrets","flagship","store","agent","memory","thoughtmap","os"].includes(id)))]
+      : DEFAULTS.slice();
+    if (Array.isArray(saved) && JSON.stringify(favorites) !== JSON.stringify(saved))
+      localStorage.setItem(KEY, JSON.stringify(favorites));
     /* One-time migration: favorites saved before Messages existed get it
        pinned prominently (2nd). The flag means a later unpin is respected. */
     if (!localStorage.getItem(PIN_KEY)) {

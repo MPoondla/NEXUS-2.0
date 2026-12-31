@@ -9,7 +9,7 @@
 <link rel="manifest" href="/manifest.webmanifest?v=20261231-messages">
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-favicon2">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2">
-<link rel="stylesheet" href="/messages.css?v=20261231-messages-ui">
+<link rel="stylesheet" href="/messages.css?v=20261231-groups-media">
 <style id="nxmsg-inline-css">
 /* Nexus Messages — clean white phone style: grey incoming bubbles,
    blue gradient outgoing bubbles, bottom Message bar.
@@ -109,6 +109,151 @@ input,textarea{font:inherit}
 .nxmsg-call-actions button{border:1px solid #ffffff44;background:#ffffff1c;color:#fff;border-radius:999px;padding:11px 18px;font-weight:700}
 .nxmsg-call-actions .accept{background:#1faa59;border-color:#1faa59}
 .nxmsg-call-actions .end{background:#d92d20;border-color:#d92d20}
+
+/* ---- groups, media, reactions, guest rooms ---- */
+.nxmsg{height:100dvh;height:var(--vvh,100dvh)}
+.nxmsg-newgroup{width:100%;border:1px solid #e5e7eb;background:#f9fafb;color:#111827;border-radius:999px;padding:11px;font-weight:700;margin:10px 0 2px}
+.nxmsg-newgroup:hover{background:#eff6ff}
+.nxmsg-panel{background:#f9fafb;border:1px solid #f0f1f4;border-radius:14px;padding:12px;margin:10px 0}
+.nxmsg-panel label{display:block;font-weight:650;font-size:14px;margin:8px 0}
+.nxmsg-panel input{width:100%;box-sizing:border-box;margin-top:5px;padding:11px 13px;border-radius:11px;border:1px solid #e5e7eb;background:#fff;color:#111827;outline:none;font-size:16px}
+.nxmsg-panel input:focus{border-color:#2563eb}
+.nxmsg-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.nxmsg-row button{border:1px solid #e5e7eb;background:#fff;color:#111827;border-radius:999px;padding:9px 14px;font-weight:700}
+.nxmsg-row button.primary{background:linear-gradient(90deg,#2563eb,#06b6d4);color:#fff;border:0}
+.nxmsg-row button.danger{color:#dc2626}
+.nxmsg-member{display:flex;align-items:center;gap:9px;padding:6px 0}
+.nxmsg-member .nxmsg-avatar{width:32px;height:32px;font-size:13px}
+.nxmsg-member small{color:#9ca3af}
+.nxmsg-group-avatar{background:linear-gradient(140deg,#7c3aed,#2563eb)}
+.nxmsg-sender{font-size:12px;font-weight:750;color:#2563eb;margin:0 0 2px 14px}
+.nxmsg-system{align-self:center;color:#9ca3af;font-size:12.5px;background:#f9fafb;border-radius:999px;padding:5px 12px;margin:6px 0;text-align:center}
+.nxmsg-bubble-wrap{display:flex;flex-direction:column;max-width:min(78%,640px);align-self:flex-start}
+.nxmsg-bubble-wrap.me{align-self:flex-end;align-items:flex-end}
+.nxmsg-bubble-wrap .nxmsg-bubble{max-width:100%}
+.nxmsg-reactions{display:flex;gap:5px;flex-wrap:wrap;margin-top:4px}
+.nxmsg-reaction{border:1px solid #e5e7eb;background:#fff;border-radius:999px;padding:2px 9px;font-size:13px}
+.nxmsg-reaction.mine{background:#eff6ff;border-color:#2563eb}
+.nxmsg-react-btn{border:0;background:transparent;color:#9ca3af;font-size:14px;padding:2px 6px;opacity:.55}
+.nxmsg-react-btn:hover{opacity:1}
+.nxmsg-react-picker{display:flex;gap:4px;background:#fff;border:1px solid #e5e7eb;border-radius:999px;padding:5px 8px;box-shadow:0 8px 24px #11182722;margin-top:4px}
+.nxmsg-react-picker button{border:0;background:transparent;font-size:19px;padding:2px}
+.nxmsg-media-img{max-width:min(320px,70vw);border-radius:14px;display:block}
+.nxmsg-media-audio{width:min(300px,68vw)}
+.nxmsg-file{display:flex;gap:9px;align-items:center;color:inherit;text-decoration:none;font-weight:650}
+.nxmsg-composer{position:sticky;bottom:0}
+.nxmsg-recording{color:#dc2626!important}
+.nxmsg-call-grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;padding:16px 16px 190px;overflow-y:auto}
+.nxmsg-call-tile{position:relative;background:#141a3c;border-radius:18px;overflow:hidden;min-height:180px;display:grid;place-items:center}
+.nxmsg-call-tile video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.nxmsg-call-tile span{position:absolute;left:12px;bottom:10px;background:#0009;color:#fff;border-radius:999px;padding:3px 11px;font-size:13px;z-index:2}
+.nxmsg-call-tile .nxmsg-avatar{width:70px;height:70px;font-size:28px}
+@media(max-width:820px){.nxmsg-call-grid{grid-template-columns:1fr 1fr;padding-bottom:220px}}
+
+/* ---- themes, embeds, watch, burn, reply ---- */
+.nxmsg-thread[data-theme="dark"] .nxmsg-messages{background:#111827}
+.nxmsg-thread[data-theme="dark"] .nxmsg-bubble{background:#1f2937;color:#f9fafb}
+.nxmsg-thread[data-theme="dark"] .nxmsg-composer{background:#111827}
+.nxmsg-thread[data-theme="sunset"] .nxmsg-messages{background:linear-gradient(180deg,#fff7ed,#ffe4e6)}
+.nxmsg-thread[data-theme="ocean"] .nxmsg-messages{background:linear-gradient(180deg,#ecfeff,#dbeafe)}
+.nxmsg-thread[data-theme="glitch"] .nxmsg-messages{background:#0a0a12}
+.nxmsg-thread[data-theme="glitch"] .nxmsg-bubble{background:#16162a;color:#e0e7ff;box-shadow:2px 0 #f0f,-2px 0 #0ff}
+.nxmsg-thread[data-theme="glitch"] .nxmsg-bubble.me{background:linear-gradient(135deg,#7c3aed,#06b6d4);animation:nxglitch 2.4s infinite}
+@keyframes nxglitch{0%,92%{transform:none}94%{transform:translate(1px,-1px) skewX(-2deg)}96%{transform:translate(-2px,1px)}98%{transform:none}}
+@media(prefers-reduced-motion:reduce){.nxmsg-thread[data-theme="glitch"] .nxmsg-bubble.me{animation:none}}
+.nxmsg-quote{border-left:3px solid #2563eb;background:#00000010;border-radius:8px;padding:6px 9px;margin-bottom:6px;font-size:13.5px;opacity:.9}
+.nxmsg-quote strong{display:block;font-size:12px;color:#2563eb}
+.nxmsg-embed{margin-top:8px;border-radius:14px;overflow:hidden;max-width:min(420px,76vw)}
+.nxmsg-embed iframe{width:100%;aspect-ratio:16/9;border:0;display:block;background:#000}
+.nxmsg-embed.spotify iframe{aspect-ratio:auto;height:152px}
+.nxmsg-linkcard{display:flex;gap:10px;margin-top:8px;background:#00000008;border-radius:12px;padding:9px;text-decoration:none;color:inherit;max-width:min(420px,76vw)}
+.nxmsg-linkcard img{width:64px;height:64px;object-fit:cover;border-radius:9px;flex:0 0 auto}
+.nxmsg-linkcard strong{display:block;font-size:14px}
+.nxmsg-linkcard small{opacity:.75;display:block}
+.nxmsg-location iframe{width:min(380px,76vw);height:200px;border:0;border-radius:14px;display:block}
+.nxmsg-toolbar{display:flex;gap:6px;align-items:center;padding:6px 14px 0;flex-wrap:wrap;background:#fff}
+.nxmsg-toolbar button,.nxmsg-toolbar select{border:1px solid #e5e7eb;background:#fff;border-radius:999px;padding:5px 11px;font-size:13px;font-weight:650;color:#374151}
+.nxmsg-toolbar .on{background:#eff6ff;border-color:#2563eb;color:#2563eb}
+.nxmsg-replybar{display:flex;gap:9px;align-items:center;margin:8px 14px 0;background:#eff6ff;border-radius:12px;padding:8px 12px;font-size:13.5px}
+.nxmsg-replybar span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nxmsg-replybar button{border:0;background:transparent;font-size:16px}
+.nxmsg-watch{margin:10px 16px 0;background:#0d1230;border-radius:16px;padding:12px;color:#fff}
+.nxmsg-watch iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:12px;background:#000}
+.nxmsg-watch .nxmsg-row button{background:#ffffff1c;color:#fff;border-color:#ffffff33}
+.nxmsg-qr{display:block;margin:10px auto;border-radius:12px;background:#fff;padding:8px}
+.nxmsg-burn{font-size:11px;opacity:.85}
+
+.nxmsg-fog{position:relative;border-radius:16px;overflow:hidden;max-width:min(340px,74vw);min-height:120px;background:#dbe7f3}
+.nxmsg-fog-content{padding:14px;filter:blur(14px);transition:filter .3s;user-select:none}
+.nxmsg-fog-content img{max-width:100%;border-radius:12px;display:block}
+.nxmsg-fog canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.nxmsg-fog-label{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#ffffffcc;color:#334155;border-radius:999px;padding:7px 14px;font-weight:750;font-size:13px;pointer-events:none;white-space:nowrap}
+
+/* ---- Liquid Glass design (Messages) ---- */
+body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c7 100%);background-attachment:fixed}
+.nxmsg{background:transparent}
+.nxmsg-side{background:rgba(255,255,255,.42);backdrop-filter:blur(22px) saturate(1.7);-webkit-backdrop-filter:blur(22px) saturate(1.7);border-right:1px solid rgba(255,255,255,.65);box-shadow:inset 0 1px 0 rgba(255,255,255,.8),12px 0 34px rgba(37,99,235,.10)}
+.nxmsg-brand{border-bottom:1px solid rgba(255,255,255,.55)}
+.nxmsg-main{background:transparent}
+.nxmsg-thread-head{background:rgba(255,255,255,.38);backdrop-filter:blur(20px) saturate(1.7);-webkit-backdrop-filter:blur(20px) saturate(1.7);border-bottom:1px solid rgba(255,255,255,.6);box-shadow:inset 0 1px 0 rgba(255,255,255,.85)}
+.nxmsg-messages{background:transparent}
+.nxmsg-bubble{background:rgba(255,255,255,.55);backdrop-filter:blur(14px) saturate(1.6);-webkit-backdrop-filter:blur(14px) saturate(1.6);border:1px solid rgba(255,255,255,.75);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 8px 22px rgba(15,23,42,.10)}
+.nxmsg-bubble.me{background:linear-gradient(135deg,rgba(37,99,235,.82),rgba(6,182,212,.78));border-color:rgba(255,255,255,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.65),0 10px 26px rgba(37,99,235,.28)}
+.nxmsg-composer{background:rgba(255,255,255,.40);backdrop-filter:blur(22px) saturate(1.8);-webkit-backdrop-filter:blur(22px) saturate(1.8);border-top:1px solid rgba(255,255,255,.65);box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}
+.nxmsg-composer textarea{background:rgba(255,255,255,.62);border-color:rgba(255,255,255,.8);box-shadow:inset 0 1px 0 #fff,0 4px 14px rgba(15,23,42,.07)}
+.nxmsg-toolbar{background:transparent}
+.nxmsg-toolbar button,.nxmsg-toolbar select,.nxmsg-me button,.nxmsg-thread-head button,.nxmsg-newgroup{background:rgba(255,255,255,.5);backdrop-filter:blur(12px) saturate(1.6);-webkit-backdrop-filter:blur(12px) saturate(1.6);border:1px solid rgba(255,255,255,.75);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 4px 12px rgba(15,23,42,.07)}
+.nxmsg-panel,.nxmsg-settings{background:rgba(255,255,255,.45);backdrop-filter:blur(18px) saturate(1.7);-webkit-backdrop-filter:blur(18px) saturate(1.7);border:1px solid rgba(255,255,255,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 10px 26px rgba(15,23,42,.09)}
+.nxmsg-conv:hover,.nxmsg-result:hover,.nxmsg-conv.on{background:rgba(255,255,255,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}
+.nxmsg-search input,.nxmsg-auth input:not([type=checkbox]),.nxmsg-panel input{background:rgba(255,255,255,.6);border-color:rgba(255,255,255,.8)}
+.nxmsg-avatar{box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 6px 16px rgba(37,99,235,.25)}
+.nxmsg-reaction,.nxmsg-react-picker{background:rgba(255,255,255,.65);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-color:rgba(255,255,255,.8)}
+.nxmsg-thread[data-theme="glass"] .nxmsg-messages{background:linear-gradient(160deg,rgba(219,234,254,.65),rgba(237,233,254,.55),rgba(207,250,254,.65))}
+.nxmsg-thread[data-theme="glass"] .nxmsg-bubble{border-radius:24px}
+@media(prefers-reduced-transparency:reduce){
+  .nxmsg-side,.nxmsg-thread-head,.nxmsg-composer,.nxmsg-bubble,.nxmsg-panel{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+
+/* ---- Liquid Glass slider bottom nav: Calls · Contacts · Keypad · Search ---- */
+.nxmsg-inbox{padding-bottom:104px}
+.nxmsg-bottomnav{position:absolute;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:40;
+  display:grid;grid-template-columns:repeat(4,1fr);padding:6px;border-radius:999px;
+  background:rgba(255,255,255,.38);backdrop-filter:blur(24px) saturate(1.9);-webkit-backdrop-filter:blur(24px) saturate(1.9);
+  border:1px solid rgba(255,255,255,.75);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(255,255,255,.35),0 18px 40px rgba(15,23,42,.18)}
+.nxmsg-side{position:relative}
+.nxmsg-nav-slider{position:absolute;top:6px;bottom:6px;left:6px;width:calc((100% - 12px)/4);border-radius:999px;
+  background:linear-gradient(145deg,rgba(255,255,255,.92),rgba(255,255,255,.55));
+  box-shadow:inset 0 1px 0 #fff,0 6px 18px rgba(37,99,235,.20);
+  transition:transform .38s cubic-bezier(.3,1.35,.4,1);pointer-events:none}
+.nxmsg-bottomnav button{position:relative;z-index:1;border:0;background:transparent;color:#475569;
+  display:flex;flex-direction:column;align-items:center;gap:1px;padding:7px 2px 5px;border-radius:999px;
+  font-size:11.5px;font-weight:700;transition:color .25s}
+.nxmsg-bottomnav button svg{width:22px;height:22px}
+.nxmsg-bottomnav button.on{color:#111827}
+.nxmsg-bottomnav button:active{transform:scale(.94)}
+.nxmsg-navview{padding:2px 0 8px}
+.nxmsg-keypad-display{width:100%;box-sizing:border-box;text-align:center;font-size:24px;font-weight:750;
+  padding:14px;border-radius:18px;border:1px solid rgba(255,255,255,.8);background:rgba(255,255,255,.55);
+  backdrop-filter:blur(14px);color:#111827;outline:none}
+.nxmsg-keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 6px}
+.nxmsg-keypad button{aspect-ratio:1.35;border-radius:50%;border:1px solid rgba(255,255,255,.8);
+  background:rgba(255,255,255,.48);backdrop-filter:blur(16px) saturate(1.7);-webkit-backdrop-filter:blur(16px) saturate(1.7);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 8px 20px rgba(15,23,42,.10);
+  font-size:26px;font-weight:650;color:#111827;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1}
+.nxmsg-keypad button small{font-size:9.5px;letter-spacing:.22em;color:#94a3b8;font-weight:700}
+.nxmsg-keypad button:active{background:rgba(255,255,255,.85);transform:scale(.95)}
+.nxmsg-callbtn{width:72px;height:72px;border-radius:50%;border:0;margin:4px auto;display:grid;place-items:center;
+  background:linear-gradient(145deg,#22c55e,#16a34a);color:#fff;font-size:30px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 14px 30px rgba(22,163,74,.4)}
+.nxmsg-callrow{display:flex;gap:11px;align-items:center;width:100%;text-align:left;border:0;background:transparent;
+  color:#111827;padding:11px 8px;border-radius:14px}
+.nxmsg-callrow:hover{background:rgba(255,255,255,.55)}
+@media(max-width:820px){
+  .nxmsg-bottomnav{left:12px;right:12px}
+  .nxmsg.thread-open .nxmsg-bottomnav{display:none}
+}
+@media(prefers-reduced-motion:reduce){.nxmsg-nav-slider{transition:none}}
 </style>
 </head>
 <body>
@@ -131,7 +276,7 @@ input,textarea{font:inherit}
         <label>Username <input id="nxmsgUsername" autocomplete="username" required
           pattern="[A-Za-z0-9_.\-]{3,24}" placeholder="e.g. murali"></label>
         <label id="nxmsgDisplayWrap" hidden>Display name <input id="nxmsgDisplay" autocomplete="name" maxlength="40" placeholder="Your name"></label>
-        <label>Password <input id="nxmsgPassword" type="password" required minlength="8"
+        <label>Password <input id="nxmsgPassword" type="password" required
           autocomplete="current-password" placeholder="8+ characters"></label>
         <label class="nxmsg-check" id="nxmsgDiscoverWrap" hidden>
           <input type="checkbox" id="nxmsgDiscoverable" checked> Let people find me by username search</label>
@@ -140,6 +285,14 @@ input,textarea{font:inherit}
         Accounts/messages live on the Nexus server; free-host storage can reset on restart.</p>
         <p class="nxmsg-error" id="nxmsgAuthError" role="alert"></p>
       </form>
+      <div class="nxmsg-panel" id="nxmsgGuestBox">
+        <strong>Join a room as a guest — no signup</strong>
+        <p class="nxmsg-note">Got an invite code or link? Pick a display name and join the group chat. No password, no account.</p>
+        <label>Display name <input id="nxmsgGuestName" autocomplete="name" maxlength="40" placeholder="Your name"></label>
+        <label>Invite code <input id="nxmsgGuestCode" autocomplete="off" maxlength="12" placeholder="e.g. AB3K9XYZ" style="text-transform:uppercase"></label>
+        <div class="nxmsg-row"><button type="button" class="primary" id="nxmsgGuestJoin">Join room as guest</button></div>
+        <p class="nxmsg-error" id="nxmsgGuestError" role="alert"></p>
+      </div>
     </section>
 
     <section class="nxmsg-inbox" id="nxmsgInbox" hidden>
@@ -152,16 +305,64 @@ input,textarea{font:inherit}
       <div class="nxmsg-settings" id="nxmsgSettings" hidden>
         <label class="nxmsg-check"><input type="checkbox" id="nxmsgDiscoverToggle">
           Findable by username search</label>
-        <p class="nxmsg-note">Only you and the person you message can read a conversation.
+        <label class="nxmsg-check"><input type="checkbox" id="nxmsgSoundToggle" checked>
+          Sound for new messages</label>
+        <label class="nxmsg-check"><input type="checkbox" id="nxmsgPushToggle">
+          Push notifications</label>
+        <label class="nxmsg-check"><input type="checkbox" id="nxmsgTypingPreviewToggle">
+          Live typing preview (people see what you are typing)</label>
+        <p class="nxmsg-note" id="nxmsgPushNote">Push needs permission. On iPhone/iPad it only works in the installed Nexus app (Add to Home Screen, iOS 16.4+).</p>
+        <p class="nxmsg-note">Only you and the people in a conversation can read it.
         Blocking stops them messaging you. Not SMS.</p>
       </div>
       <label class="nxmsg-search">
         <input id="nxmsgSearch" type="search" placeholder="Search Nexus usernames…" autocomplete="off">
       </label>
       <div class="nxmsg-results" id="nxmsgResults"></div>
-      <h2>Conversations</h2>
-      <div class="nxmsg-convs" id="nxmsgConvs"></div>
+      <button type="button" class="nxmsg-newgroup" id="nxmsgNewGroupBtn">👥 New group chat</button>
+      <div class="nxmsg-panel" id="nxmsgGroupPanel" hidden>
+        <label>Group name <input id="nxmsgGroupName" maxlength="60" placeholder="e.g. Family"></label>
+        <label>Add people (Nexus usernames, separated by commas)
+          <input id="nxmsgGroupMembers" autocomplete="off" placeholder="e.g. sam, alex"></label>
+        <div class="nxmsg-row">
+          <button type="button" class="primary" id="nxmsgCreateGroup">Create group</button>
+          <button type="button" id="nxmsgCancelGroup">Cancel</button>
+        </div>
+        <p class="nxmsg-error" id="nxmsgGroupError" role="alert"></p>
+        <label>Or join with an invite code <input id="nxmsgJoinCode" autocomplete="off" maxlength="12" placeholder="Invite code" style="text-transform:uppercase"></label>
+        <div class="nxmsg-row"><button type="button" id="nxmsgJoinGroup">Join group</button></div>
+      </div>
+      <div id="nxmsgViewContacts">
+        <h2>Conversations</h2>
+        <div class="nxmsg-convs" id="nxmsgConvs"></div>
+      </div>
+      <div class="nxmsg-navview" id="nxmsgViewCalls" hidden>
+        <h2>Calls</h2>
+        <div id="nxmsgCallLog"></div>
+        <p class="nxmsg-note">Tap a name to call again. Calls are Nexus-to-Nexus WebRTC — no phone numbers.</p>
+      </div>
+      <div class="nxmsg-navview" id="nxmsgViewKeypad" hidden>
+        <input class="nxmsg-keypad-display" id="nxmsgKeypadDisplay" placeholder="Username or number"
+          autocomplete="off" aria-label="Username or phone number">
+        <div class="nxmsg-keypad" id="nxmsgKeypad"></div>
+        <button type="button" class="nxmsg-callbtn" id="nxmsgKeypadCall" aria-label="Call">📞</button>
+        <p class="nxmsg-note" style="text-align:center">Type a Nexus username to call them in Nexus.
+        A phone number opens your phone dialer.</p>
+      </div>
+      <div class="nxmsg-navview" id="nxmsgViewSearch" hidden>
+        <h2>Search messages</h2>
+        <label class="nxmsg-search"><input id="nxmsgMsgSearch" type="search"
+          placeholder="Search all your messages…" autocomplete="off"></label>
+        <div id="nxmsgMsgResults"></div>
+      </div>
     </section>
+    <nav class="nxmsg-bottomnav" id="nxmsgBottomNav" aria-label="Messages" hidden>
+      <span class="nxmsg-nav-slider" id="nxmsgNavSlider"></span>
+      <button type="button" data-nav="calls"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a12 12 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>Calls</button>
+      <button type="button" data-nav="contacts" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c1.2-3.2 3.8-4.8 7-4.8s5.8 1.6 7 4.8"/></svg>Contacts</button>
+      <button type="button" data-nav="keypad"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="6" r="1.7"/><circle cx="12" cy="6" r="1.7"/><circle cx="18" cy="6" r="1.7"/><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/><circle cx="6" cy="18" r="1.7"/><circle cx="12" cy="18" r="1.7"/><circle cx="18" cy="18" r="1.7"/></svg>Keypad</button>
+      <button type="button" data-nav="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>Search</button>
+    </nav>
   </aside>
 
   <main class="nxmsg-main">
@@ -178,11 +379,69 @@ input,textarea{font:inherit}
         <button type="button" id="nxmsgVoiceBtn" title="Voice call">📞</button>
         <button type="button" id="nxmsgVideoBtn" title="Video call">🎥</button>
         <button type="button" id="nxmsgBlockBtn">Block</button>
+        <button type="button" id="nxmsgGroupInfoBtn" hidden>Members</button>
       </header>
+      <div class="nxmsg-panel" id="nxmsgGroupInfo" hidden style="margin:10px 16px 0">
+        <div id="nxmsgMemberList"></div>
+        <label>Add by username <input id="nxmsgAddMember" autocomplete="off" placeholder="Nexus username"></label>
+        <div class="nxmsg-row"><button type="button" id="nxmsgAddMemberBtn">Add person</button></div>
+        <label>Invite link / code (anyone with it can join, even as a guest)
+          <input id="nxmsgInviteLink" readonly></label>
+        <img class="nxmsg-qr" id="nxmsgInviteQr" alt="QR code for the invite link" width="190" height="190" hidden>
+        <div class="nxmsg-row">
+          <button type="button" id="nxmsgCopyInvite">Copy invite link</button>
+          <button type="button" id="nxmsgRegenInvite">New code</button>
+          <button type="button" class="danger" id="nxmsgRevokeInvite">Turn off</button>
+        </div>
+        <label id="nxmsgRenameWrap" hidden>Rename group <input id="nxmsgRename" maxlength="60"></label>
+        <div class="nxmsg-row">
+          <button type="button" id="nxmsgRenameBtn" hidden>Rename</button>
+          <button type="button" class="danger" id="nxmsgLeaveGroup">Leave group</button>
+        </div>
+        <p class="nxmsg-error" id="nxmsgGroupInfoError" role="alert"></p>
+      </div>
       <div class="nxmsg-messages" id="nxmsgMessages" aria-live="polite"></div>
+      <div class="nxmsg-watch" id="nxmsgWatch" hidden>
+        <strong id="nxmsgWatchTitle">🎬 Watch party</strong>
+        <div id="nxmsgWatchPlayer"></div>
+        <div class="nxmsg-row">
+          <button type="button" id="nxmsgWatchPlay">▶ Play for everyone</button>
+          <button type="button" id="nxmsgWatchPause">⏸ Pause</button>
+          <button type="button" id="nxmsgWatchStop">End watch party</button>
+        </div>
+        <p class="nxmsg-note" style="color:#c6cdf2!important">Synced for everyone in this chat. Host controls play/pause.</p>
+      </div>
       <p class="nxmsg-typing" id="nxmsgTyping" hidden></p>
+      <div class="nxmsg-replybar" id="nxmsgReplyBar" hidden>
+        <span id="nxmsgReplyText"></span>
+        <button type="button" id="nxmsgReplyCancel" aria-label="Cancel reply">×</button>
+      </div>
+      <div class="nxmsg-toolbar" id="nxmsgToolbar">
+        <select id="nxmsgBurn" aria-label="Burn after" title="Burn message after">
+          <option value="0">🔥 Burn: off</option>
+          <option value="10">Burn 10s</option>
+          <option value="60">Burn 1m</option>
+          <option value="300">Burn 5m</option>
+          <option value="3600">Burn 1h</option>
+          <option value="86400">Burn 1d</option>
+        </select>
+        <button type="button" id="nxmsgLocationBtn" title="Share location pin">📍 Location</button>
+        <button type="button" id="nxmsgWatchBtn" title="Watch party">🎬 Watch</button>
+        <button type="button" id="nxmsgFogBtn" title="Fogged Glass secret">🌫️ Fog</button>
+        <select id="nxmsgTheme" aria-label="Chat theme" title="Chat theme">
+          <option value="glass">🫧 Liquid Glass</option>
+          <option value="">Clean</option>
+          <option value="dark">Dark</option>
+          <option value="sunset">Sunset</option>
+          <option value="ocean">Ocean</option>
+          <option value="glitch">Glitch</option>
+        </select>
+        <span class="nxmsg-note">Try /ai or /search</span>
+      </div>
       <form class="nxmsg-composer" id="nxmsgForm">
-        <button type="button" class="nxmsg-plus" id="nxmsgPlus" aria-label="More">+</button>
+        <button type="button" class="nxmsg-plus" id="nxmsgPlus" aria-label="Send photo or file" title="Photo / file">+</button>
+        <input type="file" id="nxmsgFile" hidden aria-label="Choose a photo or file">
+        <button type="button" class="nxmsg-emoji" id="nxmsgMic" aria-label="Record voice note" title="Voice note">🎤</button>
         <textarea id="nxmsgInput" rows="1" maxlength="2000" placeholder="Message…"
           aria-label="Message" autocomplete="off"></textarea>
         <button type="button" class="nxmsg-emoji" id="nxmsgEmoji" aria-label="Emoji">😊</button>
@@ -192,6 +451,7 @@ input,textarea{font:inherit}
   </main>
 </div>
 <section class="nxmsg-call" id="nxmsgCall" hidden aria-label="Call">
+  <div class="nxmsg-call-grid" id="nxmsgCallGrid" hidden></div>
   <video id="nxmsgRemoteVideo" autoplay playsinline></video>
   <video id="nxmsgLocalVideo" autoplay playsinline muted></video>
   <div class="nxmsg-call-card">
@@ -208,7 +468,7 @@ input,textarea{font:inherit}
   </div>
 </section>
 <div class="nxmsg-toast" id="nxmsgToast" hidden role="status"></div>
-<script src="/messages.js?v=20261231-call-fix" defer></script>
+<script src="/messages.js?v=20261231-groups-media" defer></script>
 <script src="/cursor-fx.js?v=20261231-holiday-cursor" defer></script>
 </body>
 </html>

@@ -1,21 +1,47 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in — Nexus 2.0</title>
-<meta name="description" content="Sign in to Nexus."><link rel="stylesheet" href="/styles.css"><link rel="icon" type="image/png" sizes="96x96" href="/favicon.png?v=20261230-favicon2"><link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png?v=20261230-favicon2"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-favicon2"><link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png?v=20261230-favicon2"><link rel="shortcut icon" href="/favicon.ico?v=20261230-favicon2"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2"><link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/signin"><meta property="og:type" content="website"><meta property="og:site_name" content="Nexus"><meta property="og:title" content="Sign in — Nexus 2.0"><meta property="og:description" content="Sign in to Nexus."><meta property="og:url" content="https://nexus-2-0-xwhb.onrender.com/signin"><meta property="og:image" content="https://nexus-2-0-xwhb.onrender.com/og-image.png?v=20261230-favicon2"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="Sign in — Nexus 2.0"><meta name="twitter:description" content="Sign in to Nexus."><meta name="twitter:image" content="https://nexus-2-0-xwhb.onrender.com/og-image.png?v=20261230-favicon2"><link rel="manifest" href="/manifest.webmanifest?v=20261230-favicon2"><link rel="stylesheet" href="/fun-restored.css"></head>
+<title>Sign in — Nexus</title>
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="googlebot" content="noindex, nofollow, noarchive">
+<meta name="application-name" content="Nexus">
+<meta name="description" content="Sign in to Nexus."><link rel="stylesheet" href="/styles.css"><link rel="icon" type="image/png" sizes="96x96" href="/favicon.png?v=20261231-google-result"><link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png?v=20261231-google-result"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261231-google-result"><link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png?v=20261231-google-result"><link rel="shortcut icon" href="/favicon.ico?v=20261231-google-result"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261231-google-result"><link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/"><meta property="og:type" content="website"><meta property="og:site_name" content="Nexus"><meta property="og:title" content="Sign in — Nexus"><meta property="og:description" content="Sign in to Nexus."><meta property="og:url" content="https://nexus-2-0-xwhb.onrender.com/signin"><meta property="og:image" content="https://nexus-2-0-xwhb.onrender.com/og-image.png?v=20261231-google-result"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="Sign in — Nexus"><meta name="twitter:description" content="Sign in to Nexus."><meta name="twitter:image" content="https://nexus-2-0-xwhb.onrender.com/og-image.png?v=20261231-google-result"><link rel="manifest" href="/manifest.webmanifest?v=20261231-google-result"><link rel="stylesheet" href="/fun-restored.css"><style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;background:#f4f6fb;color:#111827;margin:0}.card{background:#fff;border:1px solid #e5e7eb;border-radius:20px;padding:28px;box-shadow:0 18px 50px #11182714}.logo{font-size:30px;font-weight:800;margin-bottom:8px}.muted{color:#6b7280}.small{font-size:13px}.err{color:#dc2626;min-height:18px}input{width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid #d1d5db;border-radius:12px;font:inherit;margin:6px 0 10px}.btn{background:#2563eb;color:#fff;border:0;border-radius:12px;padding:13px;font:inherit;font-weight:700;cursor:pointer}.btn:disabled{opacity:.55}a{color:#2563eb}</style></head>
 <body><main style="min-height:100vh;display:grid;place-items:center;padding:20px">
 <form class="card" id="f" style="width:min(400px,100%)">
-<div class="logo">NEXUS <span>2.0</span></div>
-<p class="muted">What should we call you?</p>
+<div class="logo">Nexus</div>
+<p class="muted">No site password — guests enter Nexus directly. Sign-in is optional: it adds your name and unlocks the Nexus AI model picker.</p>
 <label class="small muted">Display name</label><input id="name" autocomplete="name" placeholder="Your name">
-<div style="height:12px"></div>
-<label class="small muted">Site password</label><input id="pw" type="password" autocomplete="current-password" required>
 <p id="msg" class="err small"></p>
-<button class="btn" style="width:100%">Sign in</button>
+<button class="btn" style="width:100%">Sign in (optional)</button>
+<p style="text-align:center;margin:14px 0 0"><a href="/" id="guestLink">Continue as guest — no sign-in</a></p>
+<p class="muted small" style="text-align:center">Nexus Messages uses its own username + password inside Messages.</p>
 </form></main>
 <script>
-document.getElementById('f').addEventListener('submit',async(e)=>{e.preventDefault();
-const msg=document.getElementById('msg');msg.textContent='';
-const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:document.getElementById('name').value,password:document.getElementById('pw').value})});
-const d=await r.json().catch(()=>({}));
-if(r.ok){const q=new URLSearchParams(location.search);location.href=q.get('returnTo')||'/';}
-else msg.textContent=d.error||'Sign-in failed.';});
+(function(){
+var form=document.getElementById('f'),msg=document.getElementById('msg'),nameEl=document.getElementById('name'),btn=form.querySelector('button');
+var q=new URLSearchParams(location.search),rt=q.get('returnTo')||'';
+var dest=/^\/(?![/\\])/.test(rt)?rt:'/',guest=document.getElementById('guestLink');guest.href=dest;
+try{var saved=localStorage.getItem('nexus2-display-name');if(saved&&!nameEl.value)nameEl.value=saved;}catch(e){}
+/* Already signed in? Go straight through instead of asking again. */
+fetch('/api/me',{credentials:'same-origin',cache:'no-store'}).then(function(r){return r.json()}).then(function(d){
+  if(d&&!d.guest&&d.name){msg.style.color='#059669';msg.textContent='Already signed in as '+d.name+' — opening Nexus…';setTimeout(function(){location.href=dest},500);}
+}).catch(function(){});
+form.addEventListener('submit',async function(e){e.preventDefault();msg.style.color='';msg.textContent='';
+var name=nameEl.value.trim();
+if(!name){msg.textContent='Type your display name first (no password needed).';nameEl.focus();return;}
+btn.disabled=true;btn.textContent='Signing in…';
+try{
+  var r=await fetch('/api/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name})});
+  var d=await r.json().catch(function(){return{}});
+  if(!r.ok)throw new Error(d.error||('Sign-in failed (HTTP '+r.status+'). Try again.'));
+  /* Verify the session cookie actually stuck before redirecting, so a
+     cookie-blocking browser gets a clear message instead of a loop. */
+  var me=await fetch('/api/me',{credentials:'same-origin',cache:'no-store'}).then(function(x){return x.json()}).catch(function(){return{}});
+  if(!me||me.guest)throw new Error('Signed in, but your browser did not keep the Nexus cookie. Allow cookies for this site (or turn off private/incognito), then try again. You can also continue as guest.');
+  try{localStorage.setItem('nexus2-display-name',name)}catch(e){}
+  msg.style.color='#059669';msg.textContent='Signed in as '+(me.name||name)+' ✓';
+  location.href=dest;
+}catch(err){
+  msg.textContent=(err&&err.message&&!/fetch|network/i.test(err.message))?err.message:'Could not reach Nexus (it may be waking up on the free host). Wait a few seconds and tap Sign in again.';
+  btn.disabled=false;btn.textContent='Sign in (optional)';
+}});
+})();
 </script><script src="/fun-restored.js" defer></script></body></html>

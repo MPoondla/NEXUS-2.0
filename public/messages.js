@@ -15,6 +15,7 @@
     toast: $("#nxmsgToast"),
   };
   let me = null, peer = null, blocked = false, authMode = "login";
+  let activeGroup = null, groupList = [];
   let conversations = [], messages = [], events = null, pollTimer = null;
   let socket = null, wsReconnectTimer = null, wsBackoffMs = 1000, realtimeOn = false;
   const signalAcks = new Map(); // ackId -> {resolve, timer}
@@ -25,13 +26,45 @@
     els.toast.textContent = text; els.toast.hidden = false;
     clearTimeout(toast._t); toast._t = setTimeout(() => { els.toast.hidden = true; }, 3600);
   }
+  /* ---- sound + notifications ---- */
+  let audioCtx = null;
+  function soundOn() { try { return localStorage.getItem("nexus2-messages-sound") !== "off"; } catch { return true; } }
+  function playDing() {
+    if (!soundOn()) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const t = audioCtx.currentTime;
+      [880, 1318].forEach((freq, i) => {
+        const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+        osc.type = "sine"; osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, t + i * 0.12);
+        gain.gain.exponentialRampToValueAtTime(0.12, t + i * 0.12 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.12 + 0.35);
+        osc.connect(gain).connect(audioCtx.destination);
+        osc.start(t + i * 0.12); osc.stop(t + i * 0.12 + 0.4);
+      });
+    } catch {}
+  }
+  function notifyIncoming(title, body) {
+    playDing();
+    try {
+      if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+        navigator.serviceWorker?.ready.then((reg) =>
+          reg.showNotification(title, { body, icon: "/favicon-192.png", tag: "nexus-messages" }))
+          .catch(() => { try { new Notification(title, { body }); } catch {} });
+      }
+    } catch {}
+  }
   async function api(path, body) {
-    const res = await fetch(path, body === undefined
+    let res;
+    try { res = await fetch(path, body === undefined
       ? { credentials: "same-origin", cache: "no-store" }
       : { method: "POST", credentials: "same-origin",
           headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    } catch { throw new Error("Could not reach Nexus (it may be waking up on the free host). Check your connection, wait a few seconds, and try again."); }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Failed (HTTP ${res.status}).`);
+    if (!res.ok) throw new Error(data.error || `Nexus Messages request failed (HTTP ${res.status}). Try again.`);
     return data;
   }
   const initial = (u) => (u?.displayName || u?.username || "N").trim().charAt(0).toUpperCase() || "N";
@@ -53,28 +86,45 @@
     $("#nxmsgDiscoverWrap").hidden = mode !== "register";
     $("#nxmsgAuthBtn").textContent = mode === "register" ? "Create Nexus account" : "Sign in";
     $("#nxmsgPassword").autocomplete = mode === "register" ? "new-password" : "current-password";
-    $("#nxmsgAuthError").textContent = "";
+    /* keep any visible error when re-applying the same mode after submit */
   }
-  $("#nxmsgTabLogin").addEventListener("click", () => setAuthMode("login"));
-  $("#nxmsgTabRegister").addEventListener("click", () => setAuthMode("register"));
+  $("#nxmsgTabLogin").addEventListener("click", () => { $("#nxmsgAuthError").textContent = ""; setAuthMode("login"); });
+  $("#nxmsgTabRegister").addEventListener("click", () => { $("#nxmsgAuthError").textContent = ""; setAuthMode("register"); });
   $("#nxmsgAuthForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const btn = $("#nxmsgAuthBtn"); btn.disabled = true;
+    const errEl = $("#nxmsgAuthError"); errEl.textContent = "";
+    const username = $("#nxmsgUsername").value.trim().toLowerCase().replace(/^@/, "");
+    const password = $("#nxmsgPassword").value;
     try {
+      if (!/^[a-z0-9_.-]{3,24}$/.test(username))
+        throw new Error("Username must be 3-24 characters: letters, numbers, _ . - (no spaces or @).");
+      if (!password) throw new Error("Enter your Nexus Messages password.");
+      if (authMode === "register" && password.length < 8)
+        throw new Error("Password must be at least 8 characters for a new account.");
+      btn.textContent = authMode === "register" ? "Creating account…" : "Signing in…";
       const data = await api("/api/messages/" + authMode, {
-        username: $("#nxmsgUsername").value.trim(),
+        username,
         displayName: $("#nxmsgDisplay").value.trim(),
         password: $("#nxmsgPassword").value,
         discoverable: $("#nxmsgDiscoverable").checked,
       });
-      me = data.user; showInbox();
-    } catch (err) { $("#nxmsgAuthError").textContent = err.message; }
-    finally { btn.disabled = false; }
+      /* Verify the session cookie stuck before showing the inbox, so a
+         cookie-blocking browser gets a clear message, not a silent
+         bounce back to sign-in on reload. */
+      const check = await api("/api/messages/me").catch(() => ({}));
+      if (!check.user) throw new Error("Signed in, but your browser did not keep the Nexus cookie. Allow cookies for this site (or turn off private/incognito), then sign in again.");
+      me = check.user || data.user;
+      try { localStorage.setItem("nexus2-messages-username", me.username); } catch {}
+      showInbox();
+      toast("Signed in as @" + me.username);
+    } catch (err) { errEl.textContent = err.message; }
+    finally { btn.disabled = false; setAuthMode(authMode); }
   });
   $("#nxmsgLogoutBtn").addEventListener("click", async () => {
     endCall(false);
     await api("/api/messages/logout", {}).catch(() => {});
-    me = null; peer = null; stopRealtime(); showAuth();
+    me = null; peer = null; activeGroup = null; endGroupCall(false); stopRealtime(); showAuth();
   });
   $("#nxmsgSettingsBtn").addEventListener("click", () => {
     const el = $("#nxmsgSettings"); el.hidden = !el.hidden;
@@ -89,18 +139,21 @@
 
   function showAuth() {
     els.auth.hidden = false; els.inbox.hidden = true;
+    $("#nxmsgBottomNav").hidden = true;
     els.thread.hidden = true; els.empty.hidden = false;
     els.root.classList.remove("thread-open");
   }
   function showInbox() {
     els.auth.hidden = true; els.inbox.hidden = false;
+    $("#nxmsgBottomNav").hidden = false;
     $("#nxmsgMyAvatar").textContent = initial(me);
     $("#nxmsgMyName").textContent = me.displayName || me.username;
-    $("#nxmsgMyHandle").textContent = "@" + me.username;
+    $("#nxmsgMyHandle").textContent = me.guest ? "guest" : "@" + me.username;
     startRealtime();
     loadConversations();
-    const wanted = new URLSearchParams(location.search).get("with");
-    if (wanted) openConversation(wanted);
+    const params = new URLSearchParams(location.search);
+    if (params.get("group")) openGroup(params.get("group"));
+    else if (params.get("with")) openConversation(params.get("with"));
   }
 
   /* ---------------- conversations ---------------- */
@@ -109,16 +162,30 @@
     try {
       const d = await api("/api/messages/conversations");
       conversations = d.conversations || [];
+      groupList = d.groups || [];
       renderConversations();
     } catch (err) { if (/sign in/i.test(err.message)) showAuth(); }
   }
   function renderConversations() {
-    els.convs.innerHTML = conversations.length ? "" :
-      '<p class="nxmsg-note">No conversations yet. Search a Nexus username above.</p>';
+    els.convs.innerHTML = (conversations.length || groupList.length) ? "" :
+      '<p class="nxmsg-note">No conversations yet. Search a Nexus username, or create a group chat.</p>';
+    for (const c of groupList) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "nxmsg-conv" + (activeGroup && activeGroup.id === c.group.id ? " on" : "");
+      b.innerHTML = `<span class="nxmsg-avatar nxmsg-group-avatar">👥</span>
+        <span class="nxmsg-conv-meta"><strong>${esc(c.group.name)}</strong>
+        <small>${c.typingUsers?.length ? esc(c.typingUsers.join(", ")) + " typing…" :
+          esc((c.lastMessage?.fromMe ? "You: " : "") + (c.lastMessage?.text ||
+            c.group.memberCount + " people"))}</small></span>
+        ${c.unread ? `<span class="nxmsg-badge">${c.unread}</span>` : ""}`;
+      b.addEventListener("click", () => openGroup(c.group.id));
+      els.convs.appendChild(b);
+    }
     for (const c of conversations) {
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "nxmsg-conv" + (peer && peer.id === c.user.id ? " on" : "");
+      b.className = "nxmsg-conv" + (!activeGroup && peer && peer.id === c.user.id ? " on" : "");
       b.innerHTML = `<span class="nxmsg-avatar">${esc(initial(c.user))}</span>
         <span class="nxmsg-conv-meta"><strong>${esc(c.user.displayName || c.user.username)}</strong>
         <small>${c.typing ? "typing…" : esc((c.lastMessage?.fromMe ? "You: " : "") + (c.lastMessage?.text || "@" + c.user.username))}</small></span>
@@ -157,7 +224,8 @@
   async function openConversation(ref) {
     try {
       const d = await api("/api/messages/conversation?with=" + encodeURIComponent(ref));
-      peer = d.user; blocked = !!d.blocked; messages = d.messages || [];
+      peer = d.user; activeGroup = null; blocked = !!d.blocked; messages = d.messages || [];
+      $("#nxmsgGroupInfo").hidden = true;
       els.empty.hidden = true; els.thread.hidden = false;
       els.root.classList.add("thread-open");
       renderPeer(); renderMessages(); renderConversations();
@@ -166,7 +234,35 @@
       els.input.focus();
     } catch (err) { toast(err.message); }
   }
+  async function openGroup(groupId) {
+    try {
+      const d = await api("/api/messages/group?id=" + encodeURIComponent(groupId));
+      activeGroup = d.group; peer = null; blocked = false; messages = d.messages || [];
+      els.empty.hidden = true; els.thread.hidden = false;
+      els.root.classList.add("thread-open");
+      renderPeer(); renderMessages(); renderConversations(); renderGroupInfo();
+      if (d.typingUsers?.length) showGroupTyping(d.typingUsers);
+      markRead();
+      els.input.focus();
+    } catch (err) { toast(err.message); }
+  }
   function renderPeer() {
+    if (activeGroup) {
+      $("#nxmsgPeerAvatar").textContent = "👥";
+      $("#nxmsgPeerAvatar").classList.add("nxmsg-group-avatar");
+      $("#nxmsgPeerName").textContent = activeGroup.name;
+      const names = (activeGroup.members || []).map((m) =>
+        m.id === me?.id ? "You" : (m.displayName || m.username) + (m.guest ? " (guest)" : ""));
+      $("#nxmsgPeerStatus").textContent = activeGroup.memberCount + " people · " + names.join(", ");
+      $("#nxmsgBlockBtn").hidden = true;
+      $("#nxmsgGroupInfoBtn").hidden = false;
+      els.input.disabled = false;
+      els.input.placeholder = "Message " + activeGroup.name + "…";
+      return;
+    }
+    $("#nxmsgPeerAvatar").classList.remove("nxmsg-group-avatar");
+    $("#nxmsgBlockBtn").hidden = false;
+    $("#nxmsgGroupInfoBtn").hidden = true;
     if (!peer) return;
     $("#nxmsgPeerAvatar").textContent = initial(peer);
     $("#nxmsgPeerName").textContent = peer.displayName || peer.username;
@@ -175,6 +271,125 @@
     $("#nxmsgBlockBtn").textContent = blocked ? "Unblock" : "Block";
     els.input.disabled = blocked;
     els.input.placeholder = blocked ? "You blocked this person" : "Message…";
+  }
+  let replyToMsg = null;
+  function setReplyTo(m) {
+    replyToMsg = m;
+    $("#nxmsgReplyBar").hidden = false;
+    $("#nxmsgReplyText").textContent = "↩ " +
+      ((m.from?.displayName || m.from?.username || (m.fromMe ? "You" : "")) + ": " +
+      (m.text || (m.media ? "📎 " + m.media.kind : ""))).slice(0, 140);
+    els.input.focus();
+  }
+  $("#nxmsgReplyCancel").addEventListener("click", () => {
+    replyToMsg = null; $("#nxmsgReplyBar").hidden = true;
+  });
+  function linkify(text) {
+    return esc(text).replace(/(https?:\/\/[^\s<]+)/g,
+      '<a href="$1" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">$1</a>');
+  }
+  function youtubeId(url) {
+    const m = String(url).match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,20})/);
+    return m ? m[1] : null;
+  }
+  function embedHtml(text) {
+    const urls = String(text).match(/https?:\/\/[^\s<]+/g) || [];
+    let out = "";
+    for (const url of urls.slice(0, 2)) {
+      const yt = youtubeId(url);
+      const spot = url.match(/open\.spotify\.com\/(track|album|playlist|episode)\/([A-Za-z0-9]+)/);
+      if (yt) out += `<div class="nxmsg-embed"><iframe loading="lazy" allowfullscreen
+        allow="accelerometer; autoplay; encrypted-media; picture-in-picture"
+        src="https://www.youtube-nocookie.com/embed/${yt}" title="YouTube video"></iframe></div>`;
+      else if (spot) out += `<div class="nxmsg-embed spotify"><iframe loading="lazy"
+        allow="encrypted-media" src="https://open.spotify.com/embed/${spot[1]}/${spot[2]}"
+        title="Spotify"></iframe></div>`;
+      else out += `<div data-link-preview="${esc(url)}"></div>`;
+    }
+    return out;
+  }
+  const previewCache = new Map();
+  async function loadLinkPreview(el) {
+    const url = el.dataset.linkPreview;
+    if (!url || el.dataset.done) return;
+    el.dataset.done = "1";
+    try {
+      if (!previewCache.has(url))
+        previewCache.set(url, api("/api/messages/link-preview?url=" + encodeURIComponent(url)));
+      const d = await previewCache.get(url);
+      if (!d.title) return;
+      el.innerHTML = `<a class="nxmsg-linkcard" href="${esc(d.url)}" target="_blank" rel="noopener">
+        ${d.image ? `<img src="${esc(d.image)}" alt="" loading="lazy">` : ""}
+        <span><strong>${esc(d.title)}</strong>
+        ${d.description ? `<small>${esc(d.description)}</small>` : ""}
+        <small>${esc(d.site || "")}</small></span></a>`;
+    } catch {}
+  }
+  /* ---- Fogged Glass: wipe to reveal, fog creeps back ---- */
+  function initFog(box) {
+    const canvas = box.querySelector("canvas"), content = box.querySelector(".nxmsg-fog-content");
+    const label = box.querySelector(".nxmsg-fog-label");
+    if (!canvas || canvas.dataset.ready) return;
+    canvas.dataset.ready = "1";
+    const paintFog = (alpha) => {
+      const r = box.getBoundingClientRect();
+      canvas.width = Math.max(50, Math.round(r.width));
+      canvas.height = Math.max(50, Math.round(r.height));
+      const ctx = canvas.getContext("2d");
+      const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+      grad.addColorStop(0, `rgba(226,238,250,${alpha})`);
+      grad.addColorStop(0.5, `rgba(203,220,240,${alpha})`);
+      grad.addColorStop(1, `rgba(232,242,252,${alpha})`);
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = `rgba(255,255,255,${alpha * 0.5})`;
+      for (let i = 0; i < 26; i++) {
+        ctx.beginPath();
+        ctx.ellipse(Math.random() * canvas.width, Math.random() * canvas.height,
+          24 + Math.random() * 55, 10 + Math.random() * 22, Math.random(), 0, 7);
+        ctx.fill();
+      }
+      content.style.filter = `blur(${Math.round(14 * alpha)}px)`;
+      label.style.opacity = alpha > 0.55 ? "1" : "0";
+    };
+    requestAnimationFrame(() => paintFog(0.97));
+    let wiping = false, creepTimer = null;
+    const wipe = (e) => {
+      const r = canvas.getBoundingClientRect();
+      const x = (e.clientX - r.left) * (canvas.width / r.width);
+      const y = (e.clientY - r.top) * (canvas.height / r.height);
+      const ctx = canvas.getContext("2d");
+      ctx.globalCompositeOperation = "destination-out";
+      const grad = ctx.createRadialGradient(x, y, 4, x, y, 46);
+      grad.addColorStop(0, "rgba(0,0,0,1)");
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath(); ctx.arc(x, y, 46, 0, 7); ctx.fill();
+      ctx.globalCompositeOperation = "source-over";
+      content.style.filter = "blur(0px)";
+      label.style.opacity = "0";
+    };
+    const scheduleCreep = () => {
+      clearTimeout(creepTimer);
+      creepTimer = setTimeout(() => {
+        // Fog creeps back over ~2.5 seconds.
+        let step = 0;
+        const iv = setInterval(() => {
+          step++;
+          paintFog(Math.min(0.97, 0.18 + step * 0.11));
+          if (step >= 8) clearInterval(iv);
+        }, 300);
+        box._fogCreep = iv;
+      }, 3500);
+    };
+    canvas.addEventListener("pointerdown", (e) => {
+      wiping = true; canvas.setPointerCapture?.(e.pointerId);
+      clearTimeout(creepTimer); clearInterval(box._fogCreep);
+      wipe(e);
+    });
+    canvas.addEventListener("pointermove", (e) => { if (wiping) wipe(e); });
+    const stop = () => { if (wiping) { wiping = false; scheduleCreep(); } };
+    canvas.addEventListener("pointerup", stop);
+    canvas.addEventListener("pointercancel", stop);
   }
   function renderMessages() {
     els.messages.innerHTML = "";
@@ -186,17 +401,107 @@
         const d = document.createElement("div"); d.className = "nxmsg-day"; d.textContent = day;
         els.messages.appendChild(d);
       }
+      if (m.system) {
+        const sys = document.createElement("div");
+        sys.className = "nxmsg-system"; sys.textContent = m.text;
+        els.messages.appendChild(sys); continue;
+      }
+      const wrap = document.createElement("div");
+      wrap.className = "nxmsg-bubble-wrap" + (m.fromMe ? " me" : "");
+      if (activeGroup && !m.fromMe && m.from) {
+        const sender = document.createElement("p");
+        sender.className = "nxmsg-sender";
+        sender.textContent = (m.from.displayName || m.from.username) + (m.from.guest ? " (guest)" : "");
+        wrap.appendChild(sender);
+      }
       const b = document.createElement("div");
       b.className = "nxmsg-bubble" + (m.fromMe ? " me" : "");
       b.dataset.id = m.id;
-      b.innerHTML = esc(m.text) + `<small>${timeLabel(m.at)}${m.fromMe ? (m.readAt ? " · Read" : " · Sent") : ""}</small>`;
-      els.messages.appendChild(b);
+      let inner = "";
+      if (m.fogNote || m.media?.fog) {
+        const fogContent = m.media?.fog
+          ? `<img src="${esc(m.media.url)}" alt="Fogged photo">`
+          : esc(m.text);
+        inner += `<div class="nxmsg-fog" data-fog="1"><div class="nxmsg-fog-content">${fogContent}</div>
+          <canvas></canvas><span class="nxmsg-fog-label">🌫️ Wipe to reveal</span></div>`;
+        if (m.text && m.media?.fog) inner += esc(m.text);
+      } else if (m.replyTo) inner += `<div class="nxmsg-quote"><strong>${esc(m.replyTo.fromName || "Reply")}</strong>${esc(m.replyTo.text)}</div>`;
+      if (!m.fogNote && !m.media?.fog && m.media?.kind === "image")
+        inner += `<a href="${esc(m.media.url)}" target="_blank" rel="noopener"><img class="nxmsg-media-img" src="${esc(m.media.url)}" alt="${esc(m.media.name)}" loading="lazy"></a>`;
+      else if (m.media?.kind === "audio")
+        inner += `<audio class="nxmsg-media-audio" controls preload="metadata" src="${esc(m.media.url)}"></audio>` +
+          (m.media.duration ? `<small>🎤 Voice note · ${m.media.duration}s</small>` : "");
+      else if (m.media?.kind === "video")
+        inner += `<video class="nxmsg-media-img" controls preload="metadata" src="${esc(m.media.url)}"></video>`;
+      else if (m.media?.kind === "location") {
+        const d = 0.01, bbox = [m.media.lon - d, m.media.lat - d, m.media.lon + d, m.media.lat + d].join(",");
+        inner += `<div class="nxmsg-location"><iframe loading="lazy" title="Location pin"
+          src="https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${m.media.lat},${m.media.lon}"></iframe>
+          <a class="nxmsg-file" href="https://www.openstreetmap.org/?mlat=${m.media.lat}&mlon=${m.media.lon}#map=16/${m.media.lat}/${m.media.lon}" target="_blank" rel="noopener">📍 ${esc(m.media.label || "Location pin")} · Open map</a></div>`;
+      }
+      else if (m.media)
+        inner += `<a class="nxmsg-file" href="${esc(m.media.url)}" download>📎 ${esc(m.media.name)} <small>${Math.max(1, Math.round(m.media.size / 1024))} KB</small></a>`;
+      if (m.media?.transcript) inner += `<small>📝 ${esc(m.media.transcript)}</small>`;
+      if (m.text && !m.fogNote) inner += linkify(m.text) + embedHtml(m.text);
+      const readLabel = m.fromMe
+        ? (activeGroup ? (m.readCount ? " · Read by " + m.readCount : " · Sent")
+                       : (m.readAt ? " · Read" : " · Sent")) : "";
+      const burnLabel = m.expiresAt ? ` <span class="nxmsg-burn">🔥 burns ${new Date(m.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>` : "";
+      b.innerHTML = inner + `<small>${timeLabel(m.at)}${readLabel}${burnLabel}</small>`;
+      b.querySelectorAll("[data-link-preview]").forEach((el) => loadLinkPreview(el));
+      b.querySelectorAll("[data-fog]").forEach((el) => initFog(el));
+      wrap.appendChild(b);
+      const reactRow = document.createElement("div");
+      reactRow.className = "nxmsg-reactions";
+      for (const r of m.reactions || []) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "nxmsg-reaction" + (r.mine ? " mine" : "");
+        chip.textContent = r.emoji + " " + r.count;
+        chip.title = (r.by || []).join(", ");
+        chip.addEventListener("click", () => reactTo(m.id, r.emoji));
+        reactRow.appendChild(chip);
+      }
+      const reactBtn = document.createElement("button");
+      reactBtn.type = "button"; reactBtn.className = "nxmsg-react-btn";
+      reactBtn.textContent = "☺+"; reactBtn.title = "React";
+      reactBtn.setAttribute("aria-label", "React to message");
+      reactBtn.addEventListener("click", () => {
+        wrap.querySelector(".nxmsg-react-picker")?.remove();
+        const picker = document.createElement("div");
+        picker.className = "nxmsg-react-picker";
+        for (const emoji of ["❤️","👍","😂","😮","😢","🙏","🔥","🎉"]) {
+          const eb = document.createElement("button");
+          eb.type = "button"; eb.textContent = emoji;
+          eb.addEventListener("click", () => { picker.remove(); reactTo(m.id, emoji); });
+          picker.appendChild(eb);
+        }
+        wrap.appendChild(picker);
+      });
+      reactRow.appendChild(reactBtn);
+      const replyBtn = document.createElement("button");
+      replyBtn.type = "button"; replyBtn.className = "nxmsg-react-btn";
+      replyBtn.textContent = "↩ Reply"; replyBtn.title = "Quote reply";
+      replyBtn.addEventListener("click", () => setReplyTo(m));
+      reactRow.appendChild(replyBtn);
+      wrap.appendChild(reactRow);
+      els.messages.appendChild(wrap);
     }
     els.messages.scrollTop = els.messages.scrollHeight;
   }
+  async function reactTo(messageId, emoji) {
+    try {
+      const d = await api("/api/messages/react", { messageId, emoji });
+      const m = messages.find((x) => x.id === messageId);
+      if (m) { m.reactions = d.reactions; renderMessages(); }
+    } catch (err) { toast(err.message); }
+  }
   async function markRead() {
-    if (!peer) return;
-    await api("/api/messages/read", { with: peer.username }).catch(() => {});
+    if (activeGroup) {
+      await api("/api/messages/group/read", { groupId: activeGroup.id }).catch(() => {});
+    } else if (peer) {
+      await api("/api/messages/read", { with: peer.username }).catch(() => {});
+    } else return;
     loadConversations();
   }
   $("#nxmsgBack").addEventListener("click", () => els.root.classList.remove("thread-open"));
@@ -213,7 +518,7 @@
   els.input.addEventListener("input", () => {
     els.input.style.height = "auto";
     els.input.style.height = Math.min(140, els.input.scrollHeight) + "px";
-    if (!peer || blocked) return;
+    if ((!peer && !activeGroup) || blocked) return;
     sendTyping(true);
     clearTimeout(typingTimer);
     typingTimer = setTimeout(() => sendTyping(false), 2500);
@@ -227,72 +532,185 @@
     els.input.value += EMOJIS[emojiAt++ % EMOJIS.length];
     els.input.dispatchEvent(new Event("input")); els.input.focus();
   });
-  $("#nxmsgPlus")?.addEventListener("click", () =>
-    toast("Voice 📞 and video 🎥 call buttons are at the top of the chat."));
+  $("#nxmsgPlus")?.addEventListener("click", () => $("#nxmsgFile").click());
+  async function sendText(text, extra = {}) {
+    const clientId = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+    const burnSeconds = Number($("#nxmsgBurn").value || 0);
+    const d = activeGroup
+      ? await api("/api/messages/group/send", { groupId: activeGroup.id, text, clientId,
+          burnSeconds, replyToId: replyToMsg?.id, ...extra })
+      : await api("/api/messages/send", { to: peer.username, text, clientId,
+          burnSeconds, replyToId: replyToMsg?.id, ...extra });
+    replyToMsg = null; $("#nxmsgReplyBar").hidden = true;
+    if (!messages.some((x) => x.id === d.message.id)) messages.push(d.message);
+    renderMessages(); loadConversations();
+    return d.message;
+  }
+  async function runSlash(text) {
+    const ai = text.match(/^\/ai\s+(.+)/is), search = text.match(/^\/search\s+(.+)/is);
+    if (!ai && !search) return false;
+    els.input.value = ""; els.input.style.height = "auto";
+    try {
+      if (ai) {
+        toast("Asking Nexus AI…");
+        const res = await fetch("/api/ai", { method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages: [{ role: "user", content: ai[1] }] }) });
+        const raw = await res.text();
+        let answer = raw;
+        try { const j = JSON.parse(raw); answer = j.reply || j.text || j.message || raw; } catch {
+          answer = raw.split("\n").filter((l) => l.startsWith("data:"))
+            .map((l) => { try { return JSON.parse(l.slice(5)).delta || JSON.parse(l.slice(5)).text || ""; } catch { return ""; } })
+            .join("") || raw;
+        }
+        await sendText("🤖 Nexus AI: " + String(answer).trim().slice(0, 1800));
+      } else {
+        toast("Searching Nexus…");
+        const d = await api("/api/search", { q: search[1], type: "web" }).catch(async () => {
+          const r = await fetch("/api/search", { method: "POST", credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ q: search[1], type: "web" }) });
+          return r.json();
+        });
+        const top = (d.results || []).slice(0, 3)
+          .map((r, i) => (i + 1) + ". " + (r.title || r.url) + "\n" + (r.url || "")).join("\n");
+        await sendText("🔎 Nexus search: " + search[1] + "\n" + (top || "No results."));
+      }
+    } catch (err) { toast(err.message); els.input.value = text; }
+    return true;
+  }
   $("#nxmsgForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = els.input.value.trim();
-    if (!text || !peer) return;
+    if (!text || (!peer && !activeGroup)) return;
+    if (await runSlash(text)) return;
     els.input.value = ""; els.input.style.height = "auto";
     const clientId = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
     const optimistic = { id: "tmp-" + clientId, fromMe: true, text, at: Date.now(), readAt: null };
     messages.push(optimistic); renderMessages();
     try {
-      const d = await api("/api/messages/send", { to: peer.username, text, clientId });
+      const burnSeconds = Number($("#nxmsgBurn").value || 0);
+      const d = activeGroup
+        ? await api("/api/messages/group/send", { groupId: activeGroup.id, text, clientId, burnSeconds, replyToId: replyToMsg?.id })
+        : await api("/api/messages/send", { to: peer.username, text, clientId, burnSeconds, replyToId: replyToMsg?.id });
+      replyToMsg = null; $("#nxmsgReplyBar").hidden = true;
       const i = messages.findIndex((m) => m.id === optimistic.id);
-      if (i >= 0) messages[i] = d.message; else messages.push(d.message);
+      if (i >= 0) messages[i] = d.message; else if (!messages.some((x) => x.id === d.message.id)) messages.push(d.message);
       renderMessages(); loadConversations();
     } catch (err) {
       messages = messages.filter((m) => m.id !== optimistic.id);
       renderMessages(); els.input.value = text; toast(err.message);
     }
   });
+  function showGroupTyping(names, preview) {
+    els.typing.textContent = names.join(", ") + (names.length > 1 ? " are typing…" : " is typing…") +
+      (preview ? " “" + preview + "”" : "");
+    els.typing.hidden = false;
+    clearTimeout(peerTypingTimer);
+    peerTypingTimer = setTimeout(() => { els.typing.hidden = true; }, 6000);
+  }
   function showPeerTyping() {
     if (!peer) return;
-    els.typing.textContent = (peer.displayName || peer.username) + " is typing…";
+    els.typing.textContent = (peer.displayName || peer.username) + " is typing…" +
+      (showPeerTyping._preview ? " “" + showPeerTyping._preview + "”" : "");
     els.typing.hidden = false;
     clearTimeout(peerTypingTimer);
     peerTypingTimer = setTimeout(() => { els.typing.hidden = true; }, 6000);
   }
 
+  function typingPreview() {
+    try {
+      return localStorage.getItem("nexus2-messages-typing-preview") === "on"
+        ? els.input.value.trim().slice(0, 200) : null;
+    } catch { return null; }
+  }
   function sendTyping(typing) {
-    if (!peer) return;
+    if (!peer && !activeGroup) return;
     if (socket && socket.readyState === 1) {
-      try { socket.send(JSON.stringify({ kind: "typing", to: peer.username, typing })); return; } catch {}
+      try {
+        socket.send(JSON.stringify(activeGroup
+          ? { kind: "typing", groupId: activeGroup.id, typing, preview: typingPreview() }
+          : { kind: "typing", to: peer.username, typing, preview: typingPreview() }));
+        return;
+      } catch {}
     }
-    api("/api/messages/typing", { to: peer.username, typing }).catch(() => {});
+    if (activeGroup) api("/api/messages/group/typing", { groupId: activeGroup.id, typing, preview: typingPreview() }).catch(() => {});
+    else api("/api/messages/typing", { to: peer.username, typing, preview: typingPreview() }).catch(() => {});
   }
 
   /* ---------------- realtime: WebSocket, SSE + polling fallback ---------------- */
   function onMessageEvent(data) {
     const m = data.message, from = data.from;
-    if (peer && from && peer.id === from.id) {
+    if (!activeGroup && peer && from && peer.id === from.id) {
       if (!messages.some((x) => x.id === m.id)) { messages.push(m); renderMessages(); }
       els.typing.hidden = true; markRead();
-    } else if (from) toast("New message from " + (from.displayName || from.username));
+      if (document.hidden) notifyIncoming(from.displayName || from.username, m.text || "New message");
+    } else if (from) {
+      toast("New message from " + (from.displayName || from.username));
+      notifyIncoming((from.displayName || from.username) + " · Nexus Messages", m.text || "New message");
+    }
+    loadConversations();
+  }
+  function onGroupMessageEvent(data) {
+    const m = data.message, g = data.group;
+    if (activeGroup && g && activeGroup.id === g.id) {
+      if (!messages.some((x) => x.id === m.id)) { messages.push(m); renderMessages(); }
+      els.typing.hidden = true; markRead();
+      if (document.hidden) notifyIncoming(g.name, (m.from?.displayName || "") + ": " + (m.text || "New message"));
+    } else if (g) {
+      toast("New message in " + g.name);
+      notifyIncoming(g.name + " · Nexus Messages",
+        (m.from?.displayName || m.from?.username || "") + ": " + (m.text || "New message"));
+    }
     loadConversations();
   }
   function handleEvent(event, data) {
     if (event === "message") onMessageEvent(data);
+    else if (event === "group-message") onGroupMessageEvent(data);
     else if (event === "sent") loadConversations();
     else if (event === "typing") {
-      if (peer && data.from?.id === peer.id) {
+      if (!activeGroup && peer && data.from?.id === peer.id) {
+        showPeerTyping._preview = data.preview || null;
         if (data.typing) showPeerTyping(); else els.typing.hidden = true;
       }
       loadConversations();
+    } else if (event === "group-typing") {
+      if (activeGroup && data.groupId === activeGroup.id) {
+        if (data.typing) showGroupTyping([data.from?.displayName || data.from?.username || "Someone"], data.preview);
+        else els.typing.hidden = true;
+      }
+      loadConversations();
     } else if (event === "read") {
-      if (peer && data.by?.id === peer.id) {
+      if (!activeGroup && peer && data.by?.id === peer.id) {
         for (const m of messages) if (m.fromMe && !m.readAt) m.readAt = data.readAt;
         renderMessages();
       }
-    } else if (event === "call") onCallSignal(data);
+    } else if (event === "group-read") {
+      if (activeGroup && data.groupId === activeGroup.id) {
+        for (const m of messages) if (m.fromMe) m.readCount = (m.readCount || 0) + 1;
+        renderMessages();
+      }
+    } else if (event === "group-updated") {
+      if (activeGroup && data.group?.id === activeGroup.id) {
+        activeGroup = data.group; renderPeer(); renderGroupInfo();
+        if (data.message && !messages.some((x) => x.id === data.message.id)) {
+          messages.push(data.message); renderMessages();
+        }
+      } else if (data.action === "created" || data.action === "joined" || data.action === "added")
+        toast("👥 " + (data.group?.name || "Group") + " — you are in a group chat");
+      loadConversations();
+    } else if (event === "reaction") {
+      const m = messages.find((x) => x.id === data.messageId);
+      if (m) { m.reactions = data.reactions; renderMessages(); }
+    } else if (event === "watch") onWatchEvent(data);
+    else if (event === "call") onCallSignal(data);
   }
   function startSseFallback() {
     if (!realtimeOn || events) return;
     try {
       events = new EventSource("/api/messages/events");
       events.addEventListener("ready", () => els.live.classList.add("on"));
-      for (const ev of ["message", "sent", "typing", "read", "call"])
+      for (const ev of ["message", "group-message", "sent", "typing", "group-typing", "read", "group-read", "group-updated", "reaction", "watch", "call"])
         events.addEventListener(ev, (e) => { try { handleEvent(ev, JSON.parse(e.data)); } catch {} });
       events.onerror = () => els.live.classList.remove("on");
     } catch { events = null; }
@@ -367,6 +785,7 @@
       const d = await api("/api/messages/poll?since=" + lastPoll);
       lastPoll = d.now || Date.now();
       for (const m of d.messages || []) onMessageEvent({ message: m, from: m.from });
+      for (const m of d.groupMessages || []) onGroupMessageEvent({ message: m, group: m.group });
       const s = await api("/api/messages/call/signals?since=" + lastSignal);
       lastSignal = s.now || Date.now();
       for (const sig of s.signals || []) onCallSignal(sig);
@@ -406,9 +825,9 @@
     name: $("#nxmsgCallName"), status: $("#nxmsgCallStatus"), avatar: $("#nxmsgCallAvatar"),
     accept: $("#nxmsgCallAccept"), mute: $("#nxmsgCallMute"), camera: $("#nxmsgCallCamera"),
   };
-  async function signal(type, payload) {
-    if (!callPeer) return { online: false };
-    const body = { to: callPeer.username, type, callId, video: callVideo, payload: payload || {} };
+  async function signalTo(username, type, payload, opts = {}) {
+    const body = { to: username, type, callId: opts.callId || callId,
+      video: opts.video ?? callVideo, payload: payload || {} };
     if (socket && socket.readyState === 1) {
       const ackId = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
       try {
@@ -428,6 +847,10 @@
       }
     }
     return api("/api/messages/call/signal", body);
+  }
+  async function signal(type, payload) {
+    if (!callPeer) return { online: false };
+    return signalTo(callPeer.username, type, payload);
   }
   function callStatus(text) { callEls.status.textContent = text; }
   function showCall(user, status) {
@@ -513,8 +936,10 @@
     if (!peer) { toast("Open a conversation first, then call."); return; }
     if (blocked) { toast("You blocked this person. Unblock them to call."); return; }
     if (me && peer.id === me.id) { toast("You cannot call yourself. Pick another Nexus user."); return; }
-    if (pc || incoming) { toast("Already in a call"); return; }
+    if (pc || incoming || gc) { toast("Already in a call"); return; }
     callPeer = peer; callVideo = video;
+    logCall({ name: peer.displayName || peer.username, username: peer.username,
+      video, dir: "outgoing", at: Date.now() });
     callId = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
     incoming = null; pendingIce = []; iceRestarted = false;
     callEls.accept.hidden = true;
@@ -597,6 +1022,7 @@
   }
   async function onCallSignal(sig) {
     if (!sig || seenSignals.has(sig.id)) return;
+    if (sig.payload?.groupCall) { seenSignals.add(sig.id); return onGroupCallSignal(sig); }
     seenSignals.add(sig.id);
     if (seenSignals.size > 500) seenSignals.clear();
     const from = sig.from;
@@ -632,6 +1058,8 @@
         return;
       }
       callId = sig.callId;
+      logCall({ name: from.displayName || from.username, username: from.username,
+        video: !!sig.video, dir: "incoming", at: Date.now() });
       incoming = { from, video: !!sig.video, offer: sig.payload?.sdp || null, callId: sig.callId };
       callPeer = from; callVideo = !!sig.video; iceRestarted = false;
       // Adopt any ICE that beat the ring/offer here (poll reordering).
@@ -668,30 +1096,762 @@
     else if (sig.type === "busy") { toast("They are in another call"); endCall(false); }
     else if (sig.type === "end") { toast("Call ended"); endCall(false); }
   }
-  $("#nxmsgVoiceBtn").addEventListener("click", () => startCall(false));
-  $("#nxmsgVideoBtn").addEventListener("click", () => startCall(true));
-  callEls.accept.addEventListener("click", acceptCall);
+  $("#nxmsgVoiceBtn").addEventListener("click", () => activeGroup ? startGroupCall(false) : startCall(false));
+  $("#nxmsgVideoBtn").addEventListener("click", () => activeGroup ? startGroupCall(true) : startCall(true));
+  callEls.accept.addEventListener("click", () => gcIncoming ? acceptGroupCall() : acceptCall());
   $("#nxmsgCallEnd").addEventListener("click", () => {
+    if (gc || gcIncoming) { endGroupCall(true); return; }
     if (incoming && !pc) signal("reject", {}).catch(() => {});
     endCall(true);
   });
   callEls.mute.addEventListener("click", () => {
-    const track = localStream?.getAudioTracks()[0];
+    const track = (gc?.stream || localStream)?.getAudioTracks()[0];
     if (!track) return;
     track.enabled = !track.enabled;
     callEls.mute.textContent = track.enabled ? "Mute" : "Unmute";
   });
   callEls.camera.addEventListener("click", () => {
-    const track = localStream?.getVideoTracks()[0];
+    const track = (gc?.stream || localStream)?.getVideoTracks()[0];
     if (!track) { toast("Voice call — no camera"); return; }
     track.enabled = !track.enabled;
     callEls.camera.textContent = track.enabled ? "Camera off" : "Camera on";
   });
   window.addEventListener("beforeunload", () => { if (pc) endCall(true); });
 
+
+  /* ---------------- groups: create / join / invite / QR / guest ---------------- */
+  function inviteUrl(code) { return location.origin + "/messages?join=" + code; }
+  function renderGroupInfo() {
+    if (!activeGroup) return;
+    const list = $("#nxmsgMemberList");
+    list.innerHTML = "<strong>Members (" + activeGroup.memberCount + ")</strong>";
+    for (const m of activeGroup.members || []) {
+      const row = document.createElement("div");
+      row.className = "nxmsg-member";
+      row.innerHTML = `<span class="nxmsg-avatar">${esc(initial(m))}</span>
+        <span><strong>${esc(m.displayName || m.username)}</strong>
+        <small>${m.guest ? "guest" : "@" + esc(m.username)}${m.id === activeGroup.ownerId ? " · owner" : ""}${m.online ? " · online" : ""}</small></span>`;
+      list.appendChild(row);
+    }
+    const link = $("#nxmsgInviteLink"), qr = $("#nxmsgInviteQr");
+    if (activeGroup.inviteCode) {
+      link.value = inviteUrl(activeGroup.inviteCode) + "  (code: " + activeGroup.inviteCode + ")";
+      qr.src = "https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=" +
+        encodeURIComponent(inviteUrl(activeGroup.inviteCode));
+      qr.hidden = false;
+    } else { link.value = "Invite link is off"; qr.hidden = true; }
+    const isOwner = activeGroup.isOwner;
+    $("#nxmsgRenameWrap").hidden = !isOwner;
+    $("#nxmsgRenameBtn").hidden = !isOwner;
+    $("#nxmsgRename").value = activeGroup.name;
+  }
+  $("#nxmsgGroupInfoBtn").addEventListener("click", () => {
+    const el = $("#nxmsgGroupInfo"); el.hidden = !el.hidden;
+    if (!el.hidden) renderGroupInfo();
+  });
+  $("#nxmsgNewGroupBtn").addEventListener("click", () => {
+    const el = $("#nxmsgGroupPanel"); el.hidden = !el.hidden;
+    if (!el.hidden) $("#nxmsgGroupName").focus();
+  });
+  $("#nxmsgCancelGroup").addEventListener("click", () => { $("#nxmsgGroupPanel").hidden = true; });
+  $("#nxmsgCreateGroup").addEventListener("click", async () => {
+    const err = $("#nxmsgGroupError"); err.textContent = "";
+    const members = $("#nxmsgGroupMembers").value.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean);
+    try {
+      const d = await api("/api/messages/groups/create",
+        { name: $("#nxmsgGroupName").value.trim(), members });
+      $("#nxmsgGroupPanel").hidden = true;
+      toast("👥 Group created — invite link is in Members");
+      await loadConversations(); openGroup(d.group.id);
+    } catch (e) { err.textContent = e.message; }
+  });
+  async function joinByCode(code) {
+    const d = await api("/api/messages/groups/join", { code });
+    toast(d.alreadyMember ? "You are already in " + d.group.name : "Joined " + d.group.name + " 👥");
+    await loadConversations(); openGroup(d.group.id);
+    return d;
+  }
+  $("#nxmsgJoinGroup").addEventListener("click", async () => {
+    try { await joinByCode($("#nxmsgJoinCode").value); $("#nxmsgGroupPanel").hidden = true; }
+    catch (e) { $("#nxmsgGroupError").textContent = e.message; }
+  });
+  $("#nxmsgGuestJoin").addEventListener("click", async () => {
+    const err = $("#nxmsgGuestError"); err.textContent = "";
+    try {
+      const name = $("#nxmsgGuestName").value.trim();
+      const code = $("#nxmsgGuestCode").value.trim();
+      if (!name) throw new Error("Type a display name.");
+      if (!code) throw new Error("Enter the invite code.");
+      const d = await api("/api/messages/guest", { name });
+      me = d.user; showInbox();
+      await joinByCode(code);
+    } catch (e) { err.textContent = e.message; }
+  });
+  $("#nxmsgAddMemberBtn").addEventListener("click", async () => {
+    if (!activeGroup) return;
+    try {
+      const d = await api("/api/messages/group/add",
+        { groupId: activeGroup.id, username: $("#nxmsgAddMember").value.trim() });
+      activeGroup = d.group; $("#nxmsgAddMember").value = "";
+      renderPeer(); renderGroupInfo(); loadConversations();
+      toast("Added to the group");
+    } catch (e) { $("#nxmsgGroupInfoError").textContent = e.message; }
+  });
+  $("#nxmsgCopyInvite").addEventListener("click", async () => {
+    if (!activeGroup?.inviteCode) { toast("Invite link is off — tap New code"); return; }
+    try { await navigator.clipboard.writeText(inviteUrl(activeGroup.inviteCode)); toast("Invite link copied"); }
+    catch { $("#nxmsgInviteLink").select(); toast("Copy the invite link above"); }
+  });
+  async function inviteAction(action) {
+    if (!activeGroup) return;
+    try {
+      const d = await api("/api/messages/group/invite", { groupId: activeGroup.id, action });
+      activeGroup.inviteCode = d.inviteCode; renderGroupInfo();
+      toast(action === "revoke" ? "Invite link turned off" : "New invite code ready");
+    } catch (e) { $("#nxmsgGroupInfoError").textContent = e.message; }
+  }
+  $("#nxmsgRegenInvite").addEventListener("click", () => inviteAction("regenerate"));
+  $("#nxmsgRevokeInvite").addEventListener("click", () => inviteAction("revoke"));
+  $("#nxmsgRenameBtn").addEventListener("click", async () => {
+    if (!activeGroup) return;
+    try {
+      const d = await api("/api/messages/group/rename",
+        { groupId: activeGroup.id, name: $("#nxmsgRename").value.trim() });
+      activeGroup = d.group; renderPeer(); renderGroupInfo(); loadConversations();
+    } catch (e) { $("#nxmsgGroupInfoError").textContent = e.message; }
+  });
+  $("#nxmsgLeaveGroup").addEventListener("click", async () => {
+    if (!activeGroup || !confirm("Leave " + activeGroup.name + "?")) return;
+    try {
+      await api("/api/messages/group/leave", { groupId: activeGroup.id });
+      activeGroup = null; messages = [];
+      els.thread.hidden = true; els.empty.hidden = false;
+      els.root.classList.remove("thread-open");
+      toast("Left the group"); loadConversations();
+    } catch (e) { $("#nxmsgGroupInfoError").textContent = e.message; }
+  });
+
+  /* ---------------- media: photos, files, voice notes + transcript, fog ---------------- */
+  let fogNextPhoto = false;
+  async function sendMedia(file, opts = {}) {
+    if (!peer && !activeGroup) { toast("Open a chat first."); return; }
+    if (file.size > 4 * 1024 * 1024) { toast("File too large — 4 MB max in Nexus Messages."); return; }
+    const dataBase64 = await new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(",")[1] || "");
+      r.onerror = reject; r.readAsDataURL(file);
+    });
+    toast("Sending " + (opts.kindLabel || file.name) + "…");
+    const d = await api("/api/messages/media", {
+      ...(activeGroup ? { groupId: activeGroup.id } : { to: peer.username }),
+      name: file.name, mime: file.type || "application/octet-stream", dataBase64,
+      duration: opts.duration || null, transcript: opts.transcript || null,
+      fog: !!opts.fog, burnSeconds: Number($("#nxmsgBurn").value || 0),
+      text: els.input.value.trim(),
+    });
+    els.input.value = "";
+    if (!messages.some((x) => x.id === d.message.id)) messages.push(d.message);
+    renderMessages(); loadConversations();
+  }
+  $("#nxmsgFile").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0]; e.target.value = "";
+    if (!file) return;
+    try { await sendMedia(file, { fog: fogNextPhoto }); }
+    catch (err) { toast(err.message); }
+    fogNextPhoto = false;
+  });
+  let recorder = null, recordChunks = [], recordStart = 0, recognition = null, transcriptText = "";
+  $("#nxmsgMic").addEventListener("click", async () => {
+    if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+    if (!peer && !activeGroup) { toast("Open a chat first."); return; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordChunks = []; transcriptText = "";
+      recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (e) => { if (e.data.size) recordChunks.push(e.data); };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        try { recognition?.stop(); } catch {}
+        $("#nxmsgMic").classList.remove("nxmsg-recording");
+        $("#nxmsgMic").textContent = "🎤";
+        const blob = new Blob(recordChunks, { type: recorder.mimeType || "audio/webm" });
+        const file = new File([blob], "voice-note.webm", { type: blob.type });
+        try {
+          await sendMedia(file, { kindLabel: "voice note",
+            duration: Math.round((Date.now() - recordStart) / 1000),
+            transcript: transcriptText.trim() || null });
+        } catch (err) { toast(err.message); }
+      };
+      // Speech-to-text while recording where the browser supports it
+      // (Chrome/Edge/Safari); elsewhere the voice note still sends.
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR) {
+        try {
+          recognition = new SR();
+          recognition.continuous = true; recognition.interimResults = false;
+          recognition.onresult = (e) => {
+            for (const r of e.results) if (r.isFinal) transcriptText += r[0].transcript + " ";
+          };
+          recognition.onerror = () => {};
+          recognition.start();
+        } catch { recognition = null; }
+      }
+      recordStart = Date.now();
+      recorder.start();
+      $("#nxmsgMic").classList.add("nxmsg-recording");
+      $("#nxmsgMic").textContent = "⏹";
+      toast(SR ? "Recording voice note with transcript… tap ⏹ to send"
+               : "Recording voice note… tap ⏹ to send (transcript not supported in this browser)");
+    } catch (err) { toast(mediaError(err, false).message); }
+  });
+  $("#nxmsgFogBtn").addEventListener("click", async () => {
+    if (!peer && !activeGroup) { toast("Open a chat first."); return; }
+    const note = prompt("🌫️ Fogged Glass secret note — they wipe to reveal, fog creeps back.\nLeave blank to pick a fogged photo instead:");
+    if (note === null) return;
+    if (!note.trim()) { fogNextPhoto = true; $("#nxmsgFile").click(); return; }
+    try {
+      const clientId = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+      const burnSeconds = Number($("#nxmsgBurn").value || 0);
+      const d = activeGroup
+        ? await api("/api/messages/group/send", { groupId: activeGroup.id, text: note.trim(), clientId, burnSeconds, fogNote: true })
+        : await api("/api/messages/send", { to: peer.username, text: note.trim(), clientId, burnSeconds, fogNote: true });
+      if (!messages.some((x) => x.id === d.message.id)) messages.push(d.message);
+      renderMessages(); loadConversations();
+    } catch (err) { toast(err.message); }
+  });
+
+  /* ---------------- location pin ---------------- */
+  $("#nxmsgLocationBtn").addEventListener("click", () => {
+    if (!peer && !activeGroup) { toast("Open a chat first."); return; }
+    if (!navigator.geolocation) { toast("Location is not supported in this browser."); return; }
+    toast("Getting your location…");
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      try {
+        const d = await api("/api/messages/location", {
+          ...(activeGroup ? { groupId: activeGroup.id } : { to: peer.username }),
+          lat: pos.coords.latitude, lon: pos.coords.longitude,
+          label: "Location pin", burnSeconds: Number($("#nxmsgBurn").value || 0) });
+        if (!messages.some((x) => x.id === d.message.id)) messages.push(d.message);
+        renderMessages(); loadConversations();
+      } catch (err) { toast(err.message); }
+    }, (err) => toast(err.code === 1
+      ? "Location blocked. Allow location for Nexus in your browser settings, then try again."
+      : "Could not get your location. Try again outdoors / with GPS on."),
+    { enableHighAccuracy: true, timeout: 12000 });
+  });
+
+  /* ---------------- watch party (synced YouTube) ---------------- */
+  let watch = null; // {videoId, host, player}
+  function loadYtApi() {
+    return new Promise((resolve) => {
+      if (window.YT?.Player) return resolve();
+      const prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => { prev?.(); resolve(); };
+      const tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      document.head.appendChild(tag);
+      setTimeout(resolve, 4000);
+    });
+  }
+  async function showWatch(videoId, hostName, isHost) {
+    $("#nxmsgWatch").hidden = false;
+    $("#nxmsgWatchTitle").textContent = "🎬 Watch party" + (hostName ? " · hosted by " + hostName : "");
+    await loadYtApi();
+    $("#nxmsgWatchPlayer").innerHTML = '<div id="nxmsgYtPlayer"></div>';
+    watch = { videoId, host: isHost, player: null };
+    if (window.YT?.Player) {
+      watch.player = new YT.Player("nxmsgYtPlayer", {
+        videoId, playerVars: { playsinline: 1, rel: 0 },
+        events: { onReady: (e) => { if (isHost) e.target.playVideo(); } },
+      });
+    } else {
+      $("#nxmsgWatchPlayer").innerHTML =
+        `<iframe src="https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1" allowfullscreen allow="autoplay; encrypted-media"></iframe>`;
+    }
+  }
+  async function watchSend(action, time = 0) {
+    try {
+      await api("/api/messages/watch", {
+        ...(activeGroup ? { groupId: activeGroup.id } : { to: peer?.username }),
+        action, videoId: watch?.videoId || "", time });
+    } catch (err) { toast(err.message); }
+  }
+  $("#nxmsgWatchBtn").addEventListener("click", async () => {
+    if (!peer && !activeGroup) { toast("Open a chat first."); return; }
+    const link = prompt("🎬 Watch party — paste a YouTube link. Everyone in this chat watches in sync:");
+    if (!link) return;
+    const videoId = youtubeId(link.trim()) || (/^[\w-]{6,20}$/.test(link.trim()) ? link.trim() : null);
+    if (!videoId) { toast("That does not look like a YouTube link."); return; }
+    await showWatch(videoId, "you", true);
+    watchSend("start", 0);
+  });
+  $("#nxmsgWatchPlay").addEventListener("click", () => {
+    watch?.player?.playVideo?.();
+    watchSend("play", watch?.player?.getCurrentTime?.() || 0);
+  });
+  $("#nxmsgWatchPause").addEventListener("click", () => {
+    watch?.player?.pauseVideo?.();
+    watchSend("pause", watch?.player?.getCurrentTime?.() || 0);
+  });
+  $("#nxmsgWatchStop").addEventListener("click", () => {
+    watchSend("stop"); watch = null; $("#nxmsgWatch").hidden = true;
+    $("#nxmsgWatchPlayer").innerHTML = "";
+  });
+  async function onWatchEvent(data) {
+    if (data.action === "start") {
+      toast("🎬 Watch party started by " + (data.from?.displayName || data.from?.username || "someone"));
+      notifyIncoming("Watch party", "Tap Messages to watch together");
+      await showWatch(data.videoId, data.from?.displayName || data.from?.username, false);
+      return;
+    }
+    if (!watch?.player) return;
+    const drift = Math.abs((watch.player.getCurrentTime?.() || 0) - (data.time || 0));
+    if (data.action === "play") { if (drift > 2) watch.player.seekTo(data.time, true); watch.player.playVideo(); }
+    else if (data.action === "pause") { watch.player.seekTo(data.time, true); watch.player.pauseVideo(); }
+    else if (data.action === "seek") watch.player.seekTo(data.time, true);
+    else if (data.action === "stop") {
+      watch = null; $("#nxmsgWatch").hidden = true; $("#nxmsgWatchPlayer").innerHTML = "";
+      toast("Watch party ended");
+    }
+  }
+
+  /* ---------------- chat themes (per conversation, this browser) ---------------- */
+  function themeKey() { return "nexus2-msg-theme-" + (activeGroup ? "g:" + activeGroup.id : "u:" + (peer?.username || "")); }
+  function applyTheme() {
+    let theme = "glass";
+    try { theme = localStorage.getItem(themeKey()) ?? "glass"; } catch {}
+    els.thread.dataset.theme = theme;
+    $("#nxmsgTheme").value = theme;
+  }
+  $("#nxmsgTheme").addEventListener("change", (e) => {
+    try { localStorage.setItem(themeKey(), e.target.value); } catch {}
+    applyTheme();
+  });
+  const _renderPeerTheme = renderPeer;
+  renderPeer = function () { _renderPeerTheme(); applyTheme(); };
+
+  /* ---------------- settings: sound / typing preview / push ---------------- */
+  function syncSettingsToggles() {
+    $("#nxmsgSoundToggle").checked = soundOn();
+    try { $("#nxmsgTypingPreviewToggle").checked =
+      localStorage.getItem("nexus2-messages-typing-preview") === "on"; } catch {}
+    if ("Notification" in window && Notification.permission === "granted")
+      $("#nxmsgPushToggle").checked = true;
+  }
+  $("#nxmsgSettingsBtn").addEventListener("click", syncSettingsToggles);
+  $("#nxmsgSoundToggle").addEventListener("change", (e) => {
+    try { localStorage.setItem("nexus2-messages-sound", e.target.checked ? "on" : "off"); } catch {}
+    if (e.target.checked) playDing();
+  });
+  $("#nxmsgTypingPreviewToggle").addEventListener("change", (e) => {
+    try { localStorage.setItem("nexus2-messages-typing-preview", e.target.checked ? "on" : "off"); } catch {}
+    toast(e.target.checked ? "Live typing preview on — people see what you type"
+                           : "Live typing preview off");
+  });
+  function urlB64ToBytes(b64) {
+    const pad = "=".repeat((4 - b64.length % 4) % 4);
+    const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  }
+  $("#nxmsgPushToggle").addEventListener("change", async (e) => {
+    const note = $("#nxmsgPushNote");
+    try {
+      if (!e.target.checked) {
+        const reg = await navigator.serviceWorker?.ready;
+        const sub = await reg?.pushManager.getSubscription();
+        if (sub) { await api("/api/messages/push/subscribe", { subscription: sub.toJSON(), unsubscribe: true }); await sub.unsubscribe(); }
+        toast("Push notifications off"); return;
+      }
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window))
+        throw new Error("Push is not supported in this browser. On iPhone/iPad, install Nexus (Add to Home Screen) first — iOS 16.4+.");
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") throw new Error("Notifications were not allowed. Enable them in your browser/app settings.");
+      const reg = await navigator.serviceWorker.ready;
+      const { publicKey } = await api("/api/messages/push/key");
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true, applicationServerKey: urlB64ToBytes(publicKey) });
+      await api("/api/messages/push/subscribe", { subscription: sub.toJSON() });
+      note.textContent = "Push on ✓ — new Nexus Messages will notify this device, even with Nexus closed (where the browser allows).";
+      toast("Push notifications on");
+    } catch (err) {
+      e.target.checked = false;
+      note.textContent = err.message;
+      toast(err.message);
+    }
+  });
+
+  /* ---- iPhone keyboard: keep composer above it (visualViewport) ---- */
+  function fitViewport() {
+    const vv = window.visualViewport;
+    const h = vv ? vv.height : window.innerHeight;
+    document.documentElement.style.setProperty("--vvh", h + "px");
+    if (document.activeElement === els.input)
+      setTimeout(() => { els.messages.scrollTop = els.messages.scrollHeight; }, 60);
+  }
+  window.visualViewport?.addEventListener("resize", fitViewport);
+  window.visualViewport?.addEventListener("scroll", fitViewport);
+  window.addEventListener("orientationchange", () => setTimeout(fitViewport, 250));
+  els.input.addEventListener("focus", () => setTimeout(fitViewport, 300));
+  fitViewport();
+
+  /* ---- burn countdown: remove expired locally ---- */
+  setInterval(() => {
+    const now = Date.now();
+    if (messages.some((m) => m.expiresAt && m.expiresAt <= now)) {
+      messages = messages.filter((m) => !m.expiresAt || m.expiresAt > now);
+      renderMessages(); loadConversations();
+    }
+  }, 5000);
+
+  /* ---------------- group call (mesh WebRTC, up to 6) ---------------- */
+  let gc = null, gcIncoming = null;
+  const GC_MAX = 6;
+  function gcPayload(extra = {}) {
+    return { groupCall: true, groupId: gc?.groupId || gcIncoming?.groupId,
+      groupName: gc?.name || gcIncoming?.groupName, host: gc?.host || gcIncoming?.host, ...extra };
+  }
+  function gcTile(username, user) {
+    const grid = $("#nxmsgCallGrid");
+    let tile = grid.querySelector(`[data-gc-user="${CSS.escape(username)}"]`);
+    if (!tile) {
+      tile = document.createElement("div");
+      tile.className = "nxmsg-call-tile"; tile.dataset.gcUser = username;
+      tile.innerHTML = `<span class="nxmsg-avatar">${esc(initial(user || { username }))}</span>
+        <video autoplay playsinline></video><span>${esc(user?.displayName || username)}</span>`;
+      grid.appendChild(tile);
+    }
+    return tile;
+  }
+  function gcStatus() {
+    if (!gc) return;
+    const n = gc.roster.size;
+    callStatus(n <= 1 ? "Ringing the group…" :
+      "Group call · " + n + " people" + (gc.video ? " · video" : " · voice"));
+    callEls.name.textContent = "👥 " + gc.name;
+  }
+  async function gcEnsurePeer(user) {
+    if (!gc || user.username === me.username || gc.peers.has(user.username)) return;
+    if (gc.roster.size > GC_MAX) return;
+    const entry = { user, pc: new RTCPeerConnection(RTC_CONFIG), pendingIce: [] };
+    gc.peers.set(user.username, entry);
+    gcTile(user.username, user);
+    for (const track of gc.stream.getTracks()) entry.pc.addTrack(track, gc.stream);
+    entry.pc.onicecandidate = (e) => {
+      if (e.candidate) signalTo(user.username, "ice",
+        gcPayload({ candidate: e.candidate }), { callId: gc.id, video: gc.video }).catch(() => {});
+    };
+    entry.pc.ontrack = (e) => {
+      const tile = gcTile(user.username, user);
+      const video = tile.querySelector("video");
+      video.srcObject = e.streams[0];
+      video.play?.().catch(() => {});
+    };
+    entry.pc.onconnectionstatechange = () => {
+      if (["failed", "closed"].includes(entry.pc.connectionState)) gcStatus();
+    };
+    // Deterministic offerer (lower username) avoids glare in the mesh.
+    if (me.username < user.username) {
+      const offer = await entry.pc.createOffer();
+      await entry.pc.setLocalDescription(offer);
+      await signalTo(user.username, "offer",
+        gcPayload({ sdp: entry.pc.localDescription }), { callId: gc.id, video: gc.video }).catch(() => {});
+    }
+  }
+  async function gcBroadcastRoster() {
+    if (!gc || gc.host !== me.username) return;
+    const rosterUsers = [...gc.roster.values()];
+    const targets = new Set([...rosterUsers.map((u) => u.username),
+      ...(gc.ringing || [])]);
+    for (const username of targets) {
+      if (username === me.username) continue;
+      signalTo(username, "group-roster",
+        gcPayload({ rosterUsers }), { callId: gc.id, video: gc.video }).catch(() => {});
+    }
+  }
+  async function gcJoin(groupId, name, video, hostUsername, callIdValue) {
+    await loadRtcConfig();
+    const stream = await getMedia(video);
+    gc = { id: callIdValue, groupId, name, video, host: hostUsername,
+      stream, peers: new Map(), roster: new Map(), ringing: [] };
+    gc.roster.set(me.username, { id: me.id, username: me.username, displayName: me.displayName });
+    callEls.box.hidden = false;
+    callEls.accept.hidden = true;
+    callEls.remote.hidden = true;
+    $("#nxmsgCallGrid").hidden = false;
+    $("#nxmsgCallGrid").innerHTML = "";
+    const myTile = gcTile(me.username, me);
+    const myVideo = myTile.querySelector("video");
+    myVideo.srcObject = stream; myVideo.muted = true;
+    myVideo.play?.().catch(() => {});
+    callEls.local.hidden = true;
+    callEls.avatar.textContent = "👥";
+    gcStatus();
+  }
+  async function startGroupCall(video) {
+    if (!activeGroup) return;
+    if (pc || incoming || gc || gcIncoming) { toast("Already in a call"); return; }
+    const others = (activeGroup.members || []).filter((m) => m.id !== me.id);
+    if (!others.length) { toast("Add people to the group first."); return; }
+    try {
+      const callIdValue = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+      logCall({ name: activeGroup.name, groupId: activeGroup.id, video,
+        dir: "outgoing group", at: Date.now() });
+      await gcJoin(activeGroup.id, activeGroup.name, video, me.username, callIdValue);
+      gc.ringing = others.map((m) => m.username);
+      for (const m of others.slice(0, 20))
+        signalTo(m.username, "ring", gcPayload(), { callId: gc.id, video }).catch(() => {});
+      gcStatus();
+      setTimeout(() => {
+        if (gc && gc.roster.size <= 1) { toast("No answer from the group."); endGroupCall(true); }
+      }, 60000);
+    } catch (err) { toast(err.message); endGroupCall(false); }
+  }
+  async function acceptGroupCall() {
+    if (!gcIncoming) return;
+    const inc = gcIncoming; gcIncoming = null;
+    try {
+      await gcJoin(inc.groupId, inc.groupName, inc.video, inc.host, inc.callId);
+      if (inc.from?.username) {
+        gc.roster.set(inc.from.username, inc.from);
+        await gcEnsurePeer(inc.from);
+      }
+      await signalTo(inc.host, "accept", gcPayload(), { callId: gc.id, video: gc.video }).catch(() => {});
+      gcStatus();
+    } catch (err) {
+      toast(err.message);
+      signalTo(inc.host, "reject", { groupCall: true, groupId: inc.groupId },
+        { callId: inc.callId, video: inc.video }).catch(() => {});
+      endGroupCall(false);
+    }
+  }
+  function endGroupCall(notify) {
+    if (gcIncoming && notify)
+      signalTo(gcIncoming.host, "reject", { groupCall: true, groupId: gcIncoming.groupId },
+        { callId: gcIncoming.callId, video: gcIncoming.video }).catch(() => {});
+    gcIncoming = null;
+    if (!gc) { callEls.box.hidden = true; return; }
+    if (notify) for (const username of gc.peers.keys())
+      signalTo(username, "end", gcPayload(), { callId: gc.id, video: gc.video }).catch(() => {});
+    if (notify && gc.host !== me.username)
+      signalTo(gc.host, "end", gcPayload(), { callId: gc.id, video: gc.video }).catch(() => {});
+    for (const entry of gc.peers.values()) entry.pc.close();
+    gc.stream?.getTracks().forEach((t) => t.stop());
+    gc = null;
+    $("#nxmsgCallGrid").hidden = true;
+    $("#nxmsgCallGrid").innerHTML = "";
+    callEls.remote.hidden = false;
+    callEls.box.hidden = true;
+    callEls.accept.hidden = true;
+    callEls.mute.textContent = "Mute"; callEls.camera.textContent = "Camera off";
+  }
+  async function onGroupCallSignal(sig) {
+    const from = sig.from, payload = sig.payload || {};
+    if (sig.type === "ring") {
+      if (gc || pc || incoming || gcIncoming) {
+        signalTo(from.username, "busy", { groupCall: true, groupId: payload.groupId },
+          { callId: sig.callId, video: sig.video }).catch(() => {});
+        return;
+      }
+      logCall({ name: payload.groupName || "Group", groupId: payload.groupId,
+        video: !!sig.video, dir: "incoming group", at: Date.now() });
+      gcIncoming = { from, groupId: payload.groupId, groupName: payload.groupName || "Group",
+        host: payload.host || from.username, video: !!sig.video, callId: sig.callId };
+      callEls.box.hidden = false;
+      callEls.accept.hidden = false;
+      callEls.name.textContent = "👥 " + gcIncoming.groupName;
+      callEls.avatar.textContent = "👥";
+      callStatus((from.displayName || from.username) + " started a group " +
+        (sig.video ? "video" : "voice") + " call…");
+      notifyIncoming("Group call", gcIncoming.groupName);
+      setTimeout(() => {
+        if (gcIncoming?.callId === sig.callId) { gcIncoming = null; callEls.box.hidden = true; }
+      }, 60000);
+      return;
+    }
+    if (!gc || sig.callId !== gc.id) return;
+    if (sig.type === "accept") {
+      if (gc.roster.size >= GC_MAX) {
+        signalTo(from.username, "busy", gcPayload(), { callId: gc.id, video: gc.video }).catch(() => {});
+        return;
+      }
+      gc.roster.set(from.username, from);
+      await gcEnsurePeer(from);
+      gcBroadcastRoster();
+      gcStatus();
+    } else if (sig.type === "group-roster") {
+      for (const u of payload.rosterUsers || []) {
+        if (u.username === me.username) continue;
+        gc.roster.set(u.username, u);
+        await gcEnsurePeer(u);
+      }
+      gcStatus();
+    } else if (sig.type === "offer" && payload.sdp) {
+      gc.roster.set(from.username, from);
+      await gcEnsurePeer(from);
+      const entry = gc.peers.get(from.username);
+      if (!entry) return;
+      await entry.pc.setRemoteDescription(payload.sdp).catch(() => {});
+      for (const c of entry.pendingIce) await entry.pc.addIceCandidate(c).catch(() => {});
+      entry.pendingIce = [];
+      const answer = await entry.pc.createAnswer();
+      await entry.pc.setLocalDescription(answer);
+      await signalTo(from.username, "answer",
+        gcPayload({ sdp: entry.pc.localDescription }), { callId: gc.id, video: gc.video }).catch(() => {});
+      gcStatus();
+    } else if (sig.type === "answer" && payload.sdp) {
+      const entry = gc.peers.get(from.username);
+      if (entry) {
+        await entry.pc.setRemoteDescription(payload.sdp).catch(() => {});
+        for (const c of entry.pendingIce) await entry.pc.addIceCandidate(c).catch(() => {});
+        entry.pendingIce = [];
+      }
+    } else if (sig.type === "ice" && payload.candidate) {
+      const entry = gc.peers.get(from.username);
+      if (entry?.pc.remoteDescription) await entry.pc.addIceCandidate(payload.candidate).catch(() => {});
+      else if (entry) entry.pendingIce.push(payload.candidate);
+    } else if (sig.type === "reject" || sig.type === "busy") {
+      toast((from.displayName || from.username) + (sig.type === "busy" ? " is in another call" : " declined"));
+      gc.roster.delete(from.username); gcStatus();
+    } else if (sig.type === "end") {
+      const entry = gc.peers.get(from.username);
+      if (entry) { entry.pc.close(); gc.peers.delete(from.username); }
+      gc.roster.delete(from.username);
+      document.querySelector(`[data-gc-user="${CSS.escape(from.username)}"]`)?.remove();
+      if (from.username === gc.host && gc.roster.size <= 1) { toast("Group call ended"); endGroupCall(false); }
+      else gcStatus();
+    }
+  }
+
+
+  /* ---- Liquid Glass slider bottom nav: Calls · Contacts · Keypad · Search ---- */
+  const NAV_VIEWS = { calls: "#nxmsgViewCalls", contacts: "#nxmsgViewContacts",
+    keypad: "#nxmsgViewKeypad", search: "#nxmsgViewSearch" };
+  function setNavView(name) {
+    const buttons = [...document.querySelectorAll("#nxmsgBottomNav [data-nav]")];
+    const idx = buttons.findIndex((b) => b.dataset.nav === name);
+    if (idx < 0) return;
+    buttons.forEach((b) => b.classList.toggle("on", b.dataset.nav === name));
+    $("#nxmsgNavSlider").style.transform = `translateX(${idx * 100}%)`;
+    for (const [key, sel] of Object.entries(NAV_VIEWS)) $(sel).hidden = key !== name;
+    if (name === "calls") renderCallLog();
+    if (name === "search") $("#nxmsgMsgSearch").focus();
+    if (name === "keypad") $("#nxmsgKeypadDisplay").focus();
+  }
+  document.querySelectorAll("#nxmsgBottomNav [data-nav]").forEach((b) =>
+    b.addEventListener("click", () => setNavView(b.dataset.nav)));
+
+  function callLog() {
+    try { return JSON.parse(localStorage.getItem("nexus2-call-log") || "[]"); } catch { return []; }
+  }
+  function logCall(entry) {
+    try {
+      const log = [entry, ...callLog()].slice(0, 50);
+      localStorage.setItem("nexus2-call-log", JSON.stringify(log));
+    } catch {}
+  }
+  function renderCallLog() {
+    const box = $("#nxmsgCallLog");
+    const log = callLog();
+    box.innerHTML = log.length ? "" :
+      '<p class="nxmsg-note">No calls yet. Open a chat and tap 📞 or 🎥, or use the Keypad.</p>';
+    for (const c of log) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "nxmsg-callrow";
+      b.innerHTML = `<span class="nxmsg-avatar${c.groupId ? " nxmsg-group-avatar" : ""}">${c.groupId ? "👥" : esc((c.name || "N").charAt(0).toUpperCase())}</span>
+        <span class="nxmsg-conv-meta"><strong>${esc(c.name)}</strong>
+        <small>${c.video ? "🎥" : "📞"} ${esc(c.dir)} · ${new Date(c.at).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</small></span>
+        <span aria-hidden="true">📞</span>`;
+      b.addEventListener("click", async () => {
+        if (c.groupId) { await openGroup(c.groupId); startGroupCall(!!c.video); }
+        else if (c.username) { await openConversation(c.username); startCall(!!c.video); }
+      });
+      box.appendChild(b);
+    }
+  }
+
+  /* Keypad: Nexus username -> WebRTC call; phone number -> dialer */
+  const KEYPAD = [["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],
+    ["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""],["⌫",""]];
+  const keypadEl = $("#nxmsgKeypad");
+  for (const [digit, letters] of KEYPAD) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.innerHTML = digit + (letters ? `<small>${letters}</small>` : "");
+    b.setAttribute("aria-label", "Key " + digit);
+    b.addEventListener("click", () => {
+      const display = $("#nxmsgKeypadDisplay");
+      if (digit === "⌫") display.value = display.value.slice(0, -1);
+      else display.value += digit;
+      display.focus();
+    });
+    keypadEl.appendChild(b);
+  }
+  $("#nxmsgKeypadCall").addEventListener("click", async () => {
+    const value = $("#nxmsgKeypadDisplay").value.trim();
+    if (!value) { toast("Type a Nexus username or phone number."); return; }
+    if (/^[+()\-.\s\d]{7,}$/.test(value) && !/[a-z]/i.test(value)) {
+      location.href = "tel:" + value.replace(/[^\d+]/g, "");
+      return;
+    }
+    const username = value.toLowerCase().replace(/^@/, "");
+    try {
+      await openConversation(username);
+      if (peer && peer.username === username) startCall(false);
+    } catch { toast("No Nexus Messages account named @" + username); }
+  });
+  $("#nxmsgKeypadDisplay").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") $("#nxmsgKeypadCall").click();
+  });
+
+  /* Search all messages */
+  let msgSearchSeq = 0;
+  $("#nxmsgMsgSearch").addEventListener("input", () => {
+    const q = $("#nxmsgMsgSearch").value.trim();
+    const seq = ++msgSearchSeq;
+    const box = $("#nxmsgMsgResults");
+    if (q.length < 2) { box.innerHTML = ""; return; }
+    setTimeout(async () => {
+      if (seq !== msgSearchSeq) return;
+      try {
+        const d = await api("/api/messages/search-messages?q=" + encodeURIComponent(q));
+        if (seq !== msgSearchSeq) return;
+        box.innerHTML = d.results.length ? "" : '<p class="nxmsg-note">No messages found.</p>';
+        for (const r of d.results) {
+          const b = document.createElement("button");
+          b.type = "button"; b.className = "nxmsg-callrow";
+          b.innerHTML = `<span class="nxmsg-avatar${r.groupId ? " nxmsg-group-avatar" : ""}">${r.groupId ? "👥" : esc(initial(r.from || {}))}</span>
+            <span class="nxmsg-conv-meta"><strong>${esc(r.groupName || r.from?.displayName || r.from?.username || "")}</strong>
+            <small>${esc(r.text)}</small></span>
+            <small>${new Date(r.at).toLocaleDateString([], { month: "short", day: "numeric" })}</small>`;
+          b.addEventListener("click", () => {
+            setNavView("contacts");
+            if (r.groupId) openGroup(r.groupId);
+            else if (r.withUsername) openConversation(r.withUsername);
+          });
+          box.appendChild(b);
+        }
+      } catch (err) { toast(err.message); }
+    }, 300);
+  });
+
   /* ---------------- boot ---------------- */
   setAuthMode("login");
-  api("/api/messages/me").then((d) => {
-    if (d.user) { me = d.user; showInbox(); } else showAuth();
-  }).catch(showAuth);
+  try { const last = localStorage.getItem("nexus2-messages-username");
+    if (last) $("#nxmsgUsername").value = last; } catch {}
+  const joinCode = new URLSearchParams(location.search).get("join");
+  if (joinCode) {
+    $("#nxmsgGuestCode").value = joinCode.toUpperCase();
+    $("#nxmsgJoinCode").value = joinCode.toUpperCase();
+    api("/api/messages/invite?code=" + encodeURIComponent(joinCode)).then((d) => {
+      toast("👥 Invite to " + d.group.name + " (" + d.group.memberCount + " people)");
+      if (!me) $("#nxmsgGuestName").focus();
+    }).catch((err) => { $("#nxmsgGuestError").textContent = err.message; });
+  }
+  api("/api/messages/me").then(async (d) => {
+    if (d.user) {
+      me = d.user; showInbox();
+      if (joinCode) { try { await joinByCode(joinCode); } catch (e) { toast(e.message); } }
+    } else showAuth();
+  }).catch((err) => { showAuth(); $("#nxmsgAuthError").textContent = err.message; });
 })();
