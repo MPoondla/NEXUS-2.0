@@ -208,7 +208,7 @@
   };
 
   /* ---------------- streaming chat ---------------- */
-  async function streamChat(messages, signal, onToken) {
+  async function streamChat(messages, signal, onToken, instructions) {
     const selectedModel = validModel(els.model.value);
     const live = $("#nxaiLive").checked || streamChat.forceLive;
     const res = await fetch("/api/ai", {
@@ -217,7 +217,7 @@
       body: JSON.stringify({ messages, persona,
         ...(selectedModel ? { model: selectedModel } : {}),
         live_search: !!live,
-        memory: memoryFacts(),
+        memory: memoryFacts(), instructions: instructions || "",
         intelligence: mode === "task" ? "super" : ($("#nxaiIntel").value || "auto") }),
     });
     if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `AI failed (HTTP ${res.status}).`); }
@@ -230,6 +230,8 @@
       if (o.model) meta.model = o.model;
       if (o.sources) meta.sources = o.sources;
       if (o.intelligence) { meta.intelligence = o.intelligence; meta.models = o.models; }
+      if (o.notice) meta.notice = o.notice;
+      if (o.fallbackFrom) meta.fallbackFrom = o.fallbackFrom;
       if (o.content) { acc += o.content; onToken(acc); }
     };
     for (;;) {
@@ -243,14 +245,25 @@
     return { text: acc, meta };
   }
 
-  function speak(text) {
-    if (!$("#nxaiTts").checked || !("speechSynthesis" in window)) return;
+  async function speak(text) {
+    if (!$("#nxaiTts").checked) return;
+    const clean = String(text).replace(/```[\s\S]*?```/g, " code block ").slice(0, 1200);
+    if ("speechSynthesis" in window) {
+      try {
+        speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(clean);
+        u.rate = ttsRate;
+        speechSynthesis.speak(u);
+        return;
+      } catch {}
+    }
     try {
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(String(text).replace(/```[\s\S]*?```/g, " code block ").slice(0, 1200));
-      u.rate = ttsRate;
-      speechSynthesis.speak(u);
-    } catch {}
+      const res = await fetch("/api/ai/speech", { method: "POST", headers: { "Content-Type": "application/json" },
+        credentials: "same-origin", body: JSON.stringify({ input: clean }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.dataUrl) throw new Error(d.error || "Voice failed");
+      const audio = new Audio(d.dataUrl); audio.playbackRate = ttsRate; await audio.play();
+    } catch { toast("Voice output unavailable in this browser right now"); }
   }
 
   async function send(rawText) {
@@ -281,14 +294,10 @@
     history.push({ role: "user", content: displayText });
 
     const sent = history.map((m) => ({ ...m }));
-    const facts = memoryFacts();
-    if (facts.length) sent.unshift({ role: "system",
-      content: "Persistent memory about the user (facts they asked you to remember). Use them when relevant:\n" +
-        facts.map((f) => "- " + f).join("\n") });
-    if (mode === "task") sent.unshift({ role: "system",
-      content: "Task mode: first give a short numbered plan, then do the work step by step, " +
-        "and end with a checklist of what was done and anything left for the user." });
-    if (skillNotes.length) sent.unshift({ role: "system", content: skillNotes.join("\n") });
+    const instructions = [
+      mode === "task" ? "Task mode: first give a short numbered plan, then do the work step by step, and end with a checklist of what was done and anything left for the user." : "",
+      ...skillNotes,
+    ].filter(Boolean).join("\n");
     const last = sent[sent.length - 1];
     if (files.length) last.content += "\n\nAttached file(s) for analysis:\n" + files.map((f) =>
       `--- ${f.name}${f.truncated ? " (truncated)" : ""} ---\n${f.content}`).join("\n\n");
@@ -304,13 +313,13 @@
       const r = await streamChat(sent, abortCtrl.signal, (full) => {
         acc = full; out.innerHTML = renderMd(full);
         els.scroll.scrollTop = els.scroll.scrollHeight;
-      });
+      }, instructions);
       acc = r.text || acc;
       if (!acc) throw new Error("AI returned an empty reply.");
       if (gen !== chatGen) return;
       out.innerHTML = renderMd(acc);
       history.push({ role: "assistant", content: acc });
-      const metaBits = [r.meta.model,
+      const metaBits = [r.meta.notice, r.meta.model,
         r.meta.intelligence && r.meta.intelligence !== "normal" ? r.meta.intelligence + " intelligence" : "",
         r.meta.sources?.length ? r.meta.sources.map((x) => x.domain).filter(Boolean).slice(0, 4).join(", ") : "",
         Math.max(1, Math.round((performance.now() - t0) / 100) / 10) + "s"].filter(Boolean);
@@ -323,7 +332,13 @@
         if (err && err.name === "AbortError") {
           out.innerHTML = renderMd(acc || "Stopped.");
           if (acc) { history.push({ role: "assistant", content: acc }); saveChat(); }
-        } else out.textContent = err.message || "AI failed.";
+        } else {
+          out.innerHTML = (acc ? renderMd(acc) : "") +
+            '<div class="meta">⚠ ' + esc(err.message || "AI failed.") + ' <button type="button" class="nxai-retry">Retry</button></div>';
+          const rb = out.querySelector(".nxai-retry");
+          if (rb) rb.addEventListener("click", () => { history.pop(); out.remove(); send(displayText); });
+          if (acc) { history.push({ role: "assistant", content: acc }); saveChat(); }
+        }
       }
     } finally {
       busy = false; abortCtrl = null; streamChat.forceLive = false;
@@ -574,37 +589,20 @@
     const prompt = $("#nxaiImagePrompt").value.trim();
     if (!prompt) return;
     const btn = $("#nxaiImageBtn"), status = $("#nxaiImageStatus");
-    btn.disabled = true; status.textContent = "Creating image…";
+    btn.disabled = true; status.textContent = "Creating image… this can take up to a minute.";
     try {
       const res = await fetch("/api/image", { method: "POST",
         headers: { "Content-Type": "application/json" }, credentials: "same-origin",
         body: JSON.stringify({ prompt }) });
       const d = await res.json().catch(() => ({}));
-      if (res.status === 403) { $("#nxaiImageUnlock").hidden = false; throw new Error("Admin unlock required — unlock below, then create again."); }
       if (!res.ok || !d.image) throw new Error(d.error || `Image failed (HTTP ${res.status}).`);
       const imgs = store("nexus2-ai-images", []);
       imgs.unshift({ prompt, src: d.image, at: new Date().toISOString() });
       try { setStore("nexus2-ai-images", imgs.slice(0, 12)); } catch {}
-      status.textContent = "Done.";
+      status.textContent = "Done" + (d.provider ? " · " + d.provider : "") + ".";
       renderImages();
     } catch (err) { status.textContent = err.message || "Image failed."; }
     finally { btn.disabled = false; }
-  });
-  $("#nxaiUnlockForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const pass = $("#nxaiUnlockPass").value;
-    const msg = $("#nxaiUnlockMsg");
-    try {
-      const res = await fetch("/api/admin/unlock", { method: "POST",
-        headers: { "Content-Type": "application/json" }, credentials: "same-origin",
-        body: JSON.stringify({ password: pass }) });
-      const d = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(d.error || "Unlock failed.");
-      $("#nxaiUnlockPass").value = "";
-      $("#nxaiImageUnlock").hidden = true;
-      msg.textContent = "";
-      toast("Admin unlocked — create your image");
-    } catch (err) { msg.textContent = err.message || "Unlock failed."; }
   });
 
   /* ---------------- scheduled ---------------- */
@@ -802,7 +800,11 @@
       if (!FILE_EXTS.some((ext) => file.name.toLowerCase().endsWith(ext))) { bad.push(file.name); continue; }
       try {
         const raw = await file.text();
-        pendingFiles.push({ name: file.name, content: raw.slice(0, 60000), truncated: raw.length > 60000 });
+        const used = pendingFiles.reduce((n, f) => n + f.content.length, 0);
+        const room = Math.max(0, 110000 - used);
+        if (!room) { bad.push(file.name + " (total file limit)"); continue; }
+        pendingFiles.push({ name: file.name, content: raw.slice(0, Math.min(60000, room)),
+          truncated: raw.length > Math.min(60000, room) });
       } catch { bad.push(file.name); }
     }
     renderChips();
@@ -817,10 +819,44 @@
     if (e.dataTransfer?.files?.length) { showView("chat"); handleFiles(e.dataTransfer.files); }
   });
 
-  /* voice input */
+  /* voice input: browser speech recognition first, recorded-audio
+     transcription fallback for browsers without it (incl. some iOS). */
+  let voiceRecorder = null, voiceChunks = [], voiceStream = null;
+  async function recordedVoice() {
+    if (voiceRecorder && voiceRecorder.state === "recording") { voiceRecorder.stop(); return; }
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      toast("Voice input isn't supported in this browser — type instead"); return;
+    }
+    try {
+      voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      voiceChunks = [];
+      voiceRecorder = new MediaRecorder(voiceStream);
+      voiceRecorder.ondataavailable = (e) => { if (e.data?.size) voiceChunks.push(e.data); };
+      voiceRecorder.onstop = async () => {
+        els.mic.classList.remove("listening");
+        voiceStream?.getTracks().forEach((t) => t.stop()); voiceStream = null;
+        const blob = new Blob(voiceChunks, { type: voiceRecorder.mimeType || "audio/webm" });
+        if (!blob.size) { toast("No speech heard — try again closer to the mic"); return; }
+        toast("Transcribing voice…");
+        const dataUrl = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.readAsDataURL(blob); });
+        try {
+          const res = await fetch("/api/ai/transcribe", { method: "POST", headers: { "Content-Type": "application/json" },
+            credentials: "same-origin", body: JSON.stringify({ audio: dataUrl, mime: blob.type }) });
+          const d = await res.json().catch(() => ({}));
+          if (!res.ok || !d.text) throw new Error(d.error || "Voice transcription failed");
+          els.input.value = (els.input.value ? els.input.value + " " : "") + d.text.trim();
+          autoGrow(); els.input.focus();
+        } catch (err) { toast(err.message || "Voice transcription failed"); }
+      };
+      voiceRecorder.start();
+      els.mic.classList.add("listening");
+      toast("Recording… tap mic again to stop");
+    } catch { toast("Microphone blocked — allow it in the browser address bar"); }
+  }
   els.mic.addEventListener("click", () => {
+    if (voiceRecorder && voiceRecorder.state === "recording") { voiceRecorder.stop(); return; }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { toast("Voice input isn't supported in this browser"); return; }
+    if (!SR) { recordedVoice(); return; }
     const rec = new SR();
     rec.lang = "en-US"; rec.interimResults = true;
     els.mic.classList.add("listening");
@@ -830,8 +866,12 @@
       els.input.value = text; autoGrow();
     };
     rec.onend = () => els.mic.classList.remove("listening");
-    rec.onerror = () => { els.mic.classList.remove("listening"); toast("Voice input stopped — check microphone permission"); };
-    try { rec.start(); } catch { els.mic.classList.remove("listening"); }
+    rec.onerror = (e) => { els.mic.classList.remove("listening");
+      if (e && (e.error === "network" || e.error === "service-not-allowed" || e.error === "language-not-supported")) recordedVoice();
+      else toast(e && e.error === "not-allowed" ? "Microphone blocked — allow it in the browser address bar"
+        : e && e.error === "no-speech" ? "No speech heard — try again closer to the mic"
+        : "Voice input stopped — check microphone permission"); };
+    try { rec.start(); } catch { els.mic.classList.remove("listening"); recordedVoice(); }
   });
 
   /* ---------------- settings ---------------- */

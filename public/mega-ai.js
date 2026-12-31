@@ -1,5 +1,5 @@
 "use strict";
-/* Nexus 2.0 Mega AI: one Nexus AI with a Default/Gemini/OpenAI/Groq model
+/* Nexus 2.0 Mega AI: one Nexus AI with a Default/Gemini/OpenAI/Muse/Groq model
    dropdown (signed-in; guests stay on Default), persona switcher, memory
    vault, prompt library, file drop,
    auto-titled saved chats, MD export, stats, paced reveal + slow TTS.
@@ -129,6 +129,8 @@
       if (o.model) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), model: o.model, task: o.task };
       if (o.sources) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), sources: o.sources };
       if (o.intelligence) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), intelligence: o.intelligence, models: o.models };
+      if (o.notice) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), notice: o.notice };
+      if (o.fallbackFrom) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), fallbackFrom: o.fallbackFrom };
       const tok = extract(o);
       if (tok) { acc += tok; if (onToken) onToken(tok, acc); }
     };
@@ -144,7 +146,7 @@
   }
   async function streamChat({ messages, persona, model, signal, onToken }) {
     const local = localAi();
-    const selectedModel = /^(gemini|openai|groq):.+/.test(String(model || "")) ? String(model) : "";
+    const selectedModel = /^(gemini|openai|muse|groq):.+/.test(String(model || "")) ? String(model) : "";
     if (local.enabled && !selectedModel) {
       const base = String(local.url || "http://localhost:11434").replace(/\/+$/, "");
       const localModel = String(local.model || "").trim();
@@ -168,7 +170,7 @@
       return readNdjson(res, (o) => o.message?.content || "", onToken);
     }
     /* One Nexus AI: Default lets the server choose; a picked model is sent
-       exactly as gemini:MODEL, openai:MODEL or groq:MODEL. Guests are
+       exactly as gemini:MODEL, openai:MODEL, muse:MODEL or groq:MODEL. Guests are
        stripped back to Default by the server. */
     window.__nexusAiMeta = {};
     const res = await fetch("/api/ai", {
@@ -182,16 +184,9 @@
     return readNdjson(res, (o) => o.content || "", onToken);
   }
   function withMemory(messages) {
-    const msgs = messages.map((m) => ({ ...m }));
-    const facts = Mega.incognito ? [] : memoryFacts();
-    if (facts.length) {
-      msgs.unshift({
-        role: "system",
-        content: "Persistent memory about the user (facts they asked you to remember). Use them when relevant:\n" +
-          facts.map((f) => "- " + f).join("\n"),
-      });
-    }
-    return msgs;
+    /* Memory travels in the dedicated memory field; the server adds it.
+       Client system messages are stripped server-side by design. */
+    return messages.map((m) => ({ ...m })).filter((m) => m.role !== "system");
   }
   function statsLine(el, text, elapsedMs, label) {
     const words = text.trim() ? text.trim().split(/\s+/).length : 0;
@@ -213,8 +208,8 @@
   bar.style.cssText = "margin:0 0 10px";
   const selStyle = "background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:8px;max-width:100%";
   bar.innerHTML =
-    `<select id="megaAiModel" title="Nexus AI model — Default lets Nexus choose. Sign in to pick any Gemini, OpenAI or Groq model your keys can access." aria-label="Nexus AI model" style="${selStyle};flex:1 1 100%;width:100%"><option value="">Default — Nexus AI auto (loading models…)</option></select>` +
-    `<button type="button" class="btn ghost" id="megaAiModelsRefresh" title="Refresh Gemini, OpenAI and Groq model lists">↻ Models</button>` +
+    `<select id="megaAiModel" title="Nexus AI model — Default lets Nexus choose. Sign in to pick any Gemini, OpenAI, Muse or Groq model your keys can access." aria-label="Nexus AI model" style="${selStyle};flex:1 1 100%;width:100%"><option value="">Default — Nexus AI auto (loading models…)</option></select>` +
+    `<button type="button" class="btn ghost" id="megaAiModelsRefresh" title="Refresh Gemini, OpenAI, Muse and Groq model lists">↻ Models</button>` +
     `<span id="megaAiModelStatus" class="muted small" role="status"></span>` +
     `<select id="megaAiPersona" title="AI persona" aria-label="AI persona" style="${selStyle};width:auto;flex:0 1 190px">${PERSONAS.map((p) => `<option value="${p}">Persona: ${p.charAt(0).toUpperCase() + p.slice(1)}</option>`).join("")}</select>` +
     `<label class="muted small" title="How fast Nexus AI speaks replies aloud">Voice <input type="range" id="megaAiTtsRate" min="0.6" max="1.2" step="0.05" value="0.85" style="width:90px;vertical-align:middle"> <span id="megaAiTtsRateVal">0.85×</span></label>` +
@@ -249,14 +244,14 @@
   if (REVEAL_CPS[prefs.reveal]) revealSel.value = prefs.reveal;
   const paintRate = () => { q("#megaAiTtsRateVal", bar).textContent = clampRate(ttsRateEl.value).toFixed(2) + "×"; };
   paintRate();
-  const validModel = (v) => /^(gemini|openai|groq):.+/.test(String(v || "")) ? String(v) : "";
+  const validModel = (v) => /^(gemini|openai|muse|groq):.+/.test(String(v || "")) ? String(v) : "";
   let savedModel = validModel(prefs.model);
   const savePrefs = () => Mega.setStore("nexus2-ai-prefs",
     { persona: personaSel.value, model: validModel(modelSel.value), ttsRate: clampRate(ttsRateEl.value), reveal: revealSel.value });
   savePrefs();
 
   /* Dynamic model catalog: /api/ai/models returns Default only for guests;
-     signed-in users get every accessible Gemini/OpenAI model (non-chat ones
+     signed-in users get every accessible Gemini/OpenAI/Muse model (non-chat ones
      visible but disabled) plus configured Groq chat models, grouped. */
   let modelCatalogAt = 0;
   let modelCatalogLoading = null;
@@ -306,7 +301,7 @@
     const counts = Object.fromEntries(groups.filter((g) => g.id !== "default")
       .map((g) => [g.id, `${g.label} ${(g.models || []).filter((m) => m.chat).length}/${(g.models || []).length}`]));
     modelStatus.textContent = data?.canSelect
-      ? [counts.gemini, counts.openai, counts.groq].filter(Boolean).join(" · ") +
+      ? [counts.gemini, counts.openai, counts.muse, counts.groq].filter(Boolean).join(" · ") +
         (modelSel.value ? ` · Using ${modelSel.value}` : " · Using Default")
       : "Guest: Default only — sign in to choose models";
     savePrefs();

@@ -7,7 +7,7 @@
 (function () {
   const LS_INSTALLED="nexus-app-installed", LS_QUEUE="nexus-offline-queue-v1",
         LS_CACHE="nexus-offline-cache-v1", LS_RESULTS="nexus-offline-results-v1";
-  let deferredPrompt=null, relatedInstalled=false, syncing=false;
+  let deferredPrompt=null, relatedInstalled=false, relatedChecked=false, syncing=false;
   const store=(k,f)=>{try{const v=JSON.parse(localStorage.getItem(k)||"null");return v??f;}catch{return f;}};
   const setStore=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch{}};
   const standalone=()=>["standalone","fullscreen","minimal-ui","window-controls-overlay"]
@@ -42,7 +42,10 @@
     }
   }
   const remembered=()=>{try{return localStorage.getItem(LS_INSTALLED)==="1";}catch{return false;}};
-  const installed=()=>standalone()||relatedInstalled||remembered();
+  const forgetInstalled=()=>{relatedInstalled=false;try{localStorage.removeItem(LS_INSTALLED);}catch{}};
+  /* A live install prompt proves Nexus is NOT installed right now, even if
+     an old localStorage flag says it once was (the uninstall case). */
+  const installed=()=>standalone()||(!deferredPrompt&&(relatedInstalled||remembered()));
   const queue=()=>store(LS_QUEUE,[]);
 
   if("serviceWorker" in navigator){
@@ -58,7 +61,7 @@
     document.documentElement.classList.toggle("nx-standalone",isStandalone); fullPage();
     document.documentElement.classList.toggle("nx-installed",isInstalled);
     document.querySelectorAll("[data-install-label]").forEach(el=>{
-      const t=isStandalone?"Installed ✓":isInstalled?"Open app":"Get app"; if(el.textContent!==t)el.textContent=t;
+      const t=isStandalone?"Installed ✓":isInstalled?"Open app":"Install"; if(el.textContent!==t)el.textContent=t;
     });
     document.querySelectorAll("[data-install-nexus]").forEach(b=>{
       b.title=isStandalone?"Nexus is installed and open as an app":
@@ -80,16 +83,21 @@
     try{
       if(navigator.getInstalledRelatedApps){
         const apps=await navigator.getInstalledRelatedApps();
+        relatedChecked=true;
         if(Array.isArray(apps)&&apps.length){
           relatedInstalled=true;
           try{localStorage.setItem(LS_INSTALLED,"1");}catch{}
+        }else if(!standalone()){
+          /* Authoritative empty result = uninstalled: clear the stale flag
+             so the button goes back to Install / downloadable. */
+          forgetInstalled();
         }
       }
     }catch{}
     paint();
   }
   window.addEventListener("beforeinstallprompt",e=>{
-    e.preventDefault(); deferredPrompt=e;
+    e.preventDefault(); deferredPrompt=e; forgetInstalled();
     document.documentElement.classList.add("nx-install-ready"); paint();
   });
   window.addEventListener("appinstalled",()=>{
@@ -98,16 +106,24 @@
     paint(); toast("Nexus installed ✓ Tap its icon — it auto-opens full page.");
   });
   ["standalone","fullscreen","minimal-ui","window-controls-overlay"].forEach(m=>{
-    try{window.matchMedia("(display-mode: "+m+")").addEventListener("change",paint);}catch{}
+    try{window.matchMedia("(display-mode: "+m+")").addEventListener("change",()=>{paint();detectRelated();});}catch{}
   });
+  /* Re-detect on return to the tab so uninstalling flips the button back
+     to Install without needing a hard refresh. */
+  window.addEventListener("pageshow",()=>{paint();detectRelated();});
+  window.addEventListener("focus",()=>{detectRelated();});
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)detectRelated();});
+  setInterval(()=>{if(!document.hidden)detectRelated();},60000);
 
   async function install(){
     if(standalone())return{outcome:"already-installed"};
     if(installed())return{outcome:"installed-elsewhere"};
     if(deferredPrompt){
-      deferredPrompt.prompt();
-      const choice=await deferredPrompt.userChoice.catch(()=>({outcome:"dismissed"}));
-      deferredPrompt=null; paint(); return choice;
+      const promptEvent=deferredPrompt;
+      promptEvent.prompt();
+      const choice=await promptEvent.userChoice.catch(()=>({outcome:"dismissed"}));
+      if(choice.outcome==="accepted"){relatedInstalled=true;try{localStorage.setItem(LS_INSTALLED,"1");}catch{}}
+      deferredPrompt=null; paint(); detectRelated(); return choice;
     }
     return{outcome:"unavailable"};
   }
@@ -283,7 +299,7 @@
   window.addEventListener("offline",paintBanner);
 
   window.NexusPwa={install,standalone,installed,downloadShortcut,fullPage,
-    installReady:()=>!!deferredPrompt,detectRelated};
+    installReady:()=>!!deferredPrompt,detectRelated,relatedChecked:()=>relatedChecked,forgetInstalled};
   window.NexusOffline={queue,sync:syncQueue,
     results:()=>store(LS_RESULTS,[]),
     clearQueue:()=>{setStore(LS_QUEUE,[]);paintBanner();}};
