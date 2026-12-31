@@ -110,7 +110,6 @@ fetch("/api/me").then((r) => r.json()).then((d) => {
   const f = d.features || {};
   const cards = [
     ["AI", [f.geminiConfigured && "Gemini", f.openaiConfigured && "OpenAI", f.museConfigured && "Muse"].filter(Boolean).length ? `Nexus AI connected (${[f.geminiConfigured && "Gemini", f.openaiConfigured && "OpenAI", f.museConfigured && "Muse"].filter(Boolean).join(" + ")})` : f.groqConfigured ? "Nexus AI connected" : f.localAiConfigured ? "Local AI connected" : "Not configured — add GEMINI_API_KEY, OPENAI_API_KEY or MODEL_API_KEY"],
-    ["Tools admin", f.adminConfigured ? "Admin password set" : "Set NEXUS_ADMIN_PASSWORD"],
     ["Computer control", f.companionOnline ? "Companion online" : f.companionConfigured ? "Companion offline" : "Set NEXUS_COMPANION_TOKEN"],
     ["Vision", f.visionConfigured ? "Configured" : "Optional: GEMINI_API_KEY / OPENAI_API_KEY"],
   ];
@@ -747,7 +746,7 @@ document.querySelectorAll("#appsPanel a").forEach((a) => a.addEventListener("cli
   let favorites;
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "null");
-    favorites = Array.isArray(saved) ? saved.filter((id) => catalog[id] && !["games","quantum","facility","playground","reality","secrets","flagship","store","agent","memory","thoughtmap","os"].includes(id)) : DEFAULTS.slice();
+    favorites = Array.isArray(saved) ? saved.filter((id) => catalog[id] && !["games","tools","quantum","facility","playground","reality","secrets","flagship","store","agent","memory","thoughtmap","os"].includes(id)) : DEFAULTS.slice();
   } catch { favorites = DEFAULTS.slice(); }
   let editing = false;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(favorites)); } catch {} };
@@ -2299,11 +2298,10 @@ const COMMANDS = [
   ["Go to Search", () => { scrollToId("#search"); $("#q").focus(); }],
   ["▶ Go to Media", () => scrollToId("#media")],
   ["Go to Nexus AI", () => scrollToId("#ai")],
-  ["Open Tools", () => location.href = "/tools"],
   ["Dashboard / Weather / Stocks", () => scrollToId("#dashboard")],
   ["Discover feed", () => scrollToId("#discover")],
   ["Open Vault", () => openVault()],
-  ["Nexus OS tools", () => openOs()],
+  ["Nexus OS", () => openOs()],
   ["◧ Toggle split screen", () => setSplit($("#splitPane").hidden)],
   ["Reading list", () => { $("#readingDrawer").hidden = false; renderReading(); }],
   ["Focus timer", () => { $("#pomoWidget").hidden = false; pomoDraw(); }],

@@ -123,7 +123,8 @@
     document.querySelectorAll(
       ".nx-launch-banner,.nx-launch-fab,.nx-launch-why,.nx-streak-chip,.nx-pixel-buddy," +
       ".fox-assistant-btn,.chameleon-chip,#megaDock,#logoCard,[data-widget='logo']," +
-      "#quantum,#nexusFacility,.president-facility-head,.quantum-section"
+      "#quantum,#nexusFacility,.president-facility-head,.quantum-section," +
+      'a[href="/tools"],#gToolsBtn,[data-app="tools"],[data-fav="tools"]'
     ).forEach(function (el) { el.remove(); });
     body.classList.remove("president-dark", "konami-gold", "retro-mode", "pixel-doodle", "chameleon-on");
     body.classList.add("clean-home", "president-light");

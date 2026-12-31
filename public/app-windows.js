@@ -4,20 +4,20 @@
    embeds in the preview player). Nexus AI opens with its model picker.
    Maps is a working map: OSM/satellite tiles, high-accuracy GPS,
    driving directions (OSRM), live next-turn + voice guidance, off-route
-   rerouting and arrival detection. No games/Quantum/Facility shown.
+   rerouting and arrival detection. No games/Tools/Quantum/Facility shown.
    Nexus AI opens full-screen at /ai; section apps open maximized. */
 (function () {
   "use strict";
 
-  /* ---- No games/Quantum/Facility/fun apps displayed anywhere ---- */
-  var HIDDEN_APPS = ["games","quantum","facility","playground","reality","secrets",
+  /* ---- No games/Tools/Quantum/Facility/fun apps displayed anywhere ---- */
+  var HIDDEN_APPS = ["games","tools","quantum","facility","playground","reality","secrets",
     "flagship","store","agent","memory","thoughtmap","os"];
   function sweepHidden() {
     document.querySelectorAll(
       '#launcherGamesPane,#launcherTabGames,.g-launcher-tabs,' +
       'a[href="/games"],a[href^="/games#"],a[href="/game"],a[href="#quantum"],' +
       'a[href="#nexusFacility"],#quantum,#nexusFacility,.president-facility-head,' +
-      '#logoCard,[data-widget="logo"],' +
+      '#logoCard,[data-widget="logo"],a[href="/tools"],#gToolsBtn,' +
       HIDDEN_APPS.map(function (id) {
         return '[data-app="' + id + '"],[data-fav="' + id + '"]';
       }).join(",")
@@ -108,7 +108,7 @@
   /* ---------- app catalogue ---------- */
   var APPS = {
     media:    { title: "Nexus Watch", sub: "Video & music", icon: "▶", g: ["#ff4d6d", "#6d4bd8"], w: 1180, h: 780, section: "media", full: true },
-    explore:  { title: "Explore Nexus", sub: "Search, Watch, AI, Tools", icon: "🧭", g: ["#38c6d8", "#6d4bd8"], w: 1080, h: 780, section: "explore", full: true },
+    explore:  { title: "Explore Nexus", sub: "Search, Watch, AI", icon: "🧭", g: ["#38c6d8", "#6d4bd8"], w: 1080, h: 780, section: "explore", full: true },
     ai:       { title: "Nexus AI", sub: "Ask anything", icon: "✦", g: ["#6d4bd8", "#38c6d8"], w: 880, h: 760, section: "ai" },
     maps:     { title: "Nexus Maps", sub: "Places & driving routes", icon: "⌖", g: ["#12a150", "#37c978"], w: 1180, h: 780, maps: true },
     news:     { title: "News", sub: "Top stories", icon: "📰", g: ["#e8542f", "#f59e0b"], w: 860, h: 740, news: true },
@@ -119,8 +119,7 @@
     account:  { title: "Account", sub: "Your Nexus", icon: "●", g: ["#6d4bd8", "#b04bd8"], w: 980, h: 740, section: "dashboard" , full: true },
     discover: { title: "Discover", sub: "For you", icon: "◎", g: ["#f59e0b", "#ff4d6d"], w: 980, h: 740, section: "discover" , full: true },
     stocks:   { title: "Stocks", sub: "Markets · TradingView", icon: "↗", g: ["#0b7a5c", "#12c48b"], w: 1180, h: 800, frame: "/stocks", full: true },
-    tools:    { title: "Tools", sub: "Tools", icon: "⚒", g: ["#f59e0b", "#e8542f"], w: 1100, h: 800, frame: "/tools" },
-    files:    { title: "Files", sub: "Your files", icon: "▭", g: ["#f5b921", "#f59e0b"], w: 1100, h: 800, frame: "/tools" },
+    files:    { title: "Files", sub: "Your files", icon: "▭", g: ["#f5b921", "#f59e0b"], w: 1100, h: 800, frame: "/ai?view=library" },
     api:      { title: "API", sub: "Developers", icon: "</>", g: ["#334155", "#6d4bd8"], w: 1040, h: 780, frame: "/developers" },
   };
 

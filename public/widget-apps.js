@@ -1,11 +1,11 @@
 /* Nexus widget apps: polished launcher tiles + Nexus Watch.
-   Original Nexus branding/icons. Games are not displayed anywhere. */
+   Original Nexus branding/icons. Games and Tools are not displayed anywhere. */
 (function () {
   "use strict";
 
-  /* ---- Relevant launcher only: no games, Quantum, Facility or fun/
+  /* ---- Relevant launcher only: no games, Tools, Quantum, Facility or fun/
      irrelevant apps are displayed anywhere in the launcher. ---- */
-  var HIDDEN_APPS = ["games","quantum","facility","playground","reality","secrets",
+  var HIDDEN_APPS = ["games","tools","quantum","facility","playground","reality","secrets",
     "flagship","store","agent","memory","thoughtmap","os"];
   function removeGames() {
     document.querySelectorAll(
@@ -14,7 +14,8 @@
       HIDDEN_APPS.map(function (id) {
         return '[data-app="' + id + '"],[data-fav="' + id + '"]';
       }).join(",") +
-      ',a[href="#quantum"],a[href="#nexusFacility"],#logoCard,[data-widget="logo"]'
+      ',a[href="#quantum"],a[href="#nexusFacility"],#logoCard,[data-widget="logo"],' +
+      'a[href="/tools"],#gToolsBtn'
     ).forEach(function (el) { el.remove(); });
     try {
       var favs = JSON.parse(localStorage.getItem("nexus2-favorites") || "null");
@@ -40,7 +41,6 @@
     dashboard:["#2f7df6", "#6d4bd8", "Your widgets", '<rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="3.5" width="7.5" height="4.5" rx="2"/><rect x="13" y="10" width="7.5" height="10.5" rx="2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/>'],
     weather:  ["#2b9fd8", "#f5b921", "Forecast", '<circle cx="8" cy="8" r="3.2"/><path d="M8 2v1.6M2.5 8H4M4 4l1.1 1.1M12 4l-1.1 1.1"/><path d="M10 20h8.5a3.5 3.5 0 0 0 .6-6.95A5 5 0 0 0 9.6 14 3.2 3.2 0 0 0 10 20z"/>'],
     stocks:   ["#0b7a5c", "#12c48b", "Markets", '<path d="M4 19V5"/><path d="M4 19h16"/><path d="m6.5 15 3.5-4 3 2.5L18 7"/><path d="M14.5 7H18v3.5"/>'],
-    tools:    ["#f59e0b", "#e8542f", "Tools", '<path d="M14.7 6.3a4.6 4.6 0 0 0-6.1 6.1L3 18l3 3 5.6-5.6a4.6 4.6 0 0 0 6.1-6.1L14 13l-3-3z"/>'],
     api:      ["#334155", "#6d4bd8", "Developers", '<path d="m8 8-4.5 4L8 16M16 8l4.5 4L16 16M13.5 5l-3 14"/>'],
     files:    ["#f5b921", "#f59e0b", "Your files", '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'],
     calendar: ["#e8542f", "#ff4d6d", "Plan ahead", '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="8" cy="14" r="1" fill="#fff"/><circle cx="12" cy="14" r="1" fill="#fff"/><circle cx="16" cy="17" r="1" fill="#fff"/>'],

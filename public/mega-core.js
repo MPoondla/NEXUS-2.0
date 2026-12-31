@@ -33,10 +33,10 @@
 
   /* ---------- hub ---------- */
   function openHub() {
-    const body = modal("Workspace tools", `<input id="megaHubQ" placeholder="Filter tools…" style="width:100%;margin-bottom:12px"><div class="mega-grid" id="megaHubGrid"></div>`);
+    const body = modal("Workspace", `<input id="megaHubQ" placeholder="Filter…" style="width:100%;margin-bottom:12px"><div class="mega-grid" id="megaHubGrid"></div>`);
     const render = (q) => {
       $m("#megaHubGrid", body).innerHTML = [...tools.entries()].filter(([, t]) => !q || t.label.toLowerCase().includes(q.toLowerCase()))
-        .map(([id, t]) => `<button class="mega-tool" data-mega-tool="${id}">${escM(t.label)}</button>`).join("") || "<p class='muted'>No tools match.</p>";
+        .map(([id, t]) => `<button class="mega-tool" data-mega-tool="${id}">${escM(t.label)}</button>`).join("") || "<p class='muted'>No matches.</p>";
     };
     render("");
     $m("#megaHubQ", body).addEventListener("input", (e) => render(e.target.value));
@@ -44,8 +44,8 @@
   }
   window.Mega.openHub = openHub;
   const toolbar = $m(".nx-toolbar");
-  if (toolbar) { const b = document.createElement("button"); b.type = "button"; b.className = "g-btn"; b.id = "megaBtn"; b.textContent = "Workspace tools"; b.onclick = openHub; toolbar.appendChild(b); }
-  registerCommand("Workspace tools", openHub);
+  if (toolbar) { const b = document.createElement("button"); b.type = "button"; b.className = "g-btn"; b.id = "megaBtn"; b.textContent = "Workspace"; b.onclick = openHub; toolbar.appendChild(b); }
+  registerCommand("Workspace", openHub);
 
   /* ---------- breadcrumbs + quick jump ---------- */
   const crumbs = [];
@@ -68,8 +68,7 @@
     search: ["", "Search", () => { $m("#q")?.focus(); window.scrollTo({ top: 0, behavior: "smooth" }); }],
     media: ["▶️", "Media", () => $m("#media")?.scrollIntoView({ behavior: "smooth" })],
     ai: ["", "Nexus AI", () => $m("#ai")?.scrollIntoView({ behavior: "smooth" })],
-    tools: ["", "Tools", () => location.href = "/tools"],
-    hub: ["", "Workspace tools", openHub],
+    hub: ["", "Workspace", openHub],
     os: ["", "Nexus OS", () => typeof openOs === "function" && openOs()],
     vault: ["", "Vault", () => typeof openVault === "function" && openVault()],
     palette: ["⌘", "Command palette", () => typeof openPalette === "function" && openPalette()],
@@ -77,7 +76,7 @@
   };
   function renderDock() {
     $m("#megaDock")?.remove();
-    const ids = store("nexus2-dock", ["search", "media", "ai", "hub", "tools", "dashboard"]).filter((i) => DOCK_ACTIONS[i]).slice(0, 6);
+    const ids = store("nexus2-dock", ["search", "media", "ai", "hub", "dashboard"]).filter((i) => DOCK_ACTIONS[i]).slice(0, 6);
     const dock = document.createElement("nav"); dock.id = "megaDock"; dock.className = "mega-dock"; dock.setAttribute("aria-label", "Pinned dock");
     dock.innerHTML = ids.map((id) => `<button data-dock="${id}" title="${DOCK_ACTIONS[id][1]}">${DOCK_ACTIONS[id][1]}</button>`).join("");
     dock.addEventListener("click", (e) => { const b = e.target.closest("[data-dock]"); if (b) { pushCrumb(DOCK_ACTIONS[b.dataset.dock][1], DOCK_ACTIONS[b.dataset.dock][2]); DOCK_ACTIONS[b.dataset.dock][2](); } });
@@ -85,7 +84,7 @@
   }
   if (store("nexus2-dock", null)) renderDock();
   registerTool("dock", "Pinned dock setup", () => {
-    const cur = store("nexus2-dock", ["search", "media", "ai", "hub", "tools", "dashboard"]);
+    const cur = store("nexus2-dock", ["search", "media", "ai", "hub", "dashboard"]);
     const body = modal("Pinned dock", `<p class="muted small">Pick up to 6 apps for the bottom dock.</p>` +
       Object.entries(DOCK_ACTIONS).map(([id, [icon, label]]) => `<label class="mega-row"><input type="checkbox" data-dockpick="${id}" ${cur.includes(id) ? "checked" : ""} style="width:auto"> ${icon} ${label}</label>`).join("") +
       `<button class="btn" id="dockSave">Save dock</button>`);
@@ -153,7 +152,7 @@
       $m(".mega-radial")?.remove();
       const menu = document.createElement("div"); menu.className = "mega-radial";
       menu.style.left = e.clientX + "px"; menu.style.top = e.clientY + "px";
-      const ids = ["search", "media", "ai", "hub", "tools", "dashboard"];
+      const ids = ["search", "media", "ai", "hub", "dashboard"];
       menu.innerHTML = ids.map((id, i) => { const a = i / ids.length * Math.PI * 2; return `<button data-radial="${id}" title="${DOCK_ACTIONS[id][1]}" style="left:${69 + Math.cos(a) * 68}px;top:${69 + Math.sin(a) * 68}px">${DOCK_ACTIONS[id][0]}</button>`; }).join("");
       document.body.appendChild(menu);
       menu.addEventListener("click", (ev) => { const b = ev.target.closest("[data-radial]"); if (b) DOCK_ACTIONS[b.dataset.radial][2](); menu.remove(); });
