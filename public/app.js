@@ -536,9 +536,14 @@ function stopMedia() {
   f.removeAttribute("src"); f.hidden = true;
   $("#mediaImage").hidden = true;
 }
+function mediaFail(msg) {
+  stopMedia();
+  $("#mediaEmpty").hidden = false;
+  $("#mediaMsg").textContent = msg;
+}
 function playMedia(i) {
   const item = mediaState.items[i];
-  if (!item) return;
+  if (!item) { $("#mediaMsg").textContent = "Add a video first — search, paste a link, or add files."; return; }
   mediaState.index = i;
   stopMedia();
   $("#mediaEmpty").hidden = true;
@@ -549,9 +554,11 @@ function playMedia(i) {
     const f = $("#mediaFrame");
     if (item.kind === "youtube") {
       const id = youtubeId(item.url);
-      f.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0${mediaState.loop ? `&loop=1&playlist=${encodeURIComponent(id)}` : ""}`;
+      if (!id) { mediaFail("That YouTube link has no video id. Paste a watch, Shorts or youtu.be link."); renderPlaylist(); return; }
+      f.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0&playsinline=1${mediaState.loop ? `&loop=1&playlist=${encodeURIComponent(id)}` : ""}`;
     } else {
-      const id = (item.url.match(/vimeo\.com\/(\d+)/i) || [])[1] || "";
+      const id = (item.url.match(/vimeo\.com\/(?:video\/)?(\d+)/i) || [])[1] || "";
+      if (!id) { mediaFail("That Vimeo link has no video id. Paste a vimeo.com/123456 link."); renderPlaylist(); return; }
       f.src = `https://player.vimeo.com/video/${encodeURIComponent(id)}?autoplay=1${mediaState.loop ? "&loop=1" : ""}`;
     }
     f.hidden = false;
@@ -580,18 +587,35 @@ function stepMedia(dir) {
   playMedia(next);
 }
 function addMedia(item, play) {
-  mediaState.items.push(item);
+  if (!item || !item.url) return -1;
+  const existing = mediaState.items.findIndex((i) => i.url === item.url);
+  if (existing >= 0) {
+    if (item.title && mediaState.items[existing].title !== item.title) {
+      mediaState.items[existing].title = item.title; saveMedia(); renderPlaylist();
+    }
+    if (play) playMedia(existing);
+    return existing;
+  }
+  mediaState.items.push({ title: item.title || mediaTitle(item.url),
+    kind: item.kind || mediaKind(item.url), saved: item.saved !== false, url: item.url });
   saveMedia(); renderPlaylist();
   if (play) playMedia(mediaState.items.length - 1);
+  return mediaState.items.length - 1;
 }
+window.addMedia = addMedia;
+window.NexusMedia = { add: addMedia, play: playMedia,
+  queue: (items) => (items || []).forEach((i) => addMedia(i, false)),
+  state: mediaState };
 
 $("#mediaUrlForm").addEventListener("submit", (e) => {
   e.preventDefault();
-  const url = $("#mediaUrl").value.trim();
+  let url = $("#mediaUrl").value.trim();
   if (!url) return;
+  if (/^(www\.)?(youtube\.com|youtu\.be|vimeo\.com)\//i.test(url)) url = "https://" + url;
   let parsed;
-  try { parsed = new URL(url); } catch { $("#mediaMsg").textContent = "That link does not look like a valid URL."; return; }
+  try { parsed = new URL(url, location.origin); } catch { $("#mediaMsg").textContent = "That link does not look like a valid URL."; return; }
   if (!/^https?:$/.test(parsed.protocol)) { $("#mediaMsg").textContent = "Only http/https links can be played."; return; }
+  url = parsed.origin === location.origin ? parsed.pathname + parsed.search : parsed.href;
   $("#mediaUrl").value = "";
   addMedia({ url, title: mediaTitle(url), kind: mediaKind(url), saved: true }, true);
 });
@@ -600,8 +624,11 @@ $("#mediaFiles").addEventListener("change", (e) => {
   if (!files.length) return;
   const firstNew = mediaState.items.length;
   files.forEach((file) => {
+    if (!/^(video|audio|image)\//.test(file.type || "") &&
+        !/\.(mp4|webm|mov|m4v|ogv|mp3|wav|ogg|oga|m4a|flac|aac|jpe?g|png|gif|webp|avif|svg|bmp)$/i.test(file.name)) return;
     mediaState.items.push({ url: URL.createObjectURL(file), title: file.name, kind: mediaKind(file.name, file.type), saved: false });
   });
+  if (mediaState.items.length === firstNew) { $("#mediaMsg").textContent = "Those files are not video, audio or images Nexus can play."; e.target.value = ""; return; }
   renderPlaylist();
   playMedia(firstNew);
   e.target.value = "";
@@ -622,7 +649,8 @@ $("#mediaList").addEventListener("click", (e) => {
   saveMedia(); renderPlaylist();
 });
 $("#mediaClear").onclick = () => {
-  mediaState.items = mediaState.items.filter((i) => !i.saved);
+  mediaState.items.forEach((i) => { if (!i.saved && i.url.startsWith("blob:")) URL.revokeObjectURL(i.url); });
+  mediaState.items = [];
   mediaState.index = -1; stopMedia();
   $("#mediaEmpty").hidden = false;
   $("#mediaNow").textContent = "Nothing playing yet.";
@@ -647,12 +675,27 @@ $("#mediaVideo").addEventListener("ended", () => {
   if (mediaState.items.length > 1) stepMedia(1);
 });
 $("#mediaVideo").addEventListener("error", () => {
-  if (mediaState.index >= 0) $("#mediaMsg").textContent = "This file/link could not be played in the browser. Try another link or format (MP4/WebM/MP3 work best).";
+  if (mediaState.index >= 0) mediaFail("This file/link could not be played in the browser. Try another link or format (MP4/WebM/MP3 work best), or press Next.");
+});
+$("#mediaImage").addEventListener("error", () => {
+  if (mediaState.index >= 0) mediaFail("That image could not load. Try another link or file.");
+});
+$("#mediaFrame").addEventListener("load", () => {
+  if (mediaState.index >= 0) $("#mediaMsg").textContent = "";
 });
 $("#mediaFs").onclick = () => {
   const stage = $("#mediaStage");
-  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  else if (stage.requestFullscreen) stage.requestFullscreen().catch(() => { $("#mediaMsg").textContent = "Fullscreen is not available here."; });
+  if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+  const target = !$("#mediaFrame").hidden ? $("#mediaFrame")
+    : !$("#mediaVideo").hidden ? $("#mediaVideo") : stage;
+  const req = target.requestFullscreen || target.webkitRequestFullscreen;
+  if (req) Promise.resolve(req.call(target)).catch(() => {
+    if (target !== stage && stage.requestFullscreen)
+      stage.requestFullscreen().catch(() => { $("#mediaMsg").textContent = "Fullscreen is not available here."; });
+    else $("#mediaMsg").textContent = "Fullscreen is not available here.";
+  });
+  else if ($("#mediaVideo").webkitEnterFullscreen && !$("#mediaVideo").hidden) $("#mediaVideo").webkitEnterFullscreen();
+  else $("#mediaMsg").textContent = "Fullscreen is not available here.";
 };
 renderPlaylist();
 

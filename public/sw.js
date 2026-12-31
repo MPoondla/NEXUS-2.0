@@ -2,7 +2,7 @@
    Fresh code wins every time; cache is the offline app shell fallback.
    API, private, redirected and query-string responses are never cached.
    Bump VERSION to force-clear old caches. */
-const VERSION = "nexus-20261231-aiapp-pwa";
+const VERSION = "nexus-20261231-watch";
 const CACHE = VERSION;
 const SHELL = ["/", "/ai", "/download", "/offline", "/ai-app.css", "/ai-app.js",
   "/pwa.js", "/cursor-fx.js", "/manifest.webmanifest",

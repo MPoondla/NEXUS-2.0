@@ -106,9 +106,14 @@
     if (/\.(mp3|wav|ogg|m4a)(\?|#|$)/i.test(url)) return "audio";
     return "video";
   }
-  function play(item) {
+  function play(item, queue) {
     if (typeof window.addMedia === "function") {
       window.addMedia({ url: item.url, title: item.title, kind: kindOf(item.url), saved: true }, true);
+      if (queue && window.NexusMedia) window.NexusMedia.queue(queue.filter(function (r) {
+        return playable(r.url) && r.url !== item.url;
+      }).slice(0, 12).map(function (r) {
+        return { url: r.url, title: r.title, kind: kindOf(r.url), saved: true };
+      }));
     } else {
       var input = document.getElementById("mediaUrl");
       var form = document.getElementById("mediaUrlForm");
@@ -132,34 +137,35 @@
     items = items.slice(0, 18);
     items.sort(function (a, b) { return (a.url === "/promo.mp4" ? -1 : 0) - (b.url === "/promo.mp4" ? -1 : 0); });
     if (!items.length) {
-      grid.innerHTML = "";
-      status.textContent = "No videos came back for “" + query + "”. Try another search, or paste a link above.";
-      return;
+      status.textContent = "No videos came back for “" + query + "”. Try another search, paste a link above, or play the Nexus film:";
+      items = [{ title: "Nexus — search, AI, tools and play in one orbit", url: "/promo.mp4", domain: "nexus", siteName: "Nexus", thumb: "/promo-poster.jpg" }];
     }
     status.textContent = items.length + " videos · tap one to play it here";
     grid.innerHTML = items.map(function (r, i) {
       var id = ytId(r.url);
       var g = GRADS[i % GRADS.length];
       var thumb = r.thumb
-        ? '<img src="' + esc(r.thumb) + '" alt="" loading="lazy">'
+        ? '<img src="' + esc(r.thumb) + '" alt="" loading="lazy" onerror="this.remove()">'
         : id
-        ? '<img src="https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg" alt="" loading="lazy">'
+        ? '<img src="https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg" alt="" loading="lazy" onerror="this.remove()">'
         : '<span class="nx-thumb-fallback">' + esc(r.siteName || r.domain || "Video") + "</span>";
       var initial = esc((r.siteName || r.domain || "N").trim().charAt(0).toUpperCase() || "N");
       return '<button type="button" class="nx-video-card" data-watch-i="' + i + '">' +
         '<span class="nx-video-thumb" style="background:linear-gradient(140deg,' + g[0] + "," + g[1] + ')">' + thumb +
-        '<span class="nx-thumb-play" aria-hidden="true">▶</span></span>' +
+        '<span class="nx-thumb-play" aria-hidden="true">▶</span>' +
+        (r.duration ? '<span class="nx-thumb-duration">' + esc(r.duration) + "</span>" : "") + "</span>" +
         '<span class="nx-video-meta"><span class="nx-video-avatar" style="--g1:' + g[0] + ";--g2:" + g[1] + '">' + initial + "</span>" +
         '<span><span class="nx-video-title">' + esc(r.title || "Untitled video") + "</span>" +
-        '<span class="nx-video-sub">' + esc(r.siteName || r.domain || "") +
-        (r.date ? " · " + esc(r.date) : "") + (playable(r.url) ? " · Plays in Nexus" : " · Opens source") +
+        '<span class="nx-video-sub">' + esc(r.channel || r.siteName || r.domain || "") +
+        (r.snippet ? " · " + esc(r.snippet) : (r.date ? " · " + esc(r.date) : "")) +
+        (playable(r.url) ? " · Plays in Nexus" : " · Opens source") +
         "</span></span></span></button>";
     }).join("");
     grid.querySelectorAll("[data-watch-i]").forEach(function (card) {
       card.addEventListener("click", function () {
         var item = items[Number(card.getAttribute("data-watch-i"))];
         if (!item) return;
-        if (playable(item.url)) play(item);
+        if (playable(item.url)) play(item, items.slice(Number(card.getAttribute("data-watch-i")) + 1));
         else window.open(item.url, "_blank", "noopener");
       });
     });
@@ -173,19 +179,30 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ q: query, type: "videos" })
-    }).then(function (r) { return r.json(); }).then(function (d) {
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+        return d;
+      });
+    }).then(function (d) {
       if (my !== seq) return;
       render(d.results || [], query, seed);
-    }).catch(function () {
+    }).catch(function (err) {
       if (my !== seq) return;
-      status.textContent = "Video search could not load. Paste a link above to play it here.";
+      render([], query, seed);
+      status.textContent = "Video search could not load" +
+        (err && err.message ? " (" + err.message + ")" : "") +
+        ". Paste a link above, tap a category to retry, or play the Nexus film below.";
     });
   }
   var form = document.getElementById("nxWatchSearch");
   if (form) form.addEventListener("submit", function (e) {
     e.preventDefault();
     var q = document.getElementById("nxWatchQuery").value.trim();
-    if (q) load(q);
+    if (q) {
+      document.querySelectorAll("[data-watch-q]").forEach(function (c) { c.classList.remove("active"); });
+      load(q);
+    }
   });
   document.querySelectorAll("[data-watch-q]").forEach(function (chip) {
     chip.addEventListener("click", function () {

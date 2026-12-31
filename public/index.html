@@ -50,7 +50,7 @@
 }
 </script>
 <link rel="stylesheet" href="/clean-home.css?v=20261231-aiapp">
-<link rel="stylesheet" href="/widget-apps.css?v=20261231-widget-apps">
+<link rel="stylesheet" href="/widget-apps.css?v=20261231-watch">
 <link rel="stylesheet" href="/app-windows.css?v=20261231-aiapp"></head>
 <body>
 <script>try{document.body.classList.add("clean-home","president-light");}catch(e){}</script>
@@ -335,7 +335,7 @@
           <div class="media-stage nx-watch-stage" id="mediaStage">
             <video id="mediaVideo" controls playsinline hidden></video>
             <img id="mediaImage" alt="Media image" hidden>
-            <iframe id="mediaFrame" title="Nexus Watch player" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen hidden></iframe>
+            <iframe id="mediaFrame" title="Nexus Watch player" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" hidden></iframe>
             <div class="media-empty nx-watch-empty" id="mediaEmpty">
               <span class="nx-watch-play" aria-hidden="true">▶</span>
               <h2 id="mediaTitle">Watch something great</h2>
@@ -352,7 +352,7 @@
             <button class="btn ghost" id="mediaFs" type="button">Fullscreen</button>
           </div>
           <form id="mediaUrlForm" class="row media-add nx-watch-add">
-            <input id="mediaUrl" type="url" placeholder="Paste a video link — YouTube, Vimeo, MP4, MP3…" aria-label="Media URL">
+            <input id="mediaUrl" type="text" inputmode="url" placeholder="Paste a video link — YouTube, Vimeo, MP4, MP3…" aria-label="Media URL">
             <button class="btn" type="submit">Add &amp; play</button>
           </form>
           <p id="mediaMsg" class="muted small" role="status"></p>
@@ -677,7 +677,7 @@
 </div>
 
 <script src="/embed.js" defer></script>
-<script src="/app.js" defer></script>
+<script src="/app.js?v=20261231-watch" defer></script>
 <script src="/fox-assistant.js" defer></script>
 <script src="/mega-core.js" defer></script>
 <script src="/mega-search.js" defer></script>
@@ -725,7 +725,7 @@
 <script>window.loadQuantum=function(){return Promise.resolve();};</script>
 <script src="/launch.js" defer></script>
 <script src="/clean-home.js?v=20261231-aiapp" defer></script>
-<script src="/widget-apps.js?v=20261231-aiapp" defer></script>
+<script src="/widget-apps.js?v=20261231-watch" defer></script>
 <script src="/app-windows.js?v=20261231-aiapp" defer></script>
 <script src="/pwa.js?v=20261231-aiapp" defer></script>
 <script src="/cursor-fx.js?v=20261231-aiapp" defer></script></body>
