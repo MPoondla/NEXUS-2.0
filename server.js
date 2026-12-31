@@ -244,7 +244,7 @@ const GUEST_FLAGSHIP_API = new Set(["/api/flagship/ai-json", "/api/flagship/reso
   "/api/flagship/wayback", "/api/flagship/wiki", "/api/flagship/geo",
   "/api/flagship/presence", "/api/flagship/ghost", "/api/flagship/ghost/report"]);
 function guestApiAllowed(p) {
-  if (["/api/me", "/api/search", "/api/search-index/status", "/api/reader", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/ai/models", "/api/image", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon", "/api/geocode"].includes(p)) return true;
+  if (["/api/me", "/api/search", "/api/search-index/status", "/api/reader", "/api/suggest", "/api/suggest-opensearch", "/api/suggestions", "/api/ai", "/api/ai/models", "/api/ai/transcribe", "/api/ai/speech", "/api/image", "/api/thoughtmap", "/api/weather", "/api/stocks", "/api/status", "/api/admin/status", "/api/feedback", "/api/launch/beacon", "/api/geocode"].includes(p)) return true;
   if (p.startsWith("/api/messages/")) return true; /* Nexus Messages: own account auth, checked in handler */
   return GUEST_FLAGSHIP_API.has(p);
 }
@@ -2395,7 +2395,7 @@ async function groqChatFull(messages, { model, maxTokens = 900 } = {}) {
     signal: AbortSignal.timeout(60000),
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(data.error?.message || `Groq HTTP ${r.status}`), { status: 502, groqStatus: r.status });
+  if (!r.ok) throw Object.assign(new Error(r.status === 429 ? "Groq rate limit or quota reached. Try again later or use another Nexus AI model." : r.status === 401 || r.status === 403 ? "Groq rejected the request. Check GROQ_API_KEY in Render Environment." : r.status === 404 ? "That Groq model is not available for this API key." : `Groq is temporarily unavailable (HTTP ${r.status}).`), { status: [400,401,403,404,429].includes(r.status) ? r.status : 502, groqStatus: r.status, upstream: clip(data.error?.message || "", 300) });
   return { text: data.choices?.[0]?.message?.content || "", model: data.model || model, usage: data.usage || null, finishReason: data.choices?.[0]?.finish_reason || null };
 }
 async function groqChat(messages, { modelOverride, maxTokens = 900 } = {}) {
@@ -2771,7 +2771,7 @@ async function openaiStream(messages, { model, task = "standard", maxTokens = 90
     for (const line of lines) {
       const s = line.trim(); if (!s.startsWith("data:")) continue;
       const d = s.slice(5).trim(); if (!d || d === "[DONE]") continue;
-      try { const c = JSON.parse(d).choices?.[0]?.delta?.content || ""; if (c) { sent += c.length; onToken(c); } } catch {}
+      try { const raw = JSON.parse(d).choices?.[0]?.delta?.content || ""; const c = typeof raw === "string" ? raw : Array.isArray(raw) ? raw.map((x) => x?.text || "").join("") : ""; if (c) { sent += c.length; onToken(c); } } catch {}
     }
   }
   if (!sent) throw openaiError(502, "empty streaming response");
@@ -3005,9 +3005,11 @@ async function museStream(messages, { model, task = "standard", maxTokens = 900,
     const choice = chunk.choices?.[0];
     if (choice?.finish_reason) finishReason = choice.finish_reason;
     const delta = choice?.delta || {};
-    if (typeof delta.content === "string" && delta.content) {
-      sent += delta.content.length;
-      if (onToken) onToken(delta.content);
+    const deltaText = typeof delta.content === "string" ? delta.content
+      : Array.isArray(delta.content) ? delta.content.map((x) => x?.text || "").join("") : "";
+    if (deltaText) {
+      sent += deltaText.length;
+      if (onToken) onToken(deltaText);
     }
     for (const call of delta.tool_calls || []) {
       const index = Number.isInteger(call.index) ? call.index : toolCalls.size;
@@ -3146,7 +3148,7 @@ async function ollamaChat(messages) {
   return data.message?.content || "";
 }
 const aiNotConfigured = () => Object.assign(new Error("Nexus AI is not configured yet. Add GEMINI_API_KEY, OPENAI_API_KEY, MODEL_API_KEY or GROQ_API_KEY in Render Environment. Search and the rest of Nexus still work."), { status: 503 });
-async function aiRouted(messages, opts = {}) {
+async function aiRoutedOnce(messages, opts = {}) {
   const task = classifyTask(messages, opts.task);
   if (aiMock()) return { text: `[mock ${task}] Nexus AI test reply to: ${clip([...messages].reverse().find((m) => m.role === "user")?.content || "", 120)}`, model: "mock-" + task, task, usage: null, finishReason: "stop" };
   let lastErr;
@@ -3187,11 +3189,20 @@ async function aiRouted(messages, opts = {}) {
   }
   throw lastErr || aiNotConfigured();
 }
+async function aiRouted(messages, opts = {}) {
+  try { return await aiRoutedOnce(messages, opts); }
+  catch (e) {
+    if (!opts.model || opts._fallbackUsed) throw e;
+    console.error("Explicit AI model fallback:", opts.model, e.message);
+    const out = await aiRoutedOnce(messages, { ...opts, model: undefined, tools: undefined, _fallbackUsed: true });
+    return { ...out, fallbackFrom: opts.model, fallbackReason: e.message };
+  }
+}
 async function aiOnce(messages, opts = {}) {
   return (await aiRouted(messages, opts)).text;
 }
 /* stream tokens from the first model in the chain that answers */
-async function streamRouted(messages, { task, model: requestedModel, maxTokens = 900, tools, toolChoice, temperature, onToken, onModel, signal } = {}) {
+async function streamRoutedOnce(messages, { task, model: requestedModel, maxTokens = 900, tools, toolChoice, temperature, onToken, onModel, signal } = {}) {
   const t = classifyTask(messages, task);
   /* Fallback is only honest before the first token: once any content has
      reached the client, restarting on another model would duplicate /
@@ -3364,6 +3375,56 @@ async function superReason(full, send, live) {
   return { text: final.text, models: [plan.model, draft.model, reflect.model, final.model], mode: "super" };
 }
 
+async function streamRouted(messages, opts = {}) {
+  let sent = 0;
+  const onToken = opts.onToken;
+  try {
+    return await streamRoutedOnce(messages, { ...opts, onToken: (c) => { sent += String(c || "").length; if (onToken) onToken(c); } });
+  } catch (e) {
+    if (!opts.model || opts._fallbackUsed || sent > 0 || opts.signal?.aborted) throw e;
+    console.error("Explicit AI stream fallback:", opts.model, e.message);
+    if (opts.onNotice) opts.onNotice(`${opts.model} could not answer (${e.message}) Nexus AI switched to Default.`);
+    const out = await streamRoutedOnce(messages, { ...opts, model: undefined, tools: undefined, _fallbackUsed: true });
+    return { ...out, fallbackFrom: opts.model, fallbackReason: e.message };
+  }
+}
+async function transcribeAudio({ audio, mime = "audio/webm" } = {}) {
+  const b64 = String(audio || "").split(",").pop() || "";
+  const buf = Buffer.from(b64, "base64");
+  if (!buf.length) throw Object.assign(new Error("Record audio first."), { status: 400 });
+  if (buf.length > 5 * 1024 * 1024) throw Object.assign(new Error("Audio too large (5 MB max)."), { status: 413 });
+  const errors = [];
+  if (geminiConfigured()) {
+    try {
+      const modelId = await geminiResolveModel(undefined, "chat", "fast");
+      const data = await geminiJson(`/models/${encodeURIComponent(modelId)}:generateContent`, { method: "POST", timeout: 90000, body: {
+        contents: [{ role: "user", parts: [{ text: "Transcribe this audio exactly. Return only the transcript." }, { inlineData: { mimeType: String(mime).split(";")[0] || "audio/webm", data: b64 } }] }],
+        generationConfig: { temperature: 0, maxOutputTokens: 2048 },
+      }});
+      const text = geminiText(data).trim();
+      if (text) return { text, model: "gemini:" + modelId, provider: "gemini" };
+      errors.push("Gemini returned no transcript");
+    } catch (e) { errors.push(e.message); }
+  }
+  if (env("GROQ_API_KEY")) {
+    try {
+      const form = new FormData();
+      const ext = mime.includes("mp4") ? "mp4" : mime.includes("mpeg") ? "mp3" : mime.includes("wav") ? "wav" : mime.includes("ogg") ? "ogg" : "webm";
+      form.append("file", new Blob([buf], { type: mime }), "audio." + ext);
+      form.append("model", env("GROQ_WHISPER_MODEL") || "whisper-large-v3-turbo");
+      const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${env("GROQ_API_KEY")}` }, body: form, signal: AbortSignal.timeout(90000) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error?.message || `Groq transcription HTTP ${r.status}`);
+      if (data.text) return { text: data.text, model: "groq:whisper", provider: "groq" };
+      errors.push("Groq returned no transcript");
+    } catch (e) { errors.push(e.message); }
+  }
+  if (openaiConfigured()) {
+    try { const out = await openaiTranscribe({ audio, mime }); if (out.text) return { ...out, provider: "openai" }; errors.push("OpenAI returned no transcript"); }
+    catch (e) { errors.push(e.message); }
+  }
+  throw Object.assign(new Error(errors[0] || "Voice transcription is not configured. Add GEMINI_API_KEY, GROQ_API_KEY or OPENAI_API_KEY in Render Environment."), { status: errors.length ? 502 : 503 });
+}
 async function aiStream(req, res, messages, opts = {}) {
   const started = Date.now();
   const persona = PERSONAS[opts.persona] || "";
@@ -3375,8 +3436,6 @@ async function aiStream(req, res, messages, opts = {}) {
   full = memoryContext(full, opts.memory, !opts.guest);
   const live = await withLiveContext(full, !!opts.liveSearch);
   full = live.messages;
-  const modelErr = explicitModelError(opts.model || "");
-  if (modelErr) return json(res, modelErr.status || 400, { error: modelErr.message });
   if (!geminiConfigured() && !openaiConfigured() && !museConfigured() && !env("GROQ_API_KEY") && !env("OLLAMA_URL") && !aiMock()) {
     return json(res, 503, { error: "Nexus AI is not configured yet. Add GEMINI_API_KEY, OPENAI_API_KEY, MODEL_API_KEY or GROQ_API_KEY in Render Environment. Search and the rest of Nexus still work." });
   }
@@ -3397,9 +3456,10 @@ async function aiStream(req, res, messages, opts = {}) {
     const out = await streamRouted(full, {
       task: opts.task, model: opts.model, maxTokens: opts.maxTokens || 900, tools: opts.tools, toolChoice: opts.toolChoice, temperature: opts.temperature, signal,
       onModel: (model, task) => send({ model, task }),
+      onNotice: (notice) => send({ notice }),
       onToken: (c) => send({ content: c }),
     });
-    send({ done: true, model: out.model, provider: out.provider || null, task: out.task, ...(out.toolCalls?.length ? { tool_calls: out.toolCalls } : {}), elapsedMs: Date.now() - started });
+    send({ done: true, model: out.model, provider: out.provider || null, task: out.task, ...(out.fallbackFrom ? { fallbackFrom: out.fallbackFrom } : {}), ...(out.toolCalls?.length ? { tool_calls: out.toolCalls } : {}), elapsedMs: Date.now() - started });
   } catch (e) { if (!signal.aborted) { console.error("AI stream", e.message); send({ error: [400, 404, 429, 503].includes(e.status) ? e.message : "The AI response was interrupted. Please try again." }); } }
   if (!res.destroyed && !res.writableEnded) res.end();
 }
@@ -4292,7 +4352,7 @@ function features() {
     companionOnline: Date.now() - companionSeen < 30000, companion: companionInfo,
     intelligenceModes: ["normal", "mega", "super"], guestMode: guestModeState().enabled,
     messagesSignaling: "websocket", messagesStunConfigured: true, messagesTurnConfigured: turnConfigured(),
-    accountCreation: "unlimited", messagesAccountCreation: "unlimited", signIn: { nexus: "optional-name-only", messages: "username-password", sessionDays: 90, cookie: "lax-first-party" }, messagesGroups: { maxMembers: 50, groupCallMax: 6 },
+    accountCreation: "unlimited", messagesAccountCreation: "unlimited", signIn: { nexus: "optional-name-only", messages: "username-password", sessionDays: 90, cookie: "lax-first-party" }, messagesGroups: { maxMembers: 50, groupCallMax: 6 }, ai: { guestDefault: true, explicitModelFallback: true, streaming: true, images: true, voiceInput: true, voiceOutput: true },
   };
 }
 
@@ -4486,17 +4546,40 @@ const server = http.createServer(async (req, res) => {
       const w = Math.min(1536, Math.max(256, +body.width || 1024)), h = Math.min(1536, Math.max(256, +body.height || 1024));
       imageInFlight.byIp.add(ipKey); imageInFlight.total++;
       try {
-        const r = await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${w}&height=${h}&nologo=true`, { signal: AbortSignal.timeout(90000) });
-        if (!r.ok) throw new Error(`Image service HTTP ${r.status}`);
-        const buf = Buffer.from(await r.arrayBuffer());
-        if (!buf.length) throw new Error("Image service returned an empty image.");
-        if (buf.length > 6 * 1024 * 1024) throw new Error("Image too large.");
-        const type = String(r.headers.get("content-type") || "image/jpeg").split(";")[0];
-        if (!type.startsWith("image/")) throw new Error("Image service did not return an image.");
-        audit("image", (isGuest ? "guest: " : "") + prompt);
-        return json(res, 200, { image: `data:${type};base64,${buf.toString("base64")}`, guest: isGuest });
-      } catch (e) {
-        return json(res, 502, { error: "Free image service failed right now. Try again in a minute. (" + e.message + ")", code: "image_provider_failed" });
+        const errors = [];
+        const aspectRatio = w === h ? "1:1" : w > h ? (w / h >= 1.6 ? "16:9" : "4:3") : (h / w >= 1.6 ? "9:16" : "3:4");
+        if (geminiConfigured()) {
+          try {
+            const out = await geminiImage({ prompt, aspectRatio, imageSize: "1K" });
+            const img = out.images[0];
+            if (img?.dataUrl) { audit("image", (isGuest ? "guest: " : "") + prompt + " [gemini]"); return json(res, 200, { image: img.dataUrl, guest: isGuest, provider: "gemini", model: out.model }); }
+          } catch (e) { errors.push(e.message); console.error("Gemini image fallback:", e.message); }
+        }
+        try {
+          const pw = Math.min(768, w), ph = Math.min(768, h);
+          let r = await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${pw}&height=${ph}`, { signal: AbortSignal.timeout(90000) });
+          if (r.status === 402 || r.status === 429) {
+            const retry = Math.min(50, Math.max(1, Number(r.headers.get("retry-after")) || 46));
+            await new Promise((resolve) => setTimeout(resolve, retry * 1000));
+            r = await fetch(`https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=${pw}&height=${ph}&seed=${Date.now() % 100000}`, { signal: AbortSignal.timeout(90000) });
+          }
+          if (!r.ok) throw new Error(`Image service HTTP ${r.status}`);
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (!buf.length || buf.length > 6 * 1024 * 1024) throw new Error("Image service returned an invalid image.");
+          const type = String(r.headers.get("content-type") || "image/jpeg").split(";")[0];
+          if (!type.startsWith("image/")) throw new Error("Image service did not return an image.");
+          audit("image", (isGuest ? "guest: " : "") + prompt + " [pollinations]");
+          return json(res, 200, { image: `data:${type};base64,${buf.toString("base64")}`, guest: isGuest, provider: "pollinations" });
+        } catch (e) { errors.push(e.message); }
+        if (openaiConfigured()) {
+          try {
+            const size = w === h ? "1024x1024" : w > h ? "1536x1024" : "1024x1536";
+            const out = await openaiImage({ prompt, size });
+            const img = out.images[0];
+            if (img?.dataUrl) { audit("image", (isGuest ? "guest: " : "") + prompt + " [openai]"); return json(res, 200, { image: img.dataUrl, guest: isGuest, provider: "openai", model: out.model }); }
+          } catch (e) { errors.push(e.message); }
+        }
+        return json(res, 502, { error: "Image creation failed right now. " + (errors[0] || "Try again in a minute."), code: "image_provider_failed" });
       } finally { imageInFlight.byIp.delete(ipKey); imageInFlight.total--; }
     }
     /* ---- 🚀 Launch: feedback, beacon, admin analytics/toggle ---- */
@@ -4752,6 +4835,22 @@ const server = http.createServer(async (req, res) => {
         room.links = room.links.slice(-200);
         return json(res, 200, { ok: true });
       }
+    }
+    if (p === "/api/ai/transcribe" && req.method === "POST") {
+      if (rateLimited(req, isGuest ? "guest-ai-transcribe" : "ai-transcribe", isGuest ? 10 : 30, 60000)) return json(res, 429, { error: "Voice rate limit. Wait a minute." });
+      const body = await readJson(req, 8 * 1024 * 1024);
+      try { return json(res, 200, await transcribeAudio({ audio: body.audio, mime: clip(body.mime || "audio/webm", 80) })); }
+      catch (e) { return json(res, e.status || 502, { error: e.message || "Voice transcription failed." }); }
+    }
+    if (p === "/api/ai/speech" && req.method === "POST") {
+      if (rateLimited(req, isGuest ? "guest-ai-speech" : "ai-speech", isGuest ? 10 : 30, 60000)) return json(res, 429, { error: "Voice rate limit. Wait a minute." });
+      const body = await readJson(req, 30000);
+      const input = clip(body.input || body.text || "", 2000).trim();
+      if (!input) return json(res, 400, { error: "Type text to speak." });
+      const errors = [];
+      if (geminiConfigured()) { try { return json(res, 200, await geminiSpeech({ input })); } catch (e) { errors.push(e.message); } }
+      if (openaiConfigured()) { try { return json(res, 200, await openaiSpeech({ input })); } catch (e) { errors.push(e.message); } }
+      return json(res, errors.length ? 502 : 503, { error: errors[0] || "Voice speech is not configured." });
     }
     if (p === "/api/ai" && req.method === "POST") {
       if (rateLimited(req, isGuest ? "guest-ai" : "ai", isGuest ? 10 : 40, 60000)) return json(res, 429, { error: "AI rate limit. Wait a minute." });
