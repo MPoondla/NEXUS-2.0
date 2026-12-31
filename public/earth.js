@@ -253,8 +253,9 @@
       "uniform float uGrid;",
       "varying vec3 vWorld; varying vec3 vView;",
       "void main(){",
-      "  float lat = asin(clamp(vWorld.y, -1.0, 1.0));",
-      "  float lon = atan(vWorld.x, vWorld.z);",
+      "  vec3 world = normalize(vWorld);",
+      "  float lat = asin(clamp(world.y, -1.0, 1.0));",
+      "  float lon = atan(world.x, world.z);",
       "  float u = (lon + 3.14159265) / 6.2831853;",
       "  float s = sin(clamp(lat, -1.4844, 1.4844));",
       "  float v = 0.5 - log((1.0 + s) / (1.0 - s)) / 12.5663706;",
@@ -265,7 +266,7 @@
       "    base = mix(vec3(0.03,0.16,0.42), vec3(0.10,0.42,0.28), smoothstep(0.15, 0.45, n));",
       "  }",
       "  vec3 color = base;",
-      "  float sunDot = dot(normalize(vWorld), normalize(uSun));",
+      "  float sunDot = dot(world, normalize(uSun));",
       "  float dayF = smoothstep(-0.12, 0.25, sunDot);",
       "  if (uNightLayer > 0.5) {",
       "    color = base * 1.9 + vec3(0.01, 0.02, 0.06);",
@@ -322,7 +323,7 @@
         if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error("link");
       } catch (e) { gl = null; return false; }
       /* sphere geometry */
-      var latSeg = 72, lonSeg = 108, verts = [], idx = [];
+      var latSeg = 96, lonSeg = 144, verts = [], idx = [];
       for (var i = 0; i <= latSeg; i++) {
         var lat = 90 - (i / latSeg) * 180;
         for (var j = 0; j <= lonSeg; j++) {
@@ -519,7 +520,7 @@
         b.setAttribute("aria-label", pin.name || fmtCoord(pin.lat, pin.lon));
         if (pin.me && markerStyle === 1) b.innerHTML = '<i class="car blue">🚙</i><span>You are here · tap to change car</span>';
         else if (pin.me && markerStyle === 2) b.innerHTML = '<i class="car red">🚗</i><span>You are here · tap to change car</span>';
-        else if (pin.me && markerStyle === 0) b.innerHTML = '<i class="arrow" style="transform:rotate(' + heading + 'deg)">➤</i><span>You are here · tap to change car</span>';
+        else if (pin.me && markerStyle === 0) b.innerHTML = '<i class="arrow" style="--pin-rot:' + heading + 'deg">➤</i><span>You are here · tap to change car</span>';
         else b.innerHTML = "<i></i><span>" + esc(pin.name || fmtCoord(pin.lat, pin.lon)) + "</span>";
         b.addEventListener("click", function (e) {
           e.stopPropagation();

@@ -28,7 +28,11 @@
   }
   /* ---- sound + notifications ---- */
   let audioCtx = null;
-  function soundOn() { try { return localStorage.getItem("nexus2-messages-sound") !== "off"; } catch { return true; } }
+  function soundOn() {
+    if (typeof progress !== "undefined" && progress?.settings?.sound !== undefined)
+      return progress.settings.sound !== false;
+    try { return localStorage.getItem("nexus2-messages-sound") !== "off"; } catch { return true; }
+  }
   function playDing() {
     if (!soundOn()) return;
     try {
@@ -77,6 +81,546 @@
     return d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
   };
 
+
+  /* ---------------- progress autosave (no matter what, honestly) ----------------
+     Account-scoped local progress survives reloads, browser restarts,
+     app-window close/reopen, PWA relaunch and redeploys on this device.
+     A synced copy also lives on the signed-in account (server storage can
+     reset on Render Free, so the local copy + Export backup are the
+     safety net). Private progress is segregated per account: signing out
+     locks it away from the UI; only the same account restores it. */
+  let progress = null, progressScope = "", progressCache = null;
+  let progressSyncTimer = null, progressCacheTimer = null, queueFlushing = false;
+  let mediaQueueFlushing = false, offlineCachedMode = false, sessionRetryTimer = null;
+  let mediaQueueMeta = []; // IndexedDB-backed unsent media (this device)
+  const PROGRESS_PREFIX = "nexus2-messages-progress-v2:";
+  const CACHE_PREFIX = "nexus2-messages-cache-v2:";
+  const LAST_SCOPE_KEY = "nexus2-messages-last-scope";
+  const convKeyOf = (type, ref) => type === "group" ? "g:" + ref : "u:" + String(ref || "").toLowerCase();
+  function currentConvKey() {
+    return activeGroup ? convKeyOf("group", activeGroup.id)
+      : peer ? convKeyOf("dm", peer.username) : "";
+  }
+  function selectedConvKey() {
+    const s = progress?.selected;
+    return s ? convKeyOf(s.type, s.type === "group" ? s.id : s.username) : "";
+  }
+  function scopeFor(user) { return user ? (user.guest ? "guest:" : "user:") + user.id : ""; }
+  function defaultProgress(user) {
+    return { version: 2, updatedAt: Date.now(),
+      account: user ? { id: user.id, username: user.username,
+        displayName: user.displayName || user.username, guest: !!user.guest } : null,
+      selected: null, threadOpen: false, navView: "contacts",
+      drafts: {}, queue: [], themes: {}, scroll: {}, pins: [], callLog: [],
+      settings: {}, inputs: {} };
+  }
+  function readJsonStorage(key) {
+    try { const v = JSON.parse(localStorage.getItem(key) || "null");
+      return (v && typeof v === "object") ? v : null; } catch { return null; }
+  }
+  function migrateLegacyProgress() {
+    /* Pre-autosave keys were global (shared-browser leak for call log /
+       themes). Claim them into this account once, then remove them. */
+    let changed = false;
+    try {
+      const legacyLog = JSON.parse(localStorage.getItem("nexus2-call-log") || "[]");
+      if (Array.isArray(legacyLog) && legacyLog.length && !progress.callLog.length) {
+        progress.callLog = legacyLog.slice(0, 50); changed = true;
+      }
+      localStorage.removeItem("nexus2-call-log");
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith("nexus2-msg-theme-")) {
+          const conv = k.slice("nexus2-msg-theme-".length);
+          if (/^(u:[a-z0-9_.-]+|g:.+)$/.test(conv) && !(conv in progress.themes))
+            progress.themes[conv] = localStorage.getItem(k) || "glass";
+          localStorage.removeItem(k); changed = true;
+        }
+      }
+      if (progress.settings.sound === undefined) {
+        const v = localStorage.getItem("nexus2-messages-sound");
+        if (v) progress.settings.sound = v !== "off";
+      }
+      if (progress.settings.typingPreview === undefined) {
+        const v = localStorage.getItem("nexus2-messages-typing-preview");
+        if (v) progress.settings.typingPreview = v === "on";
+      }
+    } catch {}
+    return changed;
+  }
+  function loadProgressFor(user) {
+    const scope = scopeFor(user);
+    if (progress && progressScope === scope) {
+      progress.account = defaultProgress(user).account;
+      return progress;
+    }
+    if (progress) persistProgress(true, false);
+    progressScope = scope;
+    const saved = readJsonStorage(PROGRESS_PREFIX + scope);
+    progress = { ...defaultProgress(user), ...(saved || {}) };
+    progress.account = defaultProgress(user).account;
+    for (const k of ["drafts", "themes", "scroll", "settings", "inputs"])
+      if (!progress[k] || typeof progress[k] !== "object" || Array.isArray(progress[k])) progress[k] = {};
+    for (const k of ["queue", "pins", "callLog"])
+      if (!Array.isArray(progress[k])) progress[k] = [];
+    progressCache = readJsonStorage(CACHE_PREFIX + scope) ||
+      { conversations: [], groups: [], threads: {}, cachedAt: 0 };
+    if (!progressCache.threads || typeof progressCache.threads !== "object") progressCache.threads = {};
+    migrateLegacyProgress();
+    try { localStorage.setItem(LAST_SCOPE_KEY, scope); } catch {}
+    persistProgress(true, false);
+    loadMediaQueueMeta().catch(() => {});
+    return progress;
+  }
+  function progressForSync() {
+    if (!progress) return null;
+    const { queue, account, ...rest } = progress; // queue stays on this device
+    /* Keep the sync payload bounded; local copy keeps everything. */
+    const draftEntries = Object.entries(rest.drafts || {})
+      .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0)).slice(0, 80);
+    return { ...rest, drafts: Object.fromEntries(draftEntries) };
+  }
+  function persistProgress(immediate = false, sync = true) {
+    if (!progress || !progressScope) return;
+    progress.updatedAt = Date.now();
+    try { localStorage.setItem(PROGRESS_PREFIX + progressScope, JSON.stringify(progress)); }
+    catch {
+      /* Quota: shed cached thread snapshots first, never drafts/queue. */
+      try {
+        progressCache = { conversations: progressCache?.conversations || [],
+          groups: progressCache?.groups || [], threads: {}, cachedAt: Date.now() };
+        localStorage.removeItem(CACHE_PREFIX + progressScope);
+        localStorage.setItem(PROGRESS_PREFIX + progressScope, JSON.stringify(progress));
+      } catch {}
+    }
+    const note = $("#nxmsgAutosaveNote");
+    if (note) note.textContent = "✓ Progress autosaved on this device" +
+      (me && !me.guest ? " and synced to your account" : "") +
+      " — drafts, chats, settings and unsent messages restore after reloads.";
+    if (sync && me && !me.guest && !offlineCachedMode) scheduleProgressSync(immediate);
+  }
+  function persistCache() {
+    if (!progressScope || !progressCache) return;
+    clearTimeout(progressCacheTimer);
+    progressCacheTimer = setTimeout(() => {
+      progressCache.cachedAt = Date.now();
+      const threadKeys = Object.keys(progressCache.threads || {});
+      if (threadKeys.length > 30)
+        for (const k of threadKeys.slice(0, threadKeys.length - 30)) delete progressCache.threads[k];
+      try { localStorage.setItem(CACHE_PREFIX + progressScope, JSON.stringify(progressCache)); }
+      catch {
+        try { progressCache.threads = {};
+          localStorage.setItem(CACHE_PREFIX + progressScope, JSON.stringify(progressCache)); } catch {}
+      }
+    }, 250);
+  }
+  function scheduleProgressSync(immediate = false) {
+    clearTimeout(progressSyncTimer);
+    progressSyncTimer = setTimeout(() => syncProgressToServer().catch(() => {}),
+      immediate ? 0 : 1200);
+  }
+  function mergeProgressClient(remote) {
+    if (!remote || typeof remote !== "object" || !progress) return;
+    const local = progress;
+    const newer = (remote.updatedAt || 0) >= (local.updatedAt || 0) ? remote : local;
+    const older = newer === remote ? local : remote;
+    const merged = { ...local, selected: newer.selected ?? older.selected,
+      threadOpen: newer.threadOpen, navView: newer.navView || older.navView,
+      drafts: { ...(older.drafts || {}) }, themes: { ...(older.themes || {}), ...(newer.themes || {}) },
+      scroll: { ...(older.scroll || {}) },
+      pins: [...new Set([...(older.pins || []), ...(newer.pins || [])])],
+      settings: { ...(older.settings || {}), ...(newer.settings || {}) },
+      inputs: { ...(older.inputs || {}), ...(newer.inputs || {}) },
+      queue: local.queue, account: local.account,
+      updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0) };
+    for (const [k, v] of Object.entries(newer.drafts || {}))
+      if (!merged.drafts[k] || (v.updatedAt || 0) >= (merged.drafts[k].updatedAt || 0)) merged.drafts[k] = v;
+    for (const [k, v] of Object.entries(newer.scroll || {}))
+      if (!merged.scroll[k] || (v.updatedAt || 0) >= (merged.scroll[k].updatedAt || 0)) merged.scroll[k] = v;
+    const seen = new Set();
+    merged.callLog = [...(newer.callLog || []), ...(older.callLog || [])]
+      .filter((c) => { const k = c.at + ":" + c.name + ":" + c.dir;
+        if (seen.has(k)) return false; seen.add(k); return true; })
+      .sort((a, b) => b.at - a.at).slice(0, 50);
+    progress = merged;
+  }
+  async function syncProgressToServer() {
+    if (!me || me.guest || offlineCachedMode || !progress) return;
+    const d = await api("/api/messages/progress", { progress: progressForSync() });
+    if (d.progress) { mergeProgressClient(d.progress); persistProgress(true, false); }
+  }
+  function saveDraftForCurrent() {
+    if (!progress) return;
+    const key = currentConvKey();
+    if (!key) return;
+    const text = els.input.value;
+    if (text || replyToMsg) {
+      progress.drafts[key] = { text: text.slice(0, 2000),
+        burnSeconds: Number($("#nxmsgBurn").value || 0),
+        replyToId: replyToMsg?.id || null,
+        replyText: replyToMsg ? ((replyToMsg.from?.displayName || replyToMsg.from?.username ||
+          (replyToMsg.fromMe ? "You" : "")) + ": " +
+          (replyToMsg.text || (replyToMsg.media ? "📎 " + replyToMsg.media.kind : ""))) : "",
+        updatedAt: Date.now() };
+    } else delete progress.drafts[key];
+    persistProgress();
+  }
+  function restoreDraftForCurrent() {
+    if (!progress) return;
+    const draft = progress.drafts[currentConvKey()];
+    els.input.value = draft?.text || "";
+    els.input.style.height = "auto";
+    els.input.style.height = Math.min(140, els.input.scrollHeight) + "px";
+    $("#nxmsgBurn").value = String(draft?.burnSeconds || 0);
+    replyToMsg = draft?.replyToId
+      ? (messages.find((m) => m.id === draft.replyToId) ||
+         { id: draft.replyToId, text: draft.replyText || "", fromMe: false })
+      : null;
+    $("#nxmsgReplyBar").hidden = !replyToMsg;
+    if (replyToMsg) $("#nxmsgReplyText").textContent = "↩ " +
+      (draft.replyText || replyToMsg.text || "Reply").slice(0, 140);
+  }
+  function clearDraftFor(key) {
+    if (!progress || !key) return;
+    delete progress.drafts[key];
+    if (key === currentConvKey()) {
+      els.input.value = ""; els.input.style.height = "auto";
+      replyToMsg = null; $("#nxmsgReplyBar").hidden = true;
+    }
+    persistProgress();
+  }
+  function saveScrollForCurrent() {
+    if (!progress) return;
+    const key = currentConvKey();
+    if (!key || els.thread.hidden) return;
+    const el = els.messages;
+    progress.scroll[key] = { top: el.scrollTop,
+      atBottom: el.scrollHeight - el.scrollTop - el.clientHeight < 90,
+      updatedAt: Date.now() };
+    persistProgress();
+  }
+  function cacheConversations() {
+    if (!progressCache) return;
+    progressCache.conversations = conversations.slice(0, 100);
+    progressCache.groups = groupList.slice(0, 100);
+    persistCache();
+  }
+  function cacheCurrentThread() {
+    if (!progressCache) return;
+    const key = currentConvKey();
+    if (!key) return;
+    progressCache.threads[key] = {
+      peer: peer ? { ...peer } : null,
+      group: activeGroup ? { ...activeGroup } : null,
+      blocked, updatedAt: Date.now(),
+      messages: messages.filter((m) => !m.queued).slice(-120),
+    };
+    persistCache();
+  }
+  function queuedFor(key) {
+    const textItems = (progress?.queue || []).filter((q) => q.targetKey === key);
+    const mediaItems = mediaQueueMeta.filter((q) => q.scope === progressScope && q.targetKey === key);
+    return [...textItems, ...mediaItems].sort((a, b) => a.createdAt - b.createdAt);
+  }
+  function queuedMessageView(q) {
+    return { id: "tmp-" + q.clientId, clientId: q.clientId, fromMe: true,
+      text: q.text || q.caption || (q.kind === "media" ? "📎 " + (q.name || "file") : ""),
+      at: q.createdAt, readAt: null, queued: true, queueKind: q.kind,
+      queueStatus: q.status || "queued", queueError: q.lastError || "",
+      fogNote: q.kind === "fog" };
+  }
+  function syncQueuedBubbles() {
+    const key = currentConvKey();
+    if (!key) return;
+    const queued = queuedFor(key);
+    const queuedIds = new Set(queued.map((q) => q.clientId));
+    messages = messages.filter((m) => !m.queued || queuedIds.has(m.clientId));
+    for (const q of queued)
+      if (!messages.some((m) => m.clientId === q.clientId || m.id === "tmp-" + q.clientId))
+        messages.push(queuedMessageView(q));
+    messages.sort((a, b) => a.at - b.at);
+  }
+  function enqueueText(targetKey, text, opts = {}) {
+    const clientId = opts.clientId ||
+      Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    const item = { clientId, kind: opts.fogNote ? "fog" : "text", targetKey,
+      text: String(text).slice(0, 2000), burnSeconds: Number(opts.burnSeconds || 0),
+      replyToId: opts.replyToId || null, createdAt: Date.now(),
+      attempts: 0, status: "queued", lastError: "", nextRetryAt: 0 };
+    progress.queue.push(item);
+    persistProgress(true);
+    if (targetKey === currentConvKey()) { syncQueuedBubbles(); renderMessages(); }
+    renderConversations();
+    flushQueue().catch(() => {});
+    return item;
+  }
+  async function flushQueue(force = false) {
+    if (queueFlushing || !me || !progress?.queue?.length) return;
+    queueFlushing = true;
+    try {
+      for (const item of [...progress.queue]) {
+        if (!force && item.nextRetryAt && item.nextRetryAt > Date.now()) continue;
+        item.status = "sending"; persistProgress(true, false);
+        if (item.targetKey === currentConvKey()) { syncQueuedBubbles(); renderMessages(); }
+        try {
+          const isGroup = item.targetKey.startsWith("g:");
+          const d = isGroup
+            ? await api("/api/messages/group/send", { groupId: item.targetKey.slice(2),
+                text: item.text, clientId: item.clientId, burnSeconds: item.burnSeconds,
+                replyToId: item.replyToId, fogNote: item.kind === "fog" })
+            : await api("/api/messages/send", { to: item.targetKey.slice(2),
+                text: item.text, clientId: item.clientId, burnSeconds: item.burnSeconds,
+                replyToId: item.replyToId, fogNote: item.kind === "fog" });
+          progress.queue = progress.queue.filter((q) => q.clientId !== item.clientId);
+          offlineCachedMode = false;
+          if (item.targetKey === currentConvKey()) {
+            messages = messages.filter((m) => m.clientId !== item.clientId);
+            if (!messages.some((m) => m.id === d.message.id)) messages.push(d.message);
+            messages.sort((a, b) => a.at - b.at);
+            renderMessages(); cacheCurrentThread();
+          }
+          persistProgress(true);
+          loadConversations();
+        } catch (err) {
+          item.attempts = (item.attempts || 0) + 1;
+          item.status = "queued";
+          item.lastError = err.message;
+          item.nextRetryAt = Date.now() + Math.min(60000, 3000 * 2 ** Math.min(4, item.attempts));
+          persistProgress(true, false);
+          if (item.targetKey === currentConvKey()) { syncQueuedBubbles(); renderMessages(); }
+          renderConversations();
+          break; // likely offline / host waking: retry on reconnect
+        }
+      }
+    } finally { queueFlushing = false; }
+  }
+  /* Unsent media blobs live in IndexedDB (localStorage cannot hold files). */
+  function mediaDb() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) return reject(new Error("IndexedDB unavailable"));
+      const req = indexedDB.open("nexus-messages-progress", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("mediaQueue", { keyPath: "clientId" });
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function idbMedia(op, value) {
+    const db = await mediaDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("mediaQueue", op === "getAll" ? "readonly" : "readwrite");
+      const store = tx.objectStore("mediaQueue");
+      const req = op === "put" ? store.put(value)
+        : op === "delete" ? store.delete(value) : store.getAll();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+      tx.oncomplete = () => db.close();
+    });
+  }
+  async function loadMediaQueueMeta() {
+    try {
+      const all = await idbMedia("getAll");
+      mediaQueueMeta = (all || []).filter((q) => q.scope === progressScope)
+        .map(({ blob, ...meta }) => meta);
+      if (currentConvKey()) { syncQueuedBubbles(); renderMessages(); }
+      renderConversations();
+      flushMediaQueue().catch(() => {});
+    } catch { mediaQueueMeta = []; }
+  }
+  async function flushMediaQueue(force = false) {
+    if (mediaQueueFlushing || !me || !mediaQueueMeta.length) return;
+    mediaQueueFlushing = true;
+    try {
+      const all = await idbMedia("getAll").catch(() => []);
+      for (const item of (all || []).filter((q) => q.scope === progressScope)) {
+        if (!force && item.nextRetryAt && item.nextRetryAt > Date.now()) continue;
+        try {
+          const dataBase64 = await new Promise((resolve, reject) => {
+            const r = new FileReader();
+            r.onload = () => resolve(String(r.result).split(",")[1] || "");
+            r.onerror = reject; r.readAsDataURL(item.blob);
+          });
+          const isGroup = item.targetKey.startsWith("g:");
+          const d = await api("/api/messages/media", {
+            ...(isGroup ? { groupId: item.targetKey.slice(2) } : { to: item.targetKey.slice(2) }),
+            clientId: item.clientId, name: item.name, mime: item.mime, dataBase64,
+            duration: item.duration || null, transcript: item.transcript || null,
+            fog: !!item.fog, burnSeconds: item.burnSeconds || 0, text: item.caption || "" });
+          await idbMedia("delete", item.clientId);
+          mediaQueueMeta = mediaQueueMeta.filter((q) => q.clientId !== item.clientId);
+          offlineCachedMode = false;
+          if (item.targetKey === currentConvKey()) {
+            messages = messages.filter((m) => m.clientId !== item.clientId);
+            if (!messages.some((m) => m.id === d.message.id)) messages.push(d.message);
+            renderMessages(); cacheCurrentThread();
+          }
+          loadConversations();
+        } catch (err) {
+          item.attempts = (item.attempts || 0) + 1;
+          item.lastError = err.message;
+          item.nextRetryAt = Date.now() + Math.min(60000, 3000 * 2 ** Math.min(4, item.attempts));
+          await idbMedia("put", item).catch(() => {});
+          await loadMediaQueueMeta().catch(() => {});
+          break;
+        }
+      }
+    } finally { mediaQueueFlushing = false; }
+  }
+  function safeMessagesTarget() {
+    const params = new URLSearchParams(location.search);
+    const raw = params.get("returnTo") || params.get("next") || "";
+    let target = "";
+    if (/^\/messages(?=[/?#]|$)/.test(raw) && !raw.includes("\\")) target = raw;
+    else if (params.get("with")) target = "/messages?with=" + encodeURIComponent(params.get("with"));
+    else if (params.get("group")) target = "/messages?group=" + encodeURIComponent(params.get("group"));
+    else if (params.get("join")) target = "/messages?join=" + encodeURIComponent(params.get("join"));
+    return target || "/messages";
+  }
+  function clearPrivateUi() {
+    peer = null; activeGroup = null; blocked = false;
+    conversations = []; groupList = []; messages = []; replyToMsg = null;
+    els.input.value = ""; els.search.value = ""; els.results.innerHTML = "";
+    els.convs.innerHTML = ""; els.messages.innerHTML = "";
+    els.thread.hidden = true; els.empty.hidden = false;
+    els.root.classList.remove("thread-open");
+    const log = $("#nxmsgCallLog"); if (log) log.innerHTML = "";
+  }
+  function applyProgressToUi() {
+    if (!progress) return;
+    syncSettingsToggles();
+    const inputs = progress.inputs || {};
+    if (inputs.search) els.search.value = inputs.search;
+    const setVal = (sel, v) => { const el = $(sel); if (el && v) el.value = v; };
+    setVal("#nxmsgMsgSearch", inputs.messageSearch);
+    setVal("#nxmsgKeypadDisplay", inputs.keypad);
+    setVal("#nxmsgGroupName", inputs.groupName);
+    setVal("#nxmsgGroupMembers", inputs.groupMembers);
+    setVal("#nxmsgJoinCode", inputs.joinCode);
+    setNavView(progress.navView || "contacts", false);
+  }
+  async function enterMessages(user, serverProgress, opts = {}) {
+    const scope = scopeFor(user);
+    if (me && progressScope && progressScope !== scope) {
+      saveDraftForCurrent(); saveScrollForCurrent(); persistProgress(true, false);
+      stopRealtime(); clearPrivateUi();
+    }
+    me = user; offlineCachedMode = !!opts.offlineCached;
+    loadProgressFor(user);
+    if (serverProgress) mergeProgressClient(serverProgress);
+    applyProgressToUi();
+    const target = opts.target || safeMessagesTarget();
+    try { history.replaceState(null, "", target); } catch {}
+    await showInbox({ target });
+    persistProgress(true);
+    flushQueue().catch(() => {});
+    flushMediaQueue().catch(() => {});
+  }
+  function exportProgressBackup() {
+    if (!me || !progress) { toast("Sign in first, then export your backup."); return; }
+    const finish = (serverExport) => {
+      const backup = { app: "Nexus Messages backup", version: 2,
+        exportedAt: new Date().toISOString(),
+        account: { username: me.username, displayName: me.displayName, guest: !!me.guest },
+        progress: { ...progress, queue: progress.queue },
+        cache: progressCache, server: serverExport || null,
+        note: "Contains your drafts/unsent queue/settings and cached conversations. No password. Keep it private." };
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "nexus-messages-backup-" + me.username + ".json";
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast("Backup exported — keep that file private");
+    };
+    if (me.guest || offlineCachedMode) finish(null);
+    else api("/api/messages/export").then(finish).catch(() => finish(null));
+  }
+  async function importProgressBackup(file) {
+    if (!me || !progress || !file) return;
+    try {
+      const backup = JSON.parse(await file.text());
+      const imported = backup.progress || backup;
+      if (!imported || typeof imported !== "object") throw new Error("That file is not a Nexus Messages backup.");
+      if (backup.account?.username && backup.account.username !== me.username &&
+          !confirm("This backup is for @" + backup.account.username +
+            ", but you are signed in as @" + me.username + ". Import it anyway?"))
+        return;
+      mergeProgressClient(imported);
+      if (Array.isArray(imported.queue)) {
+        const have = new Set(progress.queue.map((q) => q.clientId));
+        for (const q of imported.queue)
+          if (q?.clientId && !have.has(q.clientId)) progress.queue.push(q);
+      }
+      if (backup.cache?.threads) {
+        progressCache = backup.cache;
+        persistCache();
+      }
+      applyProgressToUi(); persistProgress(true);
+      await loadConversations();
+      const sel = progress.selected;
+      if (sel?.type === "group") openGroup(sel.id);
+      else if (sel?.type === "dm") openConversation(sel.username);
+      flushQueue(true).catch(() => {});
+      toast("Backup imported ✓ Progress restored");
+    } catch (err) { toast(err.message || "Could not import that backup."); }
+  }
+  $("#nxmsgExportBtn")?.addEventListener("click", exportProgressBackup);
+  $("#nxmsgImportBtn")?.addEventListener("click", () => $("#nxmsgImportFile")?.click());
+  $("#nxmsgImportFile")?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0]; e.target.value = "";
+    if (file) importProgressBackup(file);
+  });
+  $("#nxmsgPinBtn")?.addEventListener("click", () => {
+    const key = currentConvKey();
+    if (!key || !progress) return;
+    progress.pins = progress.pins.includes(key)
+      ? progress.pins.filter((k) => k !== key) : [key, ...progress.pins];
+    persistProgress(); renderPeer(); renderConversations();
+    toast(progress.pins.includes(key) ? "📌 Pinned to the top" : "Unpinned");
+  });
+  els.messages.addEventListener("scroll", () => {
+    clearTimeout(saveScrollForCurrent._t);
+    saveScrollForCurrent._t = setTimeout(saveScrollForCurrent, 200);
+  }, { passive: true });
+  for (const [sel, key] of [["#nxmsgSearch", "search"], ["#nxmsgMsgSearch", "messageSearch"],
+      ["#nxmsgKeypadDisplay", "keypad"], ["#nxmsgGroupName", "groupName"],
+      ["#nxmsgGroupMembers", "groupMembers"], ["#nxmsgJoinCode", "joinCode"]]) {
+    $(sel)?.addEventListener("input", (e) => {
+      if (!progress) return;
+      progress.inputs[key] = e.target.value.slice(0, 300);
+      persistProgress();
+    });
+  }
+  window.addEventListener("pagehide", () => {
+    saveDraftForCurrent(); saveScrollForCurrent(); persistProgress(true, false);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { saveDraftForCurrent(); saveScrollForCurrent(); persistProgress(true, false); }
+    else { flushQueue().catch(() => {}); flushMediaQueue().catch(() => {}); }
+  });
+  window.addEventListener("online", () => {
+    toast("Back online — sending anything queued…");
+    if (offlineCachedMode) checkSession().catch(() => {});
+    flushQueue(true).catch(() => {}); flushMediaQueue(true).catch(() => {});
+    loadConversations(); scheduleProgressSync(true);
+  });
+  window.addEventListener("offline", () => {
+    saveDraftForCurrent(); persistProgress(true, false);
+    toast("Offline — drafts and unsent messages are saved on this device");
+  });
+  setInterval(() => { flushQueue().catch(() => {}); flushMediaQueue().catch(() => {}); }, 15000);
+  async function checkSession() {
+    const d = await api("/api/messages/me");
+    if (d.user) {
+      if (offlineCachedMode || !me || scopeFor(d.user) !== progressScope)
+        await enterMessages(d.user, d.progress);
+      else offlineCachedMode = false;
+    } else if (offlineCachedMode) {
+      offlineCachedMode = false; me = null; stopRealtime(); clearPrivateUi(); showAuth();
+      toast("Your Nexus Messages session ended. Sign in again — saved progress will restore.");
+    }
+    return d;
+  }
+
+
   /* ---------------- auth ---------------- */
   function setAuthMode(mode) {
     authMode = mode;
@@ -114,17 +658,27 @@
          bounce back to sign-in on reload. */
       const check = await api("/api/messages/me").catch(() => ({}));
       if (!check.user) throw new Error("Signed in, but your browser did not keep the Nexus cookie. Allow cookies for this site (or turn off private/incognito), then sign in again.");
-      me = check.user || data.user;
-      try { localStorage.setItem("nexus2-messages-username", me.username); } catch {}
-      showInbox();
-      toast("Signed in as @" + me.username);
+      const signedInUser = check.user || data.user;
+      try { localStorage.setItem("nexus2-messages-username", signedInUser.username); } catch {}
+      /* Straight to the Messages inbox (restoring saved progress), never
+         back to the homepage/auth screen. Safe /messages return targets
+         (with/group/join) are preserved; anything else is ignored. */
+      await enterMessages(signedInUser, check.progress || data.progress);
+      toast("Signed in as @" + signedInUser.username + " — progress restored ✓");
     } catch (err) { errEl.textContent = err.message; }
     finally { btn.disabled = false; setAuthMode(authMode); }
   });
   $("#nxmsgLogoutBtn").addEventListener("click", async () => {
-    endCall(false);
+    endCall(false); endGroupCall(false);
+    /* Save everything first; scoped progress stays locked on this device
+       and only this same account can restore it after signing back in. */
+    saveDraftForCurrent(); saveScrollForCurrent(); persistProgress(true, false);
+    await Promise.race([syncProgressToServer().catch(() => {}),
+      new Promise((r) => setTimeout(r, 1500))]);
     await api("/api/messages/logout", {}).catch(() => {});
-    me = null; peer = null; activeGroup = null; endGroupCall(false); stopRealtime(); showAuth();
+    try { localStorage.removeItem(LAST_SCOPE_KEY); } catch {}
+    me = null; offlineCachedMode = false; stopRealtime(); clearPrivateUi(); showAuth();
+    toast("Signed out. Your saved progress will restore when you sign back in.");
   });
   $("#nxmsgSettingsBtn").addEventListener("click", () => {
     const el = $("#nxmsgSettings"); el.hidden = !el.hidden;
@@ -133,7 +687,9 @@
   $("#nxmsgDiscoverToggle").addEventListener("change", async (e) => {
     try {
       const d = await api("/api/messages/settings", { discoverable: e.target.checked });
-      me = d.user; toast(e.target.checked ? "People can find you by username" : "Hidden from username search");
+      me = d.user;
+      if (progress) { progress.settings.discoverable = e.target.checked; persistProgress(); }
+      toast(e.target.checked ? "People can find you by username" : "Hidden from username search");
     } catch (err) { toast(err.message); }
   });
 
@@ -143,17 +699,25 @@
     els.thread.hidden = true; els.empty.hidden = false;
     els.root.classList.remove("thread-open");
   }
-  function showInbox() {
+  async function showInbox(opts = {}) {
     els.auth.hidden = true; els.inbox.hidden = false;
     $("#nxmsgBottomNav").hidden = false;
     $("#nxmsgMyAvatar").textContent = initial(me);
     $("#nxmsgMyName").textContent = me.displayName || me.username;
     $("#nxmsgMyHandle").textContent = me.guest ? "guest" : "@" + me.username;
+    if (progress) setNavView(progress.navView || "contacts", false);
     startRealtime();
-    loadConversations();
-    const params = new URLSearchParams(location.search);
-    if (params.get("group")) openGroup(params.get("group"));
-    else if (params.get("with")) openConversation(params.get("with"));
+    await loadConversations();
+    const target = opts.target || safeMessagesTarget();
+    const params = new URLSearchParams(target.split("?")[1] || "");
+    if (params.get("group")) await openGroup(params.get("group"));
+    else if (params.get("with")) await openConversation(params.get("with"));
+    else if (!params.get("join") && progress?.selected && (progress.threadOpen ||
+        !window.matchMedia("(max-width: 820px)").matches)) {
+      /* Restore the exact conversation/room/group left open. */
+      if (progress.selected.type === "group") await openGroup(progress.selected.id);
+      else await openConversation(progress.selected.username);
+    } else renderConversations();
   }
 
   /* ---------------- conversations ---------------- */
@@ -163,32 +727,54 @@
       const d = await api("/api/messages/conversations");
       conversations = d.conversations || [];
       groupList = d.groups || [];
+      offlineCachedMode = false;
+      cacheConversations();
       renderConversations();
-    } catch (err) { if (/sign in/i.test(err.message)) showAuth(); }
+    } catch (err) {
+      if (/sign in/i.test(err.message) && !offlineCachedMode) { showAuth(); return; }
+      /* Offline / host waking: restore the cached inbox for this account. */
+      conversations = progressCache?.conversations || conversations;
+      groupList = progressCache?.groups || groupList;
+      renderConversations();
+    }
   }
   function renderConversations() {
     els.convs.innerHTML = (conversations.length || groupList.length) ? "" :
       '<p class="nxmsg-note">No conversations yet. Search a Nexus username, or create a group chat.</p>';
-    for (const c of groupList) {
+    const pinRank = (key) => { const i = (progress?.pins || []).indexOf(key);
+      return i < 0 ? 9999 : i; };
+    const draftNote = (key) => progress?.drafts?.[key]?.text
+      ? "✏️ Draft: " + progress.drafts[key].text : "";
+    const queuedNote = (key) => queuedFor(key).length
+      ? "🕐 " + queuedFor(key).length + " unsent saved" : "";
+    const sortedGroups = [...groupList].sort((a, b) =>
+      pinRank(convKeyOf("group", a.group.id)) - pinRank(convKeyOf("group", b.group.id)));
+    const sortedConvs = [...conversations].sort((a, b) =>
+      pinRank(convKeyOf("dm", a.user.username)) - pinRank(convKeyOf("dm", b.user.username)));
+    for (const c of sortedGroups) {
+      const key = convKeyOf("group", c.group.id);
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "nxmsg-conv" + (activeGroup && activeGroup.id === c.group.id ? " on" : "");
+      b.className = "nxmsg-conv" + (key === (currentConvKey() || selectedConvKey()) ? " on" : "");
       b.innerHTML = `<span class="nxmsg-avatar nxmsg-group-avatar">👥</span>
-        <span class="nxmsg-conv-meta"><strong>${esc(c.group.name)}</strong>
-        <small>${c.typingUsers?.length ? esc(c.typingUsers.join(", ")) + " typing…" :
+        <span class="nxmsg-conv-meta"><strong>${progress?.pins?.includes(key) ? "📌 " : ""}${esc(c.group.name)}</strong>
+        <small>${esc(queuedNote(key) || draftNote(key)) ||
+          (c.typingUsers?.length ? esc(c.typingUsers.join(", ")) + " typing…" :
           esc((c.lastMessage?.fromMe ? "You: " : "") + (c.lastMessage?.text ||
-            c.group.memberCount + " people"))}</small></span>
+            c.group.memberCount + " people")))}</small></span>
         ${c.unread ? `<span class="nxmsg-badge">${c.unread}</span>` : ""}`;
       b.addEventListener("click", () => openGroup(c.group.id));
       els.convs.appendChild(b);
     }
-    for (const c of conversations) {
+    for (const c of sortedConvs) {
+      const key = convKeyOf("dm", c.user.username);
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "nxmsg-conv" + (!activeGroup && peer && peer.id === c.user.id ? " on" : "");
+      b.className = "nxmsg-conv" + (key === (currentConvKey() || selectedConvKey()) ? " on" : "");
       b.innerHTML = `<span class="nxmsg-avatar">${esc(initial(c.user))}</span>
-        <span class="nxmsg-conv-meta"><strong>${esc(c.user.displayName || c.user.username)}</strong>
-        <small>${c.typing ? "typing…" : esc((c.lastMessage?.fromMe ? "You: " : "") + (c.lastMessage?.text || "@" + c.user.username))}</small></span>
+        <span class="nxmsg-conv-meta"><strong>${progress?.pins?.includes(key) ? "📌 " : ""}${esc(c.user.displayName || c.user.username)}</strong>
+        <small>${esc(queuedNote(key) || draftNote(key)) ||
+          (c.typing ? "typing…" : esc((c.lastMessage?.fromMe ? "You: " : "") + (c.lastMessage?.text || "@" + c.user.username)))}</small></span>
         <span class="nxmsg-dot${c.user.online ? " on" : ""}" title="${c.user.online ? "Online" : "Offline"}"></span>
         ${c.unread ? `<span class="nxmsg-badge">${c.unread}</span>` : ""}`;
       b.addEventListener("click", () => openConversation(c.user.username));
@@ -222,31 +808,78 @@
   });
 
   async function openConversation(ref) {
+    saveDraftForCurrent(); saveScrollForCurrent();
+    const key = convKeyOf("dm", ref);
     try {
       const d = await api("/api/messages/conversation?with=" + encodeURIComponent(ref));
       peer = d.user; activeGroup = null; blocked = !!d.blocked; messages = d.messages || [];
+      offlineCachedMode = false;
       $("#nxmsgGroupInfo").hidden = true;
       els.empty.hidden = true; els.thread.hidden = false;
       els.root.classList.add("thread-open");
-      renderPeer(); renderMessages(); renderConversations();
+      if (progress) { progress.selected = { type: "dm", username: peer.username };
+        progress.threadOpen = true; persistProgress(); }
+      syncQueuedBubbles();
+      renderPeer(); renderMessages({ restoreScroll: true }); renderConversations();
+      restoreDraftForCurrent(); cacheCurrentThread();
       if (d.typing) showPeerTyping();
-      markRead();
+      markRead(); flushQueue().catch(() => {}); flushMediaQueue().catch(() => {});
       els.input.focus();
-    } catch (err) { toast(err.message); }
+    } catch (err) {
+      const cached = progressCache?.threads?.[key];
+      const conv = conversations.find((c) => c.user.username === String(ref).toLowerCase());
+      if (cached?.peer || conv?.user) {
+        peer = cached?.peer || conv.user; activeGroup = null;
+        blocked = !!cached?.blocked; messages = cached?.messages || [];
+        els.empty.hidden = true; els.thread.hidden = false;
+        els.root.classList.add("thread-open");
+        if (progress) { progress.selected = { type: "dm", username: peer.username };
+          progress.threadOpen = true; persistProgress(); }
+        syncQueuedBubbles();
+        renderPeer(); renderMessages({ restoreScroll: true }); renderConversations();
+        restoreDraftForCurrent();
+        toast("Offline — showing your saved copy. Drafts/unsent messages are kept.");
+      } else toast(err.message);
+    }
   }
   async function openGroup(groupId) {
+    saveDraftForCurrent(); saveScrollForCurrent();
+    const key = convKeyOf("group", groupId);
     try {
       const d = await api("/api/messages/group?id=" + encodeURIComponent(groupId));
       activeGroup = d.group; peer = null; blocked = false; messages = d.messages || [];
+      offlineCachedMode = false;
       els.empty.hidden = true; els.thread.hidden = false;
       els.root.classList.add("thread-open");
-      renderPeer(); renderMessages(); renderConversations(); renderGroupInfo();
+      if (progress) { progress.selected = { type: "group", id: activeGroup.id };
+        progress.threadOpen = true; persistProgress(); }
+      syncQueuedBubbles();
+      renderPeer(); renderMessages({ restoreScroll: true }); renderConversations(); renderGroupInfo();
+      restoreDraftForCurrent(); cacheCurrentThread();
       if (d.typingUsers?.length) showGroupTyping(d.typingUsers);
-      markRead();
+      markRead(); flushQueue().catch(() => {}); flushMediaQueue().catch(() => {});
       els.input.focus();
-    } catch (err) { toast(err.message); }
+    } catch (err) {
+      const cached = progressCache?.threads?.[key];
+      const conv = groupList.find((c) => c.group.id === groupId);
+      if (cached?.group || conv?.group) {
+        activeGroup = cached?.group || conv.group; peer = null; blocked = false;
+        messages = cached?.messages || [];
+        els.empty.hidden = true; els.thread.hidden = false;
+        els.root.classList.add("thread-open");
+        if (progress) { progress.selected = { type: "group", id: activeGroup.id };
+          progress.threadOpen = true; persistProgress(); }
+        syncQueuedBubbles();
+        renderPeer(); renderMessages({ restoreScroll: true }); renderConversations(); renderGroupInfo();
+        restoreDraftForCurrent();
+        toast("Offline — showing your saved copy. Drafts/unsent messages are kept.");
+      } else toast(err.message);
+    }
   }
   function renderPeer() {
+    const pinBtn = $("#nxmsgPinBtn");
+    if (pinBtn) pinBtn.textContent =
+      progress?.pins?.includes(currentConvKey()) ? "📌 Pinned" : "📌 Pin";
     if (activeGroup) {
       $("#nxmsgPeerAvatar").textContent = "👥";
       $("#nxmsgPeerAvatar").classList.add("nxmsg-group-avatar");
@@ -279,10 +912,10 @@
     $("#nxmsgReplyText").textContent = "↩ " +
       ((m.from?.displayName || m.from?.username || (m.fromMe ? "You" : "")) + ": " +
       (m.text || (m.media ? "📎 " + m.media.kind : ""))).slice(0, 140);
-    els.input.focus();
+    els.input.focus(); saveDraftForCurrent();
   }
   $("#nxmsgReplyCancel").addEventListener("click", () => {
-    replyToMsg = null; $("#nxmsgReplyBar").hidden = true;
+    replyToMsg = null; $("#nxmsgReplyBar").hidden = true; saveDraftForCurrent();
   });
   function linkify(text) {
     return esc(text).replace(/(https?:\/\/[^\s<]+)/g,
@@ -391,7 +1024,11 @@
     canvas.addEventListener("pointerup", stop);
     canvas.addEventListener("pointercancel", stop);
   }
-  function renderMessages() {
+  function renderMessages(opts = {}) {
+    const prevKey = renderMessages._key, key = currentConvKey();
+    const wasNearBottom = els.messages.scrollHeight -
+      els.messages.scrollTop - els.messages.clientHeight < 140;
+    const prevTop = els.messages.scrollTop;
     els.messages.innerHTML = "";
     let lastDay = "";
     for (const m of messages) {
@@ -443,11 +1080,26 @@
         inner += `<a class="nxmsg-file" href="${esc(m.media.url)}" download>📎 ${esc(m.media.name)} <small>${Math.max(1, Math.round(m.media.size / 1024))} KB</small></a>`;
       if (m.media?.transcript) inner += `<small>📝 ${esc(m.media.transcript)}</small>`;
       if (m.text && !m.fogNote) inner += linkify(m.text) + embedHtml(m.text);
-      const readLabel = m.fromMe
+      const readLabel = m.queued
+        ? (m.queueStatus === "sending" ? " · Sending…"
+           : " · 🕐 Unsent — saved, will retry")
+        : m.fromMe
         ? (activeGroup ? (m.readCount ? " · Read by " + m.readCount : " · Sent")
                        : (m.readAt ? " · Read" : " · Sent")) : "";
       const burnLabel = m.expiresAt ? ` <span class="nxmsg-burn">🔥 burns ${new Date(m.expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>` : "";
       b.innerHTML = inner + `<small>${timeLabel(m.at)}${readLabel}${burnLabel}</small>`;
+      if (m.queued) {
+        b.classList.add("nxmsg-queued");
+        const retry = document.createElement("button");
+        retry.type = "button"; retry.className = "nxmsg-retry";
+        retry.textContent = m.queueError ? "Retry now" : "Saved — tap to retry";
+        retry.title = m.queueError || "Unsent message saved on this device";
+        retry.addEventListener("click", () => {
+          for (const q of progress?.queue || []) q.nextRetryAt = 0;
+          flushQueue(true).catch(() => {}); flushMediaQueue(true).catch(() => {});
+        });
+        b.appendChild(retry);
+      }
       b.querySelectorAll("[data-link-preview]").forEach((el) => loadLinkPreview(el));
       b.querySelectorAll("[data-fog]").forEach((el) => initFog(el));
       wrap.appendChild(b);
@@ -487,7 +1139,14 @@
       wrap.appendChild(reactRow);
       els.messages.appendChild(wrap);
     }
-    els.messages.scrollTop = els.messages.scrollHeight;
+    renderMessages._key = key;
+    const savedScroll = progress?.scroll?.[key];
+    if (opts.restoreScroll && savedScroll && !savedScroll.atBottom)
+      els.messages.scrollTop = savedScroll.top;
+    else if (opts.restoreScroll || wasNearBottom || prevKey !== key)
+      els.messages.scrollTop = els.messages.scrollHeight;
+    else els.messages.scrollTop = prevTop; // reading history: do not yank
+    cacheCurrentThread();
   }
   async function reactTo(messageId, emoji) {
     try {
@@ -502,9 +1161,19 @@
     } else if (peer) {
       await api("/api/messages/read", { with: peer.username }).catch(() => {});
     } else return;
+    const key = currentConvKey();
+    for (const c of conversations)
+      if (convKeyOf("dm", c.user.username) === key) c.unread = 0;
+    for (const c of groupList)
+      if (convKeyOf("group", c.group.id) === key) c.unread = 0;
+    cacheConversations(); renderConversations();
     loadConversations();
   }
-  $("#nxmsgBack").addEventListener("click", () => els.root.classList.remove("thread-open"));
+  $("#nxmsgBack").addEventListener("click", () => {
+    saveDraftForCurrent(); saveScrollForCurrent();
+    if (progress) { progress.threadOpen = false; persistProgress(); }
+    els.root.classList.remove("thread-open"); renderConversations();
+  });
   $("#nxmsgBlockBtn").addEventListener("click", async () => {
     if (!peer) return;
     try {
@@ -516,6 +1185,7 @@
 
   /* ---------------- sending / typing ---------------- */
   els.input.addEventListener("input", () => {
+    saveDraftForCurrent();
     els.input.style.height = "auto";
     els.input.style.height = Math.min(140, els.input.scrollHeight) + "px";
     if ((!peer && !activeGroup) || blocked) return;
@@ -533,23 +1203,19 @@
     els.input.dispatchEvent(new Event("input")); els.input.focus();
   });
   $("#nxmsgPlus")?.addEventListener("click", () => $("#nxmsgFile").click());
+  $("#nxmsgBurn")?.addEventListener("change", saveDraftForCurrent);
   async function sendText(text, extra = {}) {
-    const clientId = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
-    const burnSeconds = Number($("#nxmsgBurn").value || 0);
-    const d = activeGroup
-      ? await api("/api/messages/group/send", { groupId: activeGroup.id, text, clientId,
-          burnSeconds, replyToId: replyToMsg?.id, ...extra })
-      : await api("/api/messages/send", { to: peer.username, text, clientId,
-          burnSeconds, replyToId: replyToMsg?.id, ...extra });
+    const key = currentConvKey();
+    const item = enqueueText(key, text, {
+      burnSeconds: extra.burnSeconds ?? Number($("#nxmsgBurn").value || 0),
+      replyToId: replyToMsg?.id || null, fogNote: !!extra.fogNote });
     replyToMsg = null; $("#nxmsgReplyBar").hidden = true;
-    if (!messages.some((x) => x.id === d.message.id)) messages.push(d.message);
-    renderMessages(); loadConversations();
-    return d.message;
+    return queuedMessageView(item);
   }
   async function runSlash(text) {
     const ai = text.match(/^\/ai\s+(.+)/is), search = text.match(/^\/search\s+(.+)/is);
     if (!ai && !search) return false;
-    els.input.value = ""; els.input.style.height = "auto";
+    els.input.value = ""; els.input.style.height = "auto"; saveDraftForCurrent();
     try {
       if (ai) {
         toast("Asking Nexus AI…");
@@ -576,7 +1242,7 @@
           .map((r, i) => (i + 1) + ". " + (r.title || r.url) + "\n" + (r.url || "")).join("\n");
         await sendText("🔎 Nexus search: " + search[1] + "\n" + (top || "No results."));
       }
-    } catch (err) { toast(err.message); els.input.value = text; }
+    } catch (err) { toast(err.message); els.input.value = text; saveDraftForCurrent(); }
     return true;
   }
   $("#nxmsgForm").addEventListener("submit", async (e) => {
@@ -584,23 +1250,14 @@
     const text = els.input.value.trim();
     if (!text || (!peer && !activeGroup)) return;
     if (await runSlash(text)) return;
-    els.input.value = ""; els.input.style.height = "auto";
-    const clientId = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
-    const optimistic = { id: "tmp-" + clientId, fromMe: true, text, at: Date.now(), readAt: null };
-    messages.push(optimistic); renderMessages();
-    try {
-      const burnSeconds = Number($("#nxmsgBurn").value || 0);
-      const d = activeGroup
-        ? await api("/api/messages/group/send", { groupId: activeGroup.id, text, clientId, burnSeconds, replyToId: replyToMsg?.id })
-        : await api("/api/messages/send", { to: peer.username, text, clientId, burnSeconds, replyToId: replyToMsg?.id });
-      replyToMsg = null; $("#nxmsgReplyBar").hidden = true;
-      const i = messages.findIndex((m) => m.id === optimistic.id);
-      if (i >= 0) messages[i] = d.message; else if (!messages.some((x) => x.id === d.message.id)) messages.push(d.message);
-      renderMessages(); loadConversations();
-    } catch (err) {
-      messages = messages.filter((m) => m.id !== optimistic.id);
-      renderMessages(); els.input.value = text; toast(err.message);
-    }
+    /* Queue FIRST and persist, then send: a reload/offline/host-wake at
+       any point keeps the unsent message and retries it automatically.
+       Server clientId dedupe prevents doubles. */
+    const key = currentConvKey();
+    const burnSeconds = Number($("#nxmsgBurn").value || 0);
+    const replyId = replyToMsg?.id || null;
+    clearDraftFor(key);
+    enqueueText(key, text, { burnSeconds, replyToId: replyId });
   });
   function showGroupTyping(names, preview) {
     els.typing.textContent = names.join(", ") + (names.length > 1 ? " are typing…" : " is typing…") +
@@ -620,7 +1277,8 @@
 
   function typingPreview() {
     try {
-      return localStorage.getItem("nexus2-messages-typing-preview") === "on"
+      return progress?.settings?.typingPreview === true ||
+        localStorage.getItem("nexus2-messages-typing-preview") === "on"
         ? els.input.value.trim().slice(0, 200) : null;
     } catch { return null; }
   }
@@ -709,7 +1367,8 @@
     if (!realtimeOn || events) return;
     try {
       events = new EventSource("/api/messages/events");
-      events.addEventListener("ready", () => els.live.classList.add("on"));
+      events.addEventListener("ready", () => { els.live.classList.add("on");
+        flushQueue().catch(() => {}); flushMediaQueue().catch(() => {}); });
       for (const ev of ["message", "group-message", "sent", "typing", "group-typing", "read", "group-read", "group-updated", "reaction", "watch", "call"])
         events.addEventListener(ev, (e) => { try { handleEvent(ev, JSON.parse(e.data)); } catch {} });
       events.onerror = () => els.live.classList.remove("on");
@@ -729,6 +1388,8 @@
       els.live.title = "Realtime: WebSocket signaling connected";
       if (events) { events.close(); events = null; } // WS is primary
       loadRtcConfig();
+      flushQueue().catch(() => {}); flushMediaQueue().catch(() => {});
+      loadConversations();
     };
     ws.onmessage = (e) => {
       let msg;
@@ -944,6 +1605,7 @@
   let qualityTimer = null, qualityTier = 2, qualityGoodStreak = 0;
   let callQualityLabel = "";
   let callRole = null, lastCall = null; // for Retry after a failed connect
+  let cameraOn = false, cameraBusy = false, makingOffer = false;
   const earlyIce = []; // ICE that arrived before its ring/offer (poll reordering)
   const callEls = {
     box: $("#nxmsgCall"), remote: $("#nxmsgRemoteVideo"), local: $("#nxmsgLocalVideo"),
@@ -1089,7 +1751,7 @@
     callEls.remote.srcObject = null; callEls.local.srcObject = null;
     callEls.box.classList.remove("is-connected");
     callEls.accept.hidden = true;
-    callEls.mute.textContent = "Mute"; callEls.camera.textContent = "Camera off";
+    callEls.mute.textContent = "Mute"; cameraOn = false; cameraBusy = false; setCameraButton();
     callPeer = null; callId = null; incoming = null; pendingIce = [];
     if (!keepBox) { callEls.box.hidden = true; callEls.retry.hidden = true; }
   }
@@ -1150,6 +1812,167 @@
       throw mediaError(err, video);
     }
   }
+
+  function videoConstraintsFor() {
+    const lean = startTier() <= 1;
+    return lean
+      ? { facingMode: "user", width: { ideal: 320, max: 640 },
+          height: { ideal: 180, max: 360 }, frameRate: { ideal: 15, max: 24 } }
+      : { facingMode: "user", width: { ideal: 640, max: 960 },
+          height: { ideal: 360, max: 540 }, frameRate: { ideal: 24, max: 30 } };
+  }
+  function setCameraButton() {
+    callEls.camera.textContent = cameraBusy ? "Camera…" :
+      cameraOn ? "Camera off" : "Camera on";
+    callEls.camera.disabled = cameraBusy;
+    callEls.camera.setAttribute("aria-pressed", String(cameraOn));
+  }
+  function activeCallStream() { return gc?.stream || localStream; }
+  function refreshLocalPreview() {
+    const stream = activeCallStream();
+    const hasVideo = !!stream?.getVideoTracks().some((t) => t.readyState === "live");
+    if (gc) {
+      const tile = document.querySelector(`[data-gc-user="${CSS.escape(me.username)}"] video`);
+      if (tile) { tile.srcObject = stream; tile.muted = true; tile.play?.().catch(() => {}); }
+      callEls.local.hidden = true;
+    } else {
+      callEls.local.srcObject = stream;
+      callEls.local.hidden = !hasVideo;
+      if (hasVideo) callEls.local.play?.().catch(() => {});
+    }
+  }
+  // Pre-negotiate a video m-line on voice calls so Camera on later is a
+  // replaceTrack (no renegotiation, works even mid-call on a long route).
+  function ensureVideoTransceiver(conn) {
+    try {
+      const has = conn.getTransceivers().some((tr) =>
+        tr.receiver?.track?.kind === "video" || tr.sender?.track?.kind === "video");
+      if (!has && conn.addTransceiver)
+        conn.addTransceiver("video", { direction: "sendrecv" });
+    } catch {}
+  }
+  function videoSender(conn) {
+    const tr = conn.getTransceivers?.().find((t) =>
+      t.receiver?.track?.kind === "video" || t.sender?.track?.kind === "video");
+    if (tr) return tr.sender;
+    return conn.getSenders().find((sd) => sd.track?.kind === "video") || null;
+  }
+  async function renegotiatePeer(conn, sendOffer) {
+    if (conn.signalingState !== "stable") {
+      await new Promise((r) => setTimeout(r, 350));
+      if (conn.signalingState !== "stable") return false;
+    }
+    makingOffer = true;
+    try {
+      preferCodecs(conn);
+      const offer = tuneOpusSdp(await conn.createOffer());
+      await conn.setLocalDescription(offer);
+      await sendOffer(offer);
+      return true;
+    } finally { makingOffer = false; }
+  }
+  async function applyCameraTrack(track) {
+    // Returns true if every peer got the track without renegotiation.
+    let allReplaced = true;
+    const jobs = [];
+    const apply = async (conn, sendOffer, tune) => {
+      const sender = videoSender(conn);
+      if (sender?.replaceTrack) {
+        await sender.replaceTrack(track);
+        const tr = conn.getTransceivers?.().find((t) => t.sender === sender);
+        if (tr && tr.direction !== "sendrecv") tr.direction = "sendrecv";
+      } else if (track) {
+        conn.addTrack(track, activeCallStream());
+        allReplaced = false;
+        await renegotiatePeer(conn, sendOffer);
+      }
+      tune();
+    };
+    if (gc) {
+      for (const [username, entry] of gc.peers) jobs.push(apply(entry.pc,
+        (offer) => signalTo(username, "offer", gcPayload({ sdp: offer, renegotiate: true }),
+          { callId: gc.id, video: true }),
+        () => tuneSenders(entry.pc, Math.min(startTier(), 1),
+          Math.max(1, gc.roster.size - 1)).catch(() => {})));
+    } else if (pc) {
+      jobs.push(apply(pc,
+        (offer) => signal("offer", { sdp: offer, renegotiate: true }),
+        () => tuneSenders(pc, qualityTier).catch(() => {})));
+    }
+    await Promise.all(jobs);
+    return allReplaced;
+  }
+  function notifyCameraState() {
+    if (gc) {
+      for (const username of gc.peers.keys())
+        signalTo(username, "camera-state", gcPayload({ cameraOn }),
+          { callId: gc.id, video: cameraOn }).catch(() => {});
+      gc.video = cameraOn; gcStatus();
+    } else if (callPeer) {
+      callVideo = cameraOn;
+      signal("camera-state", { cameraOn }).catch(() => {});
+    }
+  }
+  async function setCameraEnabled(on) {
+    const stream = activeCallStream();
+    if (!stream || (!pc && !gc)) { toast("Join the call first, then turn the camera on."); return; }
+    if (cameraBusy || on === cameraOn) { setCameraButton(); return; }
+    cameraBusy = true; setCameraButton();
+    try {
+      if (!on) {
+        await applyCameraTrack(null);
+        for (const t of stream.getVideoTracks()) { stream.removeTrack(t); t.stop(); }
+        cameraOn = false;
+        refreshLocalPreview(); notifyCameraState();
+        toast("Camera off");
+        return;
+      }
+      if (!window.isSecureContext)
+        throw new Error("Camera needs HTTPS. Open Nexus at its https:// address.");
+      if (!navigator.mediaDevices?.getUserMedia)
+        throw new Error("This browser does not support camera calls. Try Chrome, Edge, Firefox, or Safari.");
+      let camStream;
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia(
+          { audio: false, video: videoConstraintsFor() });
+      } catch (err) {
+        const name = err?.name || "";
+        if (name === "NotAllowedError" || name === "SecurityError")
+          throw new Error("Camera blocked. Tap the lock/camera icon in the address bar, allow camera for Nexus, then press Camera on again.");
+        if (name === "NotFoundError" || name === "OverconstrainedError")
+          throw new Error("No camera found on this device.");
+        if (name === "NotReadableError" || name === "AbortError")
+          throw new Error("Camera is busy in another app or tab. Close it, then press Camera on again.");
+        throw new Error(err?.message || "Could not start the camera.");
+      }
+      const track = camStream.getVideoTracks()[0];
+      if (!track) throw new Error("No camera track was returned by this device.");
+      for (const old of stream.getVideoTracks()) { stream.removeTrack(old); old.stop(); }
+      stream.addTrack(track);
+      track.addEventListener("ended", () => {
+        if (cameraOn && !activeCallStream()?.getVideoTracks().length) {
+          cameraOn = false; setCameraButton(); refreshLocalPreview();
+          toast("Camera stopped by the device.");
+        }
+      });
+      cameraOn = true;
+      refreshLocalPreview();
+      await applyCameraTrack(track);
+      notifyCameraState();
+      toast("Camera on — the other side can see you");
+    } catch (err) {
+      toast(err.message || "Could not change the camera.");
+      // Roll back a half-added track so the next press starts clean.
+      if (on && cameraOn) {
+        cameraOn = false;
+        const st = activeCallStream();
+        if (st) for (const t of st.getVideoTracks()) { st.removeTrack(t); t.stop(); }
+        refreshLocalPreview();
+      }
+    } finally {
+      cameraBusy = false; setCameraButton();
+    }
+  }
   function newPeerConnection() {
     pc = new RTCPeerConnection(RTC_CONFIG);
     pc.onicecandidate = (e) => {
@@ -1157,8 +1980,15 @@
       else signal("ice", { candidate: null, end: true }).catch(() => {}); // end-of-candidates
     };
     pc.ontrack = (e) => {
-      callEls.remote.srcObject = e.streams[0];
+      const stream = e.streams[0] || callEls.remote.srcObject || new MediaStream();
+      if (e.track && !stream.getTracks().includes(e.track)) stream.addTrack(e.track);
+      callEls.remote.srcObject = stream;
+      callEls.remote.hidden = false;
       callEls.remote.play?.().catch(() => {}); // iOS/Safari autoplay guard
+      if (e.track?.kind === "video") {
+        e.track.onunmute = () => { callEls.remote.hidden = false; callEls.remote.play?.().catch(() => {}); };
+        e.track.onmute = () => {};
+      }
     };
     pc.onconnectionstatechange = () => {
       if (!pc) return;
@@ -1224,6 +2054,8 @@
       callEls.local.play?.().catch(() => {});
       newPeerConnection();
       for (const track of localStream.getTracks()) pc.addTrack(track, localStream);
+      ensureVideoTransceiver(pc);
+      cameraOn = !!localStream.getVideoTracks().length; setCameraButton();
       preferCodecs(pc);
       tuneSenders(pc, startTier()).catch(() => {});
       // Ring and offer go out back-to-back: do not wait for the ring ack
@@ -1274,6 +2106,8 @@
       callEls.local.play?.().catch(() => {});
       newPeerConnection();
       for (const track of localStream.getTracks()) pc.addTrack(track, localStream);
+      ensureVideoTransceiver(pc);
+      cameraOn = !!localStream.getVideoTracks().length; setCameraButton();
       await pc.setRemoteDescription(offer);
       for (const c of pendingIce) await pc.addIceCandidate(c).catch(() => {});
       pendingIce = [];
@@ -1313,8 +2147,12 @@
         return;
       }
       if (sameCall && pc && sig.type === "offer" && sig.payload?.sdp) {
-        // ICE-restart re-offer on the live call: answer it again.
+        // ICE-restart / camera renegotiation re-offer: answer it again.
         try {
+          if (pc.signalingState !== "stable") {
+            if (callRole !== "callee" || makingOffer) return; // impolite side keeps its offer
+            await pc.setLocalDescription({ type: "rollback" }).catch(() => {});
+          }
           await pc.setRemoteDescription(sig.payload.sdp);
           preferCodecs(pc);
           const answer = tuneOpusSdp(await pc.createAnswer());
@@ -1396,12 +2234,8 @@
     track.enabled = !track.enabled;
     callEls.mute.textContent = track.enabled ? "Mute" : "Unmute";
   });
-  callEls.camera.addEventListener("click", () => {
-    const track = (gc?.stream || localStream)?.getVideoTracks()[0];
-    if (!track) { toast("Voice call — no camera"); return; }
-    track.enabled = !track.enabled;
-    callEls.camera.textContent = track.enabled ? "Camera off" : "Camera on";
-  });
+  callEls.camera.addEventListener("click", () => { setCameraEnabled(!cameraOn); });
+  setCameraButton();
   window.addEventListener("beforeunload", () => { if (pc) endCall(true); });
 
 
@@ -1469,7 +2303,7 @@
       if (!name) throw new Error("Type a display name.");
       if (!code) throw new Error("Enter the invite code.");
       const d = await api("/api/messages/guest", { name });
-      me = d.user; showInbox();
+      await enterMessages(d.user, null, { target: "/messages?join=" + encodeURIComponent(code) });
       await joinByCode(code);
     } catch (e) { err.textContent = e.message; }
   });
@@ -1509,7 +2343,16 @@
   $("#nxmsgLeaveGroup").addEventListener("click", async () => {
     if (!activeGroup || !confirm("Leave " + activeGroup.name + "?")) return;
     try {
+      const leftKey = currentConvKey();
       await api("/api/messages/group/leave", { groupId: activeGroup.id });
+      if (progress) {
+        delete progress.drafts[leftKey]; delete progress.scroll[leftKey];
+        progress.queue = progress.queue.filter((q) => q.targetKey !== leftKey);
+        progress.pins = progress.pins.filter((k) => k !== leftKey);
+        if (selectedConvKey() === leftKey) { progress.selected = null; progress.threadOpen = false; }
+        if (progressCache?.threads) delete progressCache.threads[leftKey];
+        persistProgress(); persistCache();
+      }
       activeGroup = null; messages = [];
       els.thread.hidden = true; els.empty.hidden = false;
       els.root.classList.remove("thread-open");
@@ -1522,22 +2365,40 @@
   async function sendMedia(file, opts = {}) {
     if (!peer && !activeGroup) { toast("Open a chat first."); return; }
     if (file.size > 4 * 1024 * 1024) { toast("File too large — 4 MB max in Nexus Messages."); return; }
-    const dataBase64 = await new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(String(r.result).split(",")[1] || "");
-      r.onerror = reject; r.readAsDataURL(file);
-    });
-    toast("Sending " + (opts.kindLabel || file.name) + "…");
-    const d = await api("/api/messages/media", {
-      ...(activeGroup ? { groupId: activeGroup.id } : { to: peer.username }),
-      name: file.name, mime: file.type || "application/octet-stream", dataBase64,
+    const key = currentConvKey();
+    const caption = els.input.value.trim();
+    const item = { clientId: Date.now().toString(36) + Math.random().toString(36).slice(2, 10),
+      kind: "media", scope: progressScope, targetKey: key,
+      name: file.name, mime: file.type || "application/octet-stream", blob: file,
       duration: opts.duration || null, transcript: opts.transcript || null,
       fog: !!opts.fog, burnSeconds: Number($("#nxmsgBurn").value || 0),
-      text: els.input.value.trim(),
-    });
-    els.input.value = "";
-    if (!messages.some((x) => x.id === d.message.id)) messages.push(d.message);
-    renderMessages(); loadConversations();
+      caption, text: caption, createdAt: Date.now(), attempts: 0,
+      status: "queued", lastError: "", nextRetryAt: 0 };
+    try {
+      await idbMedia("put", item); // unsent file survives reload/offline
+    } catch {
+      /* IndexedDB unavailable (rare/private mode): send directly now. */
+      const dataBase64 = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(",")[1] || "");
+        r.onerror = reject; r.readAsDataURL(file);
+      });
+      const d = await api("/api/messages/media", {
+        ...(activeGroup ? { groupId: activeGroup.id } : { to: peer.username }),
+        clientId: item.clientId, name: item.name, mime: item.mime, dataBase64,
+        duration: item.duration, transcript: item.transcript, fog: item.fog,
+        burnSeconds: item.burnSeconds, text: caption });
+      clearDraftFor(key);
+      if (!messages.some((x) => x.id === d.message.id)) messages.push(d.message);
+      renderMessages(); loadConversations();
+      return;
+    }
+    const { blob, ...meta } = item;
+    mediaQueueMeta.push(meta);
+    clearDraftFor(key);
+    syncQueuedBubbles(); renderMessages(); renderConversations();
+    toast("Sending " + (opts.kindLabel || file.name) + "… (saved until sent)");
+    flushMediaQueue().catch(() => {});
   }
   $("#nxmsgFile").addEventListener("change", async (e) => {
     const file = e.target.files?.[0]; e.target.value = "";
@@ -1595,15 +2456,8 @@
     const note = prompt("🌫️ Fogged Glass secret note — they wipe to reveal, fog creeps back.\nLeave blank to pick a fogged photo instead:");
     if (note === null) return;
     if (!note.trim()) { fogNextPhoto = true; $("#nxmsgFile").click(); return; }
-    try {
-      const clientId = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
-      const burnSeconds = Number($("#nxmsgBurn").value || 0);
-      const d = activeGroup
-        ? await api("/api/messages/group/send", { groupId: activeGroup.id, text: note.trim(), clientId, burnSeconds, fogNote: true })
-        : await api("/api/messages/send", { to: peer.username, text: note.trim(), clientId, burnSeconds, fogNote: true });
-      if (!messages.some((x) => x.id === d.message.id)) messages.push(d.message);
-      renderMessages(); loadConversations();
-    } catch (err) { toast(err.message); }
+    try { await sendText(note.trim(), { fogNote: true }); }
+    catch (err) { toast(err.message); }
   });
 
   /* ---------------- location pin ---------------- */
@@ -1702,15 +2556,16 @@
   }
 
   /* ---------------- chat themes (per conversation, this browser) ---------------- */
-  function themeKey() { return "nexus2-msg-theme-" + (activeGroup ? "g:" + activeGroup.id : "u:" + (peer?.username || "")); }
   function applyTheme() {
-    let theme = "glass";
-    try { theme = localStorage.getItem(themeKey()) ?? "glass"; } catch {}
+    const theme = progress?.themes?.[currentConvKey()] ?? "glass";
     els.thread.dataset.theme = theme;
     $("#nxmsgTheme").value = theme;
   }
   $("#nxmsgTheme").addEventListener("change", (e) => {
-    try { localStorage.setItem(themeKey(), e.target.value); } catch {}
+    if (progress && currentConvKey()) {
+      progress.themes[currentConvKey()] = e.target.value;
+      persistProgress();
+    }
     applyTheme();
   });
   const _renderPeerTheme = renderPeer;
@@ -1719,18 +2574,22 @@
   /* ---------------- settings: sound / typing preview / push ---------------- */
   function syncSettingsToggles() {
     $("#nxmsgSoundToggle").checked = soundOn();
-    try { $("#nxmsgTypingPreviewToggle").checked =
-      localStorage.getItem("nexus2-messages-typing-preview") === "on"; } catch {}
+    $("#nxmsgTypingPreviewToggle").checked =
+      progress?.settings?.typingPreview === true ||
+      (() => { try { return localStorage.getItem("nexus2-messages-typing-preview") === "on"; } catch { return false; } })();
+    if (me) $("#nxmsgDiscoverToggle").checked = me.discoverable !== false;
     if ("Notification" in window && Notification.permission === "granted")
       $("#nxmsgPushToggle").checked = true;
   }
   $("#nxmsgSettingsBtn").addEventListener("click", syncSettingsToggles);
   $("#nxmsgSoundToggle").addEventListener("change", (e) => {
     try { localStorage.setItem("nexus2-messages-sound", e.target.checked ? "on" : "off"); } catch {}
+    if (progress) { progress.settings.sound = e.target.checked; persistProgress(); }
     if (e.target.checked) playDing();
   });
   $("#nxmsgTypingPreviewToggle").addEventListener("change", (e) => {
     try { localStorage.setItem("nexus2-messages-typing-preview", e.target.checked ? "on" : "off"); } catch {}
+    if (progress) { progress.settings.typingPreview = e.target.checked; persistProgress(); }
     toast(e.target.checked ? "Live typing preview on — people see what you type"
                            : "Live typing preview off");
   });
@@ -1830,6 +2689,7 @@
     gc.peers.set(user.username, entry);
     gcTile(user.username, user);
     for (const track of gc.stream.getTracks()) entry.pc.addTrack(track, gc.stream);
+    ensureVideoTransceiver(entry.pc);
     preferCodecs(entry.pc);
     // Mesh upload multiplies per peer: divide the video budget.
     tuneSenders(entry.pc, Math.min(startTier(), 1),
@@ -1841,8 +2701,12 @@
     entry.pc.ontrack = (e) => {
       const tile = gcTile(user.username, user);
       const video = tile.querySelector("video");
-      video.srcObject = e.streams[0];
+      const stream = e.streams[0] || video.srcObject || new MediaStream();
+      if (e.track && !stream.getTracks().includes(e.track)) stream.addTrack(e.track);
+      video.srcObject = stream;
       video.play?.().catch(() => {});
+      if (e.track?.kind === "video")
+        e.track.onunmute = () => video.play?.().catch(() => {});
     };
     entry.pc.onconnectionstatechange = () => {
       if (["failed", "closed"].includes(entry.pc.connectionState)) gcStatus();
@@ -1885,6 +2749,7 @@
     myVideo.play?.().catch(() => {});
     callEls.local.hidden = true;
     callEls.avatar.textContent = "👥";
+    cameraOn = !!stream.getVideoTracks().length; setCameraButton();
     gcStatus();
   }
   async function startGroupCall(video) {
@@ -1943,7 +2808,7 @@
     callEls.box.classList.remove("is-group", "is-connected");
     callEls.box.hidden = true;
     callEls.accept.hidden = true; callEls.retry.hidden = true;
-    callEls.mute.textContent = "Mute"; callEls.camera.textContent = "Camera off";
+    callEls.mute.textContent = "Mute"; cameraOn = false; cameraBusy = false; setCameraButton();
   }
   async function onGroupCallSignal(sig) {
     const from = sig.from, payload = sig.payload || {};
@@ -1992,6 +2857,11 @@
       await gcEnsurePeer(from);
       const entry = gc.peers.get(from.username);
       if (!entry) return;
+      if (entry.pc.signalingState !== "stable") {
+        // Deterministic polite peer (higher username rolls back).
+        if (me.username < from.username) return;
+        await entry.pc.setLocalDescription({ type: "rollback" }).catch(() => {});
+      }
       await entry.pc.setRemoteDescription(payload.sdp).catch(() => {});
       for (const c of entry.pendingIce) await entry.pc.addIceCandidate(c).catch(() => {});
       entry.pendingIce = [];
@@ -2012,6 +2882,11 @@
       const entry = gc.peers.get(from.username);
       if (entry?.pc.remoteDescription) await entry.pc.addIceCandidate(payload.candidate).catch(() => {});
       else if (entry) entry.pendingIce.push(payload.candidate);
+    } else if (sig.type === "camera-state") {
+      toast((from.displayName || from.username) +
+        (payload.cameraOn ? " turned their camera on" : " turned their camera off"));
+      const tile = document.querySelector(`[data-gc-user="${CSS.escape(from.username)}"] video`);
+      if (tile && payload.cameraOn) tile.play?.().catch(() => {});
     } else if (sig.type === "reject" || sig.type === "busy") {
       toast((from.displayName || from.username) + (sig.type === "busy" ? " is in another call" : " declined"));
       gc.roster.delete(from.username); gcStatus();
@@ -2029,7 +2904,7 @@
   /* ---- Liquid Glass slider bottom nav: Calls · Contacts · Keypad · Search ---- */
   const NAV_VIEWS = { calls: "#nxmsgViewCalls", contacts: "#nxmsgViewContacts",
     keypad: "#nxmsgViewKeypad", search: "#nxmsgViewSearch" };
-  function setNavView(name) {
+  function setNavView(name, save = true) {
     const buttons = [...document.querySelectorAll("#nxmsgBottomNav [data-nav]")];
     const idx = buttons.findIndex((b) => b.dataset.nav === name);
     if (idx < 0) return;
@@ -2039,18 +2914,16 @@
     if (name === "calls") renderCallLog();
     if (name === "search") $("#nxmsgMsgSearch").focus();
     if (name === "keypad") $("#nxmsgKeypadDisplay").focus();
+    if (save && progress) { progress.navView = name; persistProgress(); }
   }
   document.querySelectorAll("#nxmsgBottomNav [data-nav]").forEach((b) =>
     b.addEventListener("click", () => setNavView(b.dataset.nav)));
 
-  function callLog() {
-    try { return JSON.parse(localStorage.getItem("nexus2-call-log") || "[]"); } catch { return []; }
-  }
+  function callLog() { return progress?.callLog || []; }
   function logCall(entry) {
-    try {
-      const log = [entry, ...callLog()].slice(0, 50);
-      localStorage.setItem("nexus2-call-log", JSON.stringify(log));
-    } catch {}
+    if (!progress) return;
+    progress.callLog = [entry, ...callLog()].slice(0, 50);
+    persistProgress();
   }
   function renderCallLog() {
     const box = $("#nxmsgCallLog");
@@ -2152,8 +3025,33 @@
   }
   api("/api/messages/me").then(async (d) => {
     if (d.user) {
-      me = d.user; showInbox();
+      await enterMessages(d.user, d.progress);
       if (joinCode) { try { await joinByCode(joinCode); } catch (e) { toast(e.message); } }
-    } else showAuth();
-  }).catch((err) => { showAuth(); $("#nxmsgAuthError").textContent = err.message; });
+    } else {
+      /* Session ended: keep scoped progress locked, show sign-in only. */
+      try { localStorage.removeItem(LAST_SCOPE_KEY); } catch {}
+      showAuth();
+    }
+  }).catch(async (err) => {
+    /* Offline / free host waking: restore this device's saved inbox for
+       the last signed-in account (drafts/queue/settings intact), then
+       re-check the session when the connection returns. */
+    let restored = false;
+    try {
+      const scope = localStorage.getItem(LAST_SCOPE_KEY);
+      const saved = scope && readJsonStorage(PROGRESS_PREFIX + scope);
+      if (saved?.account) {
+        await enterMessages(saved.account, null,
+          { offlineCached: true, target: safeMessagesTarget() });
+        restored = true;
+        toast("Offline — your saved Messages progress is restored. It will sync when Nexus is back.");
+        clearInterval(sessionRetryTimer);
+        sessionRetryTimer = setInterval(() => {
+          if (!offlineCachedMode) { clearInterval(sessionRetryTimer); return; }
+          checkSession().catch(() => {});
+        }, 20000);
+      }
+    } catch {}
+    if (!restored) { showAuth(); $("#nxmsgAuthError").textContent = err.message; }
+  });
 })();

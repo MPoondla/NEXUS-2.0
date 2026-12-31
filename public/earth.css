@@ -88,3 +88,11 @@
   .nx-earth-seg button{padding:8px 10px;font-size:12.5px}
 }
 @media(prefers-reduced-motion:reduce){.nx-earth-pin{transition:none}}
+
+/* Exact marker anchoring: the pin tip / GPS centre sits on the coordinate;
+   the label is absolutely positioned so showing it never shifts the pin. */
+.nx-earth-pin{width:0;height:0;transform:none}
+.nx-earth-pin i{position:absolute;left:-9px;bottom:-1px;margin:0}
+.nx-earth-pin.me i,.nx-earth-pin.me i.car,.nx-earth-pin.me i.arrow{left:0;bottom:auto;top:0;transform:translate(-50%,-50%)}
+.nx-earth-pin.me i.arrow{transform:translate(-50%,-50%) rotate(var(--pin-rot,0deg))}
+.nx-earth-pin span{position:absolute;top:8px;left:0;transform:translateX(-50%);margin:0}

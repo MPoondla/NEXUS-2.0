@@ -775,12 +775,14 @@ document.querySelectorAll("#appsPanel a").forEach((a) => a.addEventListener("cli
   let favorites;
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "null");
-    /* De-dupe: Account was a second Dashboard tile and Explore duplicated
-       Discover, so both were removed; saved favorites migrate + dedupe. */
-    const ALIASES = { account: "dashboard", explore: "discover" };
+    /* De-dupe: Explore duplicated Discover and API is now Code; saved
+       favorites migrate to the single registry ID and dedupe. Account is
+       its own app again. */
+    const ALIASES = { explore: "discover", api: "code", chat: "messages",
+      youtube: "media", drive: "files", finance: "stocks", play: "store" };
     favorites = Array.isArray(saved)
       ? [...new Set(saved.map((id) => ALIASES[id] || id)
-          .filter((id) => catalog[id] && !["games","tools","quantum","facility","playground","reality","secrets","flagship","store","agent","memory","thoughtmap","os"].includes(id)))]
+          .filter((id) => catalog[id] && !["games","tools","quantum","facility","playground","reality","secrets","flagship","agent","memory","thoughtmap","os"].includes(id)))]
       : DEFAULTS.slice();
     if (Array.isArray(saved) && JSON.stringify(favorites) !== JSON.stringify(saved))
       localStorage.setItem(KEY, JSON.stringify(favorites));
@@ -800,6 +802,61 @@ document.querySelectorAll("#appsPanel a").forEach((a) => a.addEventListener("cli
     favorites.forEach((id, i) => {
       const src = catalog[id]; if (!src) return;
       const wrap = document.createElement("div"); wrap.className = "g-fav-item";
+      wrap.dataset.favId = id;
+      wrap.draggable = editing;
+      wrap.title = editing ? "Drag to reorder" : "";
+      wrap.addEventListener("dragstart", (e) => {
+        if (!editing) { e.preventDefault(); return; }
+        wrap.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", id);
+      });
+      wrap.addEventListener("dragend", () => {
+        wrap.classList.remove("dragging");
+        grid.querySelectorAll(".drag-over").forEach((el) => el.classList.remove("drag-over"));
+      });
+      wrap.addEventListener("dragover", (e) => {
+        if (!editing) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        wrap.classList.add("drag-over");
+      });
+      wrap.addEventListener("dragleave", () => wrap.classList.remove("drag-over"));
+      /* Touch drag (iPhone): press and slide a favorite onto another. */
+      wrap.addEventListener("pointerdown", (ev) => {
+        if (!editing || ev.pointerType === "mouse" || ev.target.closest(".g-fav-controls")) return;
+        wrap.classList.add("dragging");
+        const move = (e2) => {
+          const under = document.elementFromPoint(e2.clientX, e2.clientY);
+          const over = under && under.closest ? under.closest(".g-fav-item") : null;
+          grid.querySelectorAll(".drag-over").forEach((x) => x.classList.remove("drag-over"));
+          if (over && over.dataset.favId !== id) over.classList.add("drag-over");
+        };
+        const up = (e2) => {
+          document.removeEventListener("pointermove", move);
+          document.removeEventListener("pointerup", up);
+          wrap.classList.remove("dragging");
+          const under = document.elementFromPoint(e2.clientX, e2.clientY);
+          const over = under && under.closest ? under.closest(".g-fav-item") : null;
+          if (over && over.dataset.favId !== id) {
+            const from = favorites.indexOf(id), to = favorites.indexOf(over.dataset.favId);
+            if (from > -1 && to > -1) { favorites.splice(to, 0, favorites.splice(from, 1)[0]); save(); }
+          }
+          render();
+        };
+        document.addEventListener("pointermove", move);
+        document.addEventListener("pointerup", up);
+      });
+      wrap.addEventListener("drop", (e) => {
+        e.preventDefault(); e.stopPropagation();
+        wrap.classList.remove("drag-over");
+        const draggedId = e.dataTransfer.getData("text/plain");
+        const from = favorites.indexOf(draggedId), to = favorites.indexOf(id);
+        if (from < 0 || to < 0 || from === to) return;
+        favorites.splice(from, 1);
+        favorites.splice(to, 0, draggedId);
+        save(); render();
+      });
       const clone = src.cloneNode(true);
       clone.removeAttribute("id"); clone.removeAttribute("data-app");
       clone.dataset.fav = id;
@@ -839,6 +896,7 @@ document.querySelectorAll("#appsPanel a").forEach((a) => a.addEventListener("cli
     editBtn.setAttribute("aria-pressed", String(editing));
     editBtn.setAttribute("aria-label", editing ? "Done editing favorites" : "Edit favorites");
     if (hint) hint.hidden = !editing;
+    render();
   });
   /* In edit mode, tapping an app pins/unpins instead of opening it. */
   panel.addEventListener("click", (e) => {

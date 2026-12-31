@@ -6,10 +6,9 @@
   /* ---- Relevant launcher only: no games, Tools, Quantum, Facility or fun/
      irrelevant apps are displayed anywhere in the launcher. ---- */
   /* Single source in app-windows.js when present; fallback copy here only
-     because load order can vary with cached pages. account/explore are
-     removed duplicates (Dashboard / Discover). */
+     because load order can vary with cached pages. explore is a removed duplicate (Discover); Account is its own app. */
   var HIDDEN_APPS = window.NEXUS_HIDDEN_APPS || ["games","tools","quantum","facility","playground","reality","secrets",
-    "flagship","store","agent","memory","thoughtmap","os","account","explore"];
+    "flagship","agent","memory","thoughtmap","os","explore"];
   function removeGames() {
     document.querySelectorAll(
       '#launcherGamesPane,#launcherTabGames,.g-launcher-tabs,' +
@@ -55,7 +54,7 @@
   function polishTile(el) {
     var id = el.getAttribute("data-app") || el.getAttribute("data-fav");
     var spec = APPS[id];
-    if (!spec || el.dataset.polished) return;
+    if (!spec || el.dataset.polished || el.querySelector(".g-app-sub")) return;
     el.dataset.polished = "1";
     var icon = el.querySelector(".g-app-icon");
     if (icon) {

@@ -11,7 +11,7 @@
 
   /* ---- No games/Tools/Quantum/Facility/fun apps displayed anywhere ---- */
   var HIDDEN_APPS = ["games","tools","quantum","facility","playground","reality","secrets",
-    "flagship","store","agent","memory","thoughtmap","os","account","explore"];
+    "flagship","agent","memory","thoughtmap","os","explore"];
   window.NEXUS_HIDDEN_APPS = HIDDEN_APPS;
   function sweepHidden() {
     document.querySelectorAll(
@@ -28,7 +28,8 @@
       if (Array.isArray(favs)) {
         var seen = {};
         var clean = favs.map(function (id) {
-          return id === "account" ? "dashboard" : id === "explore" ? "discover" : id;
+          var aliases = window.NEXUS_APP_ALIASES || { explore:"discover", api:"code" };
+          return aliases[id] || id;
         }).filter(function (id) {
           if (HIDDEN_APPS.indexOf(id) !== -1 || seen[id]) return false;
           seen[id] = 1; return true;
@@ -132,6 +133,24 @@
     api:      { title: "API", sub: "Developers", icon: "</>", g: ["#334155", "#6d4bd8"], w: 1040, h: 780, frame: "/developers" },
   };
 
+  /* Merge the single launcher registry: existing specialized builders win,
+     every other registry app opens as a Nexus mini-app window. */
+  (window.NEXUS_APP_REGISTRY || []).forEach(function (reg) {
+    if (APPS[reg.id]) {
+      APPS[reg.id].title = APPS[reg.id].title || reg.title;
+      APPS[reg.id].sub = APPS[reg.id].sub || reg.sub;
+      APPS[reg.id].g = APPS[reg.id].g || reg.g;
+      APPS[reg.id].iconSvg = APPS[reg.id].iconSvg || reg.iconSvg;
+      return;
+    }
+    var app = { title: reg.title, sub: reg.sub, icon: reg.icon, iconSvg: reg.iconSvg,
+      g: reg.g, w: 980, h: 760, mini: reg.id };
+    if (reg.kind.indexOf("frame:") === 0) { app.frame = reg.kind.slice(6); app.mini = null; app.full = true; }
+    if (reg.kind.indexOf("section:") === 0) { app.section = reg.kind.slice(8); app.mini = null; app.full = true; }
+    APPS[reg.id] = app;
+  });
+  window.NexusAppCatalog = APPS;
+
   /* ---------- window manager ---------- */
   var layer = document.createElement("div");
   layer.className = "nx-win-layer";
@@ -185,13 +204,14 @@
   }
 
   function openApp(id) {
-    /* Removed duplicates still resolve: Account -> Dashboard, Explore -> Discover. */
-    if (id === "account") id = "dashboard";
-    if (id === "explore") id = "discover";
+    /* Removed duplicates resolve to their single registry app. */
+    var aliases = window.NEXUS_APP_ALIASES || {};
+    if (aliases[id] && aliases[id] !== id) id = aliases[id];
     if (id === "ai") { location.href = "/ai"; return true; }
     if (HIDDEN_APPS.indexOf(id) !== -1) return false;
     var app = APPS[id];
     if (!app) return false;
+    if (window.NexusRecordAppOpen) window.NexusRecordAppOpen(id);
     if (open[id]) { focusApp(id); return true; }
     var panel = document.getElementById("appsPanel");
     if (panel) panel.hidden = true;
@@ -302,6 +322,8 @@
       buildCalendar(body, app);
     } else if (app.search) {
       buildSearch(body, app);
+    } else if (app.mini && window.NexusMiniApps) {
+      window.NexusMiniApps.build(body, (window.NEXUS_APPS_BY_ID || {})[app.mini] || app);
     }
     syncLayer();
     return true;
@@ -1219,6 +1241,9 @@
     else if (location.hash === "#stocks") openApp("stocks");
     else if (location.hash === "#maps") openApp("maps");
     else if (location.hash === "#earth") openApp("earth");
+    else if (location.hash.indexOf("#app-") === 0) {
+      if (!openApp(location.hash.slice(5))) return;
+    }
     else return;
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
   }

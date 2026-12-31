@@ -91,10 +91,11 @@
   ]
 }
 </script>
-<link rel="stylesheet" href="/clean-home.css?v=20261231-holiday-doodle">
+<link rel="stylesheet" href="/clean-home.css?v=20261231-holiday-theme">
 <link rel="stylesheet" href="/widget-apps.css?v=20261231-messages-tile">
+<link rel="stylesheet" href="/nexus-apps.css?v=20261231-full-launcher">
 <link rel="stylesheet" href="/app-windows.css?v=20261231-world-gps">
-<link rel="stylesheet" href="/earth.css?v=20261231-world-gps"></head>
+<link rel="stylesheet" href="/earth.css?v=20261231-earth-accurate"></head>
 <body>
 <script>try{document.body.classList.add("clean-home","president-light");}catch(e){}</script>
 
@@ -121,25 +122,10 @@
       <div id="appsPanel" class="g-panel" hidden role="group" aria-label="Nexus apps">
         <div class="g-fav-head"><p class="g-panel-title g-fav-title"><img class="nexus-launcher-logo" src="/favicon-192.png?v=20261231-google-result" alt="Nexus logo" width="40" height="40"> Your favorites</p><button type="button" id="favEditBtn" class="g-fav-edit" aria-label="Edit favorites" aria-pressed="false" title="Edit favorites"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.8 2.8 0 1 1 4 4L8 20l-5 1 1-5z"/></svg></button></div>
         <div id="favGrid" class="g-fav-grid" role="group" aria-label="Your favorite apps"></div>
-        <p class="g-fav-hint" id="favHint" hidden>Tap + on an app to pin it. Use the arrows to reorder, × to unpin.</p>
+        <p class="g-fav-hint" id="favHint" hidden>Tap + on an app to pin it. Drag favorites to reorder, or use arrows. × unpins.</p>
         <div class="g-launcher-pane nx-apps-pane" id="launcherAppsPane">
         <p class="g-panel-title">All apps</p>
-        <a data-app="search" class="g-app" href="#search"><span class="g-app-icon" style="--c:#8ab4f8"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg></span><span class="g-app-label">🔎 Search</span></a>
-        <a data-app="messages" class="g-app" href="/messages" aria-label="Messages — text and call Nexus users"><span class="g-app-icon" style="--c:#12a150;--g1:#12a150;--g2:#2f7df6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20.5 11.8a8.3 8.3 0 0 1-12.2 7.3L3.6 20.4l1.5-4.4a8.3 8.3 0 1 1 15.4-4.2z"/><path d="M8.3 11.8h.01M12 11.8h.01M15.7 11.8h.01" stroke-width="2.6"/><path d="M3.2 4.6c3.2-1.9 14.4-1.9 17.6 0" stroke="#5eead4"/></svg></span><span class="g-app-label">Messages</span></a>
-        <a data-app="maps" class="g-app" href="/?q=maps+near+me&amp;tab=maps"><span class="g-app-icon" style="--c:#81c995"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.8"/></svg></span><span class="g-app-label">🗺️ Maps</span></a>
-        <a data-app="earth" class="g-app" href="#earth"><span class="g-app-icon" style="--c:#38c6d8"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="11.4" r="7.8"/><ellipse cx="12" cy="11.4" rx="3.6" ry="7.8"/><path d="M4.5 8.6h15M4.5 14.2h15"/><path d="M2.4 19.6c3.6 2.3 15.6 2.3 19.2-2.4"/></svg></span><span class="g-app-label">🌐 Earth</span></a>
-        <a data-app="news" class="g-app" href="/?q=latest+news&amp;tab=news"><span class="g-app-icon" style="--c:#f9ab78"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 8h2a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2"/><path d="M7 9h7M7 13h7M7 17h4"/></svg></span><span class="g-app-label">📰 News</span></a>
-        <a data-app="ai" class="g-app" href="/ai"><span class="g-app-icon" style="--c:#c4b5fd"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></span><span class="g-app-label">🤖 Nexus AI</span></a>
-
-        <a data-app="media" class="g-app" href="#media"><span class="g-app-icon" style="--c:#f28b82"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/></svg></span><span class="g-app-label">Watch</span></a>
-        <a data-app="discover" class="g-app" href="#discover"><span class="g-app-icon" style="--c:#f9ab78"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 8h2a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2"/><path d="M7 9h7M7 13h7M7 17h4"/></svg></span><span class="g-app-label">🧭 Discover</span></a>
-        <a data-app="dashboard" class="g-app" href="#dashboard"><span class="g-app-icon" style="--c:#7dd3fc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg></span><span class="g-app-label">🎛️ Dashboard</span></a>
-        <a data-app="weather" class="g-app" href="#dashboard"><span class="g-app-icon" style="--c:#fdd663"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span><span class="g-app-label">🌤️ Weather</span></a>
-        <a data-app="stocks" class="g-app" href="/stocks"><span class="g-app-icon" style="--c:#0e9f8a"></span><span class="g-app-label">Stocks</span></a>
-        <a data-app="api" class="g-app" href="/developers"><span class="g-app-icon" style="--c:#f9ab78"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 4l3 3M14 7l3 3"/></svg></span><span class="g-app-label">🔑 API</span></a>
-                
-        <a data-app="files" class="g-app" href="/ai?view=library"><span class="g-app-icon" style="--c:#a8c7fa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><span class="g-app-label">📁 Files</span></a>
-        <a data-app="calendar" class="g-app" href="/ai?view=scheduled"><span class="g-app-icon" style="--c:#81c995"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><span class="g-app-label">📅 Calendar</span></a>
+        <p class="nx-launcher-empty">Loading Nexus apps…</p>
         </div>
 </div>
     <div class="g-menu-wrap">
@@ -713,7 +699,8 @@
 </div>
 
 <script src="/embed.js" defer></script>
-<script src="/app.js?v=20261231-dedupe" defer></script>
+<script src="/nexus-apps.js?v=20261231-full-launcher" defer></script>
+<script src="/app.js?v=20261231-full-launcher" defer></script>
 <script src="/fox-assistant.js" defer></script>
 <script src="/mega-core.js?v=20261231-no-tools" defer></script>
 <script src="/mega-search.js" defer></script>
@@ -760,10 +747,10 @@
 </script>
 <script>window.loadQuantum=function(){return Promise.resolve();};</script>
 <script src="/launch.js" defer></script>
-<script src="/clean-home.js?v=20261231-holiday-doodle" defer></script>
-<script src="/widget-apps.js?v=20261231-dedupe" defer></script>
-<script src="/earth.js?v=20261231-world-gps" defer></script>
-<script src="/app-windows.js?v=20261231-dedupe" defer></script>
+<script src="/clean-home.js?v=20261231-holiday-theme" defer></script>
+<script src="/widget-apps.js?v=20261231-full-launcher" defer></script>
+<script src="/earth.js?v=20261231-earth-accurate" defer></script>
+<script src="/app-windows.js?v=20261231-full-launcher" defer></script>
 <script src="/pwa.js?v=20261231-ai-pwa-install" defer></script>
-<script src="/cursor-fx.js?v=20261231-holiday-cursor" defer></script></body>
+<script src="/cursor-fx.js?v=20261231-holiday-theme" defer></script></body>
 </html>
