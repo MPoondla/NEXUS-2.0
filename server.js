@@ -81,7 +81,15 @@ function readBody(req, limit = 1024 * 1024) {
 async function readJson(req, limit) {
   const buf = await readBody(req, limit);
   if (!buf.length) return {};
-  try { return JSON.parse(buf.toString("utf8")); } catch { throw Object.assign(new Error("Invalid JSON."), { status: 400 }); }
+  const text = buf.toString("utf8");
+  try { return JSON.parse(text); } catch {
+    /* Accept classic form-encoded bodies too (older sign-in pages and
+       plain HTML forms post name=...&password=...), instead of failing
+       sign-in with "Invalid JSON". */
+    if (/^[^=&\s]+=[^&]*(\&[^=&\s]+=[^&]*)*$/.test(text.trim()))
+      return Object.fromEntries(new URLSearchParams(text));
+    throw Object.assign(new Error("Invalid JSON."), { status: 400 });
+  }
 }
 
 /* ================= Nexus Anti-Abuse =================
@@ -167,15 +175,39 @@ function cookies(req) {
 }
 const isHttps = (req) => String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim() === "https" || req.socket.encrypted;
 function setCookie(req, res, name, value, maxAgeSec) {
+  /* Sign-in persistence fix (2026-12-31): cookies used to always be
+     SameSite=None; Partitioned. Several browsers (Safari/iOS especially)
+     drop or partition those away on the main site, so sign-in appeared
+     to succeed then immediately forgot you. First-party requests now get
+     a normal Secure; SameSite=Lax cookie that persists. Only genuinely
+     cross-site embeds (Sec-Fetch-Site: cross-site, e.g. Google Sites
+     iframe) get SameSite=None; Partitioned, which is what CHIPS is for. */
   const https = isHttps(req);
-  const parts = [`${name}=${encodeURIComponent(value)}`, "Path=/", "HttpOnly", `Max-Age=${maxAgeSec}`];
-  if (https) parts.push("Secure", "SameSite=None", "Partitioned"); else parts.push("SameSite=Lax");
+  const crossSite = String(req.headers["sec-fetch-site"] || "").toLowerCase() === "cross-site";
+  const expires = new Date(Date.now() + maxAgeSec * 1000).toUTCString();
+  const variants = [];
+  if (maxAgeSec === 0) {
+    /* Logout must clear BOTH the first-party and partitioned variants,
+       whichever one this browser stored. */
+    variants.push([`${name}=`, "Path=/", "HttpOnly", "Max-Age=0", `Expires=${new Date(0).toUTCString()}`,
+      ...(https ? ["Secure"] : []), "SameSite=Lax"]);
+    if (https) variants.push([`${name}=`, "Path=/", "HttpOnly", "Max-Age=0",
+      `Expires=${new Date(0).toUTCString()}`, "Secure", "SameSite=None", "Partitioned"]);
+  } else if (https && crossSite) {
+    variants.push([`${name}=${encodeURIComponent(value)}`, "Path=/", "HttpOnly",
+      `Max-Age=${maxAgeSec}`, `Expires=${expires}`, "Secure", "SameSite=None", "Partitioned"]);
+  } else {
+    variants.push([`${name}=${encodeURIComponent(value)}`, "Path=/", "HttpOnly",
+      `Max-Age=${maxAgeSec}`, `Expires=${expires}`, ...(https ? ["Secure"] : []), "SameSite=Lax"]);
+  }
   const prev = res.getHeader("Set-Cookie");
-  res.setHeader("Set-Cookie", prev ? [].concat(prev, parts.join("; ")) : parts.join("; "));
+  const all = (prev ? [].concat(prev) : []).concat(variants.map((v) => v.join("; ")));
+  res.setHeader("Set-Cookie", all);
 }
 /* Optional account session (name only, NO site password). Signed with the
    account secret; legacy sessions signed with NEXUS_PASSWORD still verify. */
-const sessionOf = (req) => verify(cookies(req).nexus2_session, accountSecret()) || (passwordOk() ? verify(cookies(req).nexus2_session, env("NEXUS_PASSWORD")) : null);
+const legacyAccountSecret = () => { const v = env("NEXUS_ACCOUNT_SECRET") || env("NEXUS_PASSWORD") || env("NEXUS_ADMIN_PASSWORD"); return v.length >= 12 ? v : ""; };
+const sessionOf = (req) => verify(cookies(req).nexus2_session, accountSecret()) || verify(cookies(req).nexus2_session, legacyAccountSecret()) || (passwordOk() ? verify(cookies(req).nexus2_session, env("NEXUS_PASSWORD")) : null);
 const adminOf = (req) => adminOk() ? verify(cookies(req).nexus2_admin, env("NEXUS_ADMIN_PASSWORD")) : null;
 function secretEquals(given, expected) {
   const a = crypto.createHash("sha256").update(String(given || "").trim()).digest();
@@ -262,7 +294,12 @@ function audit(action, detail = "") {
    instance restarts/redeploys, and the UI says so honestly. */
 function accountSecret() {
   const fromEnv = env("NEXUS_ACCOUNT_SECRET") || env("NEXUS_PASSWORD") || env("NEXUS_ADMIN_PASSWORD");
-  if (fromEnv.length >= 12) return fromEnv;
+  /* Any configured env secret gives a STABLE signing key across restarts
+     and redeploys (hashed, so a short password still yields a strong key).
+     Previously a <12-char secret fell through to a random file secret in
+     ephemeral storage, so every restart signed everyone out. Set
+     NEXUS_ACCOUNT_SECRET in Render to pin it explicitly. */
+  if (fromEnv) return crypto.createHash("sha256").update("nexus-account:" + fromEnv).digest("hex");
   let st = readStore("account-secret.json", null);
   if (!st || !st.secret) { st = { secret: crypto.randomBytes(32).toString("hex") }; writeStore("account-secret.json", st); }
   return st.secret;
@@ -270,25 +307,95 @@ function accountSecret() {
 function accountsStore() { const d = readStore("accounts.json", { users: [] }); if (!Array.isArray(d.users)) d.users = []; return d; }
 function saveAccounts(d) { writeStore("accounts.json", d); } /* no account cap: never drop accounts */
 function messagesStore() {
-  const d = readStore("messages.json", { messages: [], blocks: [] });
+  const d = readStore("messages.json", { messages: [], blocks: [], groups: [], guests: [], pushSubs: [] });
   if (!Array.isArray(d.messages)) d.messages = [];
   if (!Array.isArray(d.blocks)) d.blocks = [];
+  if (!Array.isArray(d.groups)) d.groups = [];
+  if (!Array.isArray(d.guests)) d.guests = [];
+  if (!Array.isArray(d.pushSubs)) d.pushSubs = [];
   return d;
 }
-function saveMessages(d) { d.messages = d.messages.slice(-20000); d.blocks = d.blocks.slice(-5000); writeStore("messages.json", d); }
+function saveMessages(d) { d.messages = d.messages.slice(-30000); d.blocks = d.blocks.slice(-5000);
+  d.groups = (d.groups || []).slice(-5000);
+  d.guests = (d.guests || []).slice(-5000); d.pushSubs = (d.pushSubs || []).slice(-2000);
+  writeStore("messages.json", d); }
+/* ---- group chats (GCs) ---- */
+const GROUP_MAX_MEMBERS = 50, GROUP_CALL_MAX = 6;
+function publicGroup(g, viewerId, byId) {
+  if (!g) return null;
+  const members = g.memberIds.map((mid) => byId?.get(mid)).filter(Boolean)
+    .map((x) => publicAccount(x, viewerId));
+  return { id: g.id, name: g.name, ownerId: g.ownerId, isOwner: g.ownerId === viewerId,
+    inviteCode: viewerId && g.memberIds.includes(viewerId) ? (g.inviteCode || null) : null,
+    memberIds: [...g.memberIds], members, memberCount: g.memberIds.length,
+    createdAt: g.createdAt, updatedAt: g.updatedAt };
+}
+function reactionsView(m, meId, byId) {
+  return Object.entries(m.reactions || {}).filter(([, ids]) => ids.length).map(([emoji, ids]) => ({
+    emoji, count: ids.length, mine: ids.includes(meId),
+    by: ids.map((x) => byId?.get(x)?.displayName || byId?.get(x)?.username).filter(Boolean) }));
+}
+function mediaView(m) {
+  if (!m.media) return null;
+  if (m.media.kind === "location") return { kind: "location", lat: m.media.lat, lon: m.media.lon,
+    label: m.media.label || "Location pin" };
+  return { kind: m.media.kind, name: m.media.name, mime: m.media.mime,
+    size: m.media.size, duration: m.media.duration || null,
+    transcript: m.media.transcript || null, fog: !!m.media.fog,
+    url: "/api/messages/media/" + m.id };
+}
+function replyView(m, byId) {
+  return m.replyTo ? { id: m.replyTo.id, text: clip(m.replyTo.text || "", 160),
+    fromName: m.replyTo.fromName || "" } : null;
+}
+const burnExpiry = (body) => {
+  const sec = Number(body?.burnSeconds || 0);
+  return [10, 60, 300, 3600, 86400].includes(sec) ? Date.now() + sec * 1000 : null;
+};
+function pruneBurned(store) {
+  const now = Date.now();
+  const before = store.messages.length;
+  store.messages = store.messages.filter((m) => {
+    if (m.expiresAt && m.expiresAt <= now) {
+      if (m.media && m.media.kind !== "location") {
+        try { fs.unlinkSync(path.join(DATA_DIR, "media", m.id)); } catch {}
+      }
+      return false;
+    }
+    return true;
+  });
+  return store.messages.length !== before;
+}
+function groupMessageView(m, meId, byId) {
+  const from = byId?.get(m.from);
+  const readByIds = Object.keys(m.readBy || {}).filter((x) => x !== m.from);
+  return { id: m.id, groupId: m.groupId, fromMe: m.from === meId, text: m.text, at: m.at,
+    system: !!m.system, from: from ? publicAccount(from, meId) : { username: "former-member", displayName: "Former member" },
+    readBy: readByIds.map((x) => byId?.get(x)?.username).filter(Boolean),
+    readCount: readByIds.length, reactions: reactionsView(m, meId, byId), media: mediaView(m),
+    replyTo: replyView(m, byId), expiresAt: m.expiresAt || null, fogNote: !!m.fogNote };
+}
+function dmMessageView(m, meId, byId) {
+  return { id: m.id, fromMe: m.from === meId, text: m.text, at: m.at, readAt: m.readAt || null,
+    reactions: reactionsView(m, meId, byId), media: mediaView(m),
+    replyTo: replyView(m, byId), expiresAt: m.expiresAt || null, fogNote: !!m.fogNote };
+}
+function emitGroupEvent(g, event, data, exceptId) {
+  for (const mid of g.memberIds) if (mid !== exceptId) emitMessageEvent(mid, event, data);
+}
 const normUsername = (v) => String(v || "").trim().toLowerCase().replace(/^@/, "");
 const validUsername = (v) => /^[a-z0-9_.-]{3,24}$/.test(v);
 function hashAccountPassword(password, salt) {
   return crypto.scryptSync(String(password), salt, 64, { N: 16384, r: 8, p: 1 }).toString("hex");
 }
 function accountOf(req) {
-  const tok = verify(cookies(req).nexus2_account, accountSecret());
+  const tok = verify(cookies(req).nexus2_account, accountSecret()) || verify(cookies(req).nexus2_account, legacyAccountSecret());
   if (!tok || !tok.uid) return null;
   return accountsStore().users.find((x) => x.id === tok.uid) || null;
 }
 function setAccountCookie(req, res, user) {
   setCookie(req, res, "nexus2_account",
-    sign({ uid: user.id, username: user.username, exp: Date.now() + 30 * 864e5 }, accountSecret()), 30 * 86400);
+    sign({ uid: user.id, username: user.username, exp: Date.now() + 90 * 864e5 }, accountSecret()), 90 * 86400);
 }
 const msgSubscribers = new Map(); // userId -> Set<res> (SSE fallback)
 const msgWsClients = new Map(); // userId -> Set<conn> (WebSocket signaling)
@@ -332,13 +439,137 @@ function rtcIceServers() {
 const turnConfigured = () => env("NEXUS_TURN_URLS").split(",").some((x) => /^turns?:/i.test(x.trim()));
 function findAccount(ref) {
   const users = accountsStore().users;
-  return users.find((x) => x.id === ref) || users.find((x) => x.username === normUsername(ref)) || null;
+  const hit = users.find((x) => x.id === ref) || users.find((x) => x.username === normUsername(ref));
+  if (hit) return hit;
+  const g = messagesStore().guests.find((x) => x.id === ref || x.username === normUsername(ref));
+  return g ? { ...g, guest: true } : null;
 }
 function publicAccount(u, viewerId) {
   if (!u) return null;
   return { id: u.id, username: u.username, displayName: u.displayName || u.username,
-    online: msgOnline(u.id), lastSeenAt: u.lastSeenAt || null,
+    guest: !!u.guest, online: msgOnline(u.id), lastSeenAt: u.lastSeenAt || null,
     ...(viewerId === u.id ? { discoverable: u.discoverable !== false, createdAt: u.createdAt } : {}) };
+}
+
+/* ---- zero-signup guest rooms ----
+   A guest picks a display name (no password, no account) and joins a
+   group/room with an invite code/link. Guests can only see rooms they
+   joined; 1:1 messaging, search and account features stay account-only. */
+function guestOf(req) {
+  const tok = verify(cookies(req).nexus2_guest, accountSecret()) ||
+    verify(cookies(req).nexus2_guest, legacyAccountSecret());
+  if (!tok || !tok.gid) return null;
+  const g = messagesStore().guests.find((x) => x.id === tok.gid);
+  return g ? { ...g, guest: true } : null;
+}
+function allActorsById() {
+  const map = new Map(accountsStore().users.map((x) => [x.id, x]));
+  for (const g of messagesStore().guests) map.set(g.id, { ...g, guest: true });
+  return map;
+}
+const INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+function newInviteCode(store) {
+  for (;;) {
+    const code = Array.from(crypto.randomBytes(8))
+      .map((b) => INVITE_ALPHABET[b % INVITE_ALPHABET.length]).join("");
+    if (!(store.groups || []).some((g) => g.inviteCode === code)) return code;
+  }
+}
+const normInviteCode = (v) => String(v || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/* ---- Web Push (VAPID + RFC 8291 aes128gcm, no dependencies) ----
+   Real push when the browser supports it and the user grants permission.
+   Honest limits: iPhone/iPad only for the INSTALLED Nexus PWA (iOS 16.4+),
+   permission must be granted, and free-host storage can drop the VAPID
+   keys/subscriptions on restart (set NEXUS_VAPID_PUBLIC_KEY /
+   NEXUS_VAPID_PRIVATE_KEY in Render to pin them). */
+function vapidKeys() {
+  const pub = env("NEXUS_VAPID_PUBLIC_KEY"), priv = env("NEXUS_VAPID_PRIVATE_KEY");
+  if (pub && priv) return { publicKey: pub, privateKey: priv };
+  let st = readStore("vapid.json", null);
+  if (!st || !st.publicKey || !st.privateKey) {
+    const { publicKey, privateKey } = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const jwkPub = publicKey.export({ format: "jwk" });
+    const raw = Buffer.concat([Buffer.from([4]),
+      Buffer.from(jwkPub.x, "base64url"), Buffer.from(jwkPub.y, "base64url")]);
+    st = { publicKey: raw.toString("base64url"),
+      privateKey: privateKey.export({ format: "jwk" }).d };
+    writeStore("vapid.json", st);
+  }
+  return st;
+}
+function vapidJwt(endpoint) {
+  const { publicKey, privateKey } = vapidKeys();
+  const aud = new URL(endpoint).origin;
+  const head = Buffer.from(JSON.stringify({ typ: "JWT", alg: "ES256" })).toString("base64url");
+  const body = Buffer.from(JSON.stringify({
+    aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600,
+    sub: env("NEXUS_VAPID_SUBJECT") || "mailto:nexus@localhost" })).toString("base64url");
+  const rawPub = Buffer.from(publicKey, "base64url");
+  const key = crypto.createPrivateKey({ format: "jwk", key: {
+    kty: "EC", crv: "P-256",
+    x: rawPub.subarray(1, 33).toString("base64url"),
+    y: rawPub.subarray(33, 65).toString("base64url"), d: privateKey } });
+  const sig = crypto.sign("sha256", Buffer.from(head + "." + body),
+    { key, dsaEncoding: "ieee-p1363" }).toString("base64url");
+  return head + "." + body + "." + sig;
+}
+function encryptPushPayload(sub, payloadText) {
+  // RFC 8291 aes128gcm with RFC 8188 content encoding.
+  const uaPublic = Buffer.from(sub.keys.p256dh, "base64url");
+  const authSecret = Buffer.from(sub.keys.auth, "base64url");
+  const ecdh = crypto.createECDH("prime256v1");
+  ecdh.generateKeys();
+  const asPublic = ecdh.getPublicKey();
+  const shared = ecdh.computeSecret(uaPublic);
+  const salt = crypto.randomBytes(16);
+  const hkdf = (ikm, saltIn, info, len) => {
+    const prk = crypto.createHmac("sha256", saltIn).update(ikm).digest();
+    let out = Buffer.alloc(0), t = Buffer.alloc(0), counter = 1;
+    while (out.length < len) {
+      t = crypto.createHmac("sha256", prk)
+        .update(Buffer.concat([t, info, Buffer.from([counter++])])).digest();
+      out = Buffer.concat([out, t]);
+    }
+    return out.subarray(0, len);
+  };
+  const keyInfo = Buffer.concat([Buffer.from("WebPush: info\0"), uaPublic, asPublic]);
+  const ikm = hkdf(shared, authSecret, keyInfo, 32);
+  const cek = hkdf(ikm, salt, Buffer.from("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = hkdf(ikm, salt, Buffer.from("Content-Encoding: nonce\0"), 12);
+  const plain = Buffer.concat([Buffer.from(payloadText, "utf8"), Buffer.from([2])]);
+  const cipher = crypto.createCipheriv("aes-128-gcm", cek, nonce);
+  const ciphertext = Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
+  const header = Buffer.alloc(21);
+  salt.copy(header, 0); header.writeUInt32BE(4096, 16); header[20] = asPublic.length;
+  return Buffer.concat([header, asPublic, ciphertext]);
+}
+async function sendPushToUser(userId, payload) {
+  try {
+    const store = messagesStore();
+    const subs = store.pushSubs.filter((x) => x.userId === userId);
+    if (!subs.length) return;
+    const { publicKey } = vapidKeys();
+    const dead = [];
+    await Promise.allSettled(subs.map(async (sub) => {
+      try {
+        const body = encryptPushPayload(sub, JSON.stringify(payload));
+        const res = await fetch(sub.endpoint, { method: "POST", body,
+          headers: { "Content-Type": "application/octet-stream",
+            "Content-Encoding": "aes128gcm", TTL: "86400", Urgency: "high",
+            Authorization: `vapid t=${vapidJwt(sub.endpoint)}, k=${publicKey}` } });
+        if (res.status === 404 || res.status === 410) dead.push(sub.endpoint);
+      } catch {}
+    }));
+    if (dead.length) {
+      const fresh = messagesStore();
+      fresh.pushSubs = fresh.pushSubs.filter((x) => !dead.includes(x.endpoint));
+      saveMessages(fresh);
+    }
+  } catch {}
+}
+function notifyPush(userIds, payload, exceptId) {
+  for (const uid of userIds) if (uid !== exceptId) sendPushToUser(uid, payload);
 }
 function emitMessageEvent(userId, event, data) {
   const set = msgSubscribers.get(userId);
@@ -353,7 +584,7 @@ function emitMessageEvent(userId, event, data) {
 /* Shared WebRTC signaling relay for HTTP POST and WebSocket transports.
    Only connection details (ring/offer/answer/ICE/accept/reject/busy/end)
    pass through this middleman; audio/video itself is peer-to-peer. */
-const CALL_SIGNAL_TYPES = new Set(["ring", "offer", "answer", "ice", "accept", "reject", "busy", "end"]);
+const CALL_SIGNAL_TYPES = new Set(["ring", "offer", "answer", "ice", "accept", "reject", "busy", "end", "group-roster"]);
 function relayCallSignal(me, other, body) {
   if (!other || other.id === me.id) return { status: 404, error: "That Nexus user was not found." };
   const type = String(body?.type || "");
@@ -363,6 +594,11 @@ function relayCallSignal(me, other, body) {
   try { payloadJson = JSON.stringify(payload); } catch { return { status: 400, error: "Bad call signal payload." }; }
   if (payloadJson.length > 110000) return { status: 413, error: "Call signal too large." };
   const store = messagesStore();
+  if (payload.groupCall && payload.groupId) {
+    const g = (store.groups || []).find((x) => x.id === payload.groupId);
+    if (!g || !g.memberIds.includes(me.id) || !g.memberIds.includes(other.id))
+      return { status: 403, error: "Group call: both people must be in that group." };
+  }
   if (store.blocks.some((b) => b.from === other.id && b.to === me.id))
     return { status: 403, error: "You cannot call this person." };
   if (store.blocks.some((b) => b.from === me.id && b.to === other.id))
@@ -437,7 +673,7 @@ function handleMessagesWsUpgrade(req, socket, head) {
       String(req.headers["sec-websocket-version"] || "") !== "13" ||
       !keyBytes || keyBytes.length !== 16)
     return deny(400, "Bad Request");
-  const me = accountOf(req);
+  const me = accountOf(req) || guestOf(req);
   if (!me) return deny(401, "Unauthorized");
   const existing = msgWsClients.get(me.id);
   if (existing && existing.size >= 8) return deny(429, "Too Many Requests");
@@ -452,7 +688,7 @@ function handleMessagesWsUpgrade(req, socket, head) {
     fragmentBytes: 0, closed: false, lastPongAt: Date.now(), signalWindow: [] };
   if (!msgWsClients.has(me.id)) msgWsClients.set(me.id, new Set());
   msgWsClients.get(me.id).add(conn);
-  touchAccount(me);
+  if (!me.guest) touchAccount(me);
   wsSendJson(conn, { event: "ready", data: { user: publicAccount(me, me.id),
     transport: "websocket", now: Date.now() } });
 
@@ -475,12 +711,23 @@ function handleMessagesWsUpgrade(req, socket, head) {
     if (!msg || typeof msg !== "object") return;
     if (msg.kind === "ping") { wsSendJson(conn, { kind: "pong", at: Date.now() }); return; }
     if (msg.kind === "typing") {
+      const typing = msg.typing !== false;
+      if (msg.groupId) {
+        const store = messagesStore();
+        const g = (store.groups || []).find((x) => x.id === String(msg.groupId));
+        if (!g || !g.memberIds.includes(me.id)) return;
+        if (typing) msgTyping.set(me.id + ">group:" + g.id, Date.now() + 6000);
+        else msgTyping.delete(me.id + ">group:" + g.id);
+        emitGroupEvent(g, "group-typing", { groupId: g.id, from: publicAccount(me, null), typing,
+          preview: typing && msg.preview ? clip(String(msg.preview), 200) : null }, me.id);
+        return;
+      }
       const other = findAccount(msg.to || "");
       if (!other || other.id === me.id) return;
-      const typing = msg.typing !== false;
       if (typing) msgTyping.set(me.id + ">" + other.id, Date.now() + 6000);
       else msgTyping.delete(me.id + ">" + other.id);
-      emitMessageEvent(other.id, "typing", { from: publicAccount(me, other.id), typing });
+      emitMessageEvent(other.id, "typing", { from: publicAccount(me, other.id), typing,
+        preview: typing && msg.preview ? clip(String(msg.preview), 200) : null });
       return;
     }
     if (msg.kind !== "call-signal") {
@@ -552,9 +799,39 @@ function touchAccount(user) {
 }
 async function handleMessagesApi(req, res, u, p) {
   const me = accountOf(req);
+  const guest = me ? null : guestOf(req);
+  const actor = me || guest; // account, or zero-signup guest-room visitor
+  try { const _st = messagesStore(); if (pruneBurned(_st)) saveMessages(_st); } catch {}
   const needMe = () => { if (!me) { json(res, 401, { error: "Sign in to Nexus Messages first.", code: "messages_signin" }); return false; } return true; };
   if (p === "/api/messages/me" && req.method === "GET")
-    return json(res, 200, { user: publicAccount(me, me?.id), note: "Nexus Messages is inside Nexus only — not SMS. Free-host storage can reset on restart." });
+    return json(res, 200, { user: publicAccount(actor, actor?.id), guest: !!guest,
+      note: "Nexus Messages is inside Nexus only — not SMS. Free-host storage can reset on restart." });
+  if (p === "/api/messages/guest" && req.method === "POST") {
+    /* Zero-signup guest room identity: display name only, no password.
+       Guests can only join rooms by invite code/link. */
+    if (rateLimited(req, "msg-guest", 30, 60000)) return json(res, 429, { error: "Slow down a little." });
+    const body = await readJson(req, 5000).catch(() => ({}));
+    const name = clip(String(body.name || "").replace(/[<>]/g, "").trim(), 40);
+    if (!name) return json(res, 400, { error: "Type a display name to join as a guest." });
+    if (guest && guest.displayName === name)
+      return json(res, 200, { ok: true, user: publicAccount(guest, guest.id), guest: true });
+    const store = messagesStore();
+    const suffix = crypto.randomBytes(3).toString("hex");
+    const g = { id: "guest:" + id(), username: "guest-" + suffix, displayName: name,
+      createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString() };
+    store.guests.push(g); saveMessages(store);
+    setCookie(req, res, "nexus2_guest",
+      sign({ gid: g.id, exp: Date.now() + 90 * 864e5 }, accountSecret()), 90 * 86400);
+    return json(res, 201, { ok: true, user: publicAccount({ ...g, guest: true }, g.id), guest: true });
+  }
+  if (p === "/api/messages/invite" && req.method === "GET") {
+    const code = normInviteCode(u.searchParams.get("code"));
+    const store = messagesStore();
+    const g = (store.groups || []).find((x) => x.inviteCode && x.inviteCode === code);
+    if (!g) return json(res, 404, { error: "That invite code was not found. Check the code or link." });
+    return json(res, 200, { group: { id: g.id, name: g.name, memberCount: g.memberIds.length },
+      alreadyMember: !!(actor && g.memberIds.includes(actor.id)) });
+  }
   if (p === "/api/messages/register" && req.method === "POST") {
     /* No limit on account creations (Murali, 2026-12-31): no per-IP/hour
        cap and no total-account cap. Basic validation stays: username
@@ -568,7 +845,7 @@ async function handleMessagesApi(req, res, u, p) {
     if (["nexus", "admin", "system", "support", "guest", "ai"].includes(username)) return json(res, 400, { error: "That username is reserved." });
     if (password.length < 8) return json(res, 400, { error: "Password must be at least 8 characters. It is only for Nexus Messages — do not reuse an important password." });
     const d = accountsStore();
-    if (d.users.some((x) => x.username === username)) return json(res, 409, { error: "That username is taken. Try another, or sign in." });
+    if (d.users.some((x) => x.username === username)) return json(res, 409, { error: "That username is taken. Try another, or sign in with it.", code: "username_taken" });
     const salt = crypto.randomBytes(16).toString("hex");
     const user = { id: id(), username, displayName, salt, hash: hashAccountPassword(password, salt),
       discoverable: body.discoverable !== false, createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString() };
@@ -577,25 +854,47 @@ async function handleMessagesApi(req, res, u, p) {
     return json(res, 201, { ok: true, user: publicAccount(user, user.id) });
   }
   if (p === "/api/messages/login" && req.method === "POST") {
-    if (rateLimited(req, "msg-login", 10, 5 * 60000)) return abuse429(res, 300, "Too many sign-in tries. Wait a few minutes.");
-    const body = await readJson(req, 10000);
+    const body = await readJson(req, 10000).catch(() => ({}));
     const username = normUsername(body.username);
+    if (!username || !String(body.password || ""))
+      return json(res, 400, { error: "Enter your Nexus Messages username and password.", code: "missing_fields" });
+    /* Only FAILED tries count toward the limit (successes used to eat the
+       same 10/5min budget, locking out shared IPs / repeat sign-ins). */
+    const failKey = "msg-login-fail:" + clientIp(req);
+    const fails = buckets.get(failKey);
+    if (fails && Date.now() < fails.reset && fails.count >= 10)
+      return abuse429(res, Math.ceil((fails.reset - Date.now()) / 1000),
+        "Too many wrong sign-in tries. Wait a few minutes, then try again — or create a new account.");
     const user = accountsStore().users.find((x) => x.username === username);
     const ok = user && crypto.timingSafeEqual(
       Buffer.from(hashAccountPassword(String(body.password || ""), user.salt), "hex"),
       Buffer.from(user.hash, "hex"));
-    if (!ok) { noteAbuse(req, "messages_login_failed"); await new Promise((r) => setTimeout(r, 900));
-      return json(res, 401, { error: "Wrong username or password." }); }
+    if (!ok) { rateLimited(req, "msg-login-fail", 10, 5 * 60000);
+      await new Promise((r) => setTimeout(r, 700));
+      return json(res, 401, { code: "bad_credentials",
+        error: user ? "Wrong password for @" + username + ". Check caps lock and try again."
+                    : "No Nexus Messages account named @" + username + ". Check the username, or tap Create account. (Free-host storage can reset accounts on restart.)" }); }
+    buckets.delete(failKey);
     setAccountCookie(req, res, user); touchAccount(user);
     return json(res, 200, { ok: true, user: publicAccount(user, user.id) });
   }
   if (p === "/api/messages/logout" && req.method === "POST") {
-    if (me) closeMsgWsClients(me.id);
+    if (actor) closeMsgWsClients(actor.id);
     setCookie(req, res, "nexus2_account", "", 0);
+    setCookie(req, res, "nexus2_guest", "", 0);
     return json(res, 200, { ok: true });
   }
-  if (!needMe()) return;
-  const usersById = () => new Map(accountsStore().users.map((x) => [x.id, x]));
+  const GUEST_ALLOWED = ["/api/messages/conversations", "/api/messages/group",
+    "/api/messages/group/send", "/api/messages/group/typing", "/api/messages/group/read",
+    "/api/messages/group/leave", "/api/messages/groups/join", "/api/messages/react",
+    "/api/messages/media", "/api/messages/poll", "/api/messages/events",
+    "/api/messages/rtc-config", "/api/messages/call/signal", "/api/messages/call/signals",
+    "/api/messages/location", "/api/messages/link-preview", "/api/messages/watch",
+    "/api/messages/search-messages"];
+  if (!me && !(guest && (GUEST_ALLOWED.includes(p) || p.startsWith("/api/messages/media/")))) {
+    if (!needMe()) return;
+  }
+  const usersById = () => allActorsById();
   const findUser = (ref) => {
     const users = accountsStore().users;
     return users.find((x) => x.id === ref) || users.find((x) => x.username === normUsername(ref)) || null;
@@ -626,6 +925,19 @@ async function handleMessagesApi(req, res, u, p) {
   }
   if (p === "/api/messages/conversations" && req.method === "GET") {
     const store = messagesStore(); const byId = usersById();
+    if (!me) { // guest: only rooms they joined
+      const groups = (store.groups || []).filter((g) => g.memberIds.includes(actor.id)).map((g) => {
+        const gmsgs = store.messages.filter((m) => m.groupId === g.id);
+        const last = gmsgs[gmsgs.length - 1] || null;
+        return { group: publicGroup(g, actor.id, byId),
+          lastMessage: last ? { id: last.id, fromMe: last.from === actor.id, system: !!last.system,
+            text: clip(last.text, 160), at: last.at } : null,
+          unread: gmsgs.filter((m) => m.from !== actor.id && !m.system && !(m.readBy || {})[actor.id]).length,
+          typingUsers: [] };
+      });
+      return json(res, 200, { conversations: [], groups, guest: true,
+        unreadTotal: groups.reduce((n, c) => n + c.unread, 0) });
+    }
     const blockedByMe = new Set(store.blocks.filter((b) => b.from === me.id).map((b) => b.to));
     const conv = new Map();
     for (const m of store.messages) {
@@ -640,7 +952,22 @@ async function handleMessagesApi(req, res, u, p) {
       conv.set(otherId, cur);
     }
     const list = [...conv.values()].sort((a, b) => (b.lastMessage?.at || 0) - (a.lastMessage?.at || 0));
-    return json(res, 200, { conversations: list, unreadTotal: list.reduce((n, c) => n + c.unread, 0) });
+    const groups = (store.groups || []).filter((g) => g.memberIds.includes(me.id)).map((g) => {
+      const gmsgs = store.messages.filter((m) => m.groupId === g.id);
+      const last = gmsgs[gmsgs.length - 1] || null;
+      const typingUsers = g.memberIds.filter((mid) => mid !== me.id &&
+        (msgTyping.get(mid + ">group:" + g.id) || 0) > Date.now())
+        .map((mid) => byId.get(mid)?.displayName || byId.get(mid)?.username).filter(Boolean);
+      return { group: publicGroup(g, me.id, byId),
+        lastMessage: last ? { id: last.id, fromMe: last.from === me.id, system: !!last.system,
+          text: clip((last.from !== me.id && !last.system && byId.get(last.from)
+            ? (byId.get(last.from).displayName || byId.get(last.from).username) + ": " : "") + last.text, 160),
+          at: last.at } : null,
+        unread: gmsgs.filter((m) => m.from !== me.id && !m.system && !(m.readBy || {})[me.id]).length,
+        typingUsers };
+    }).sort((a, b) => (b.lastMessage?.at || b.group.updatedAt || 0) - (a.lastMessage?.at || a.group.updatedAt || 0));
+    return json(res, 200, { conversations: list, groups,
+      unreadTotal: list.reduce((n, c) => n + c.unread, 0) + groups.reduce((n, c) => n + c.unread, 0) });
   }
   if (p === "/api/messages/conversation" && req.method === "GET") {
     const other = findUser(u.searchParams.get("with") || "");
@@ -650,7 +977,7 @@ async function handleMessagesApi(req, res, u, p) {
     const msgs = store.messages
       .filter((m) => ((m.from === me.id && m.to === other.id) || (m.from === other.id && m.to === me.id)) && m.at > after)
       .slice(-200)
-      .map((m) => ({ id: m.id, fromMe: m.from === me.id, text: m.text, at: m.at, readAt: m.readAt || null }));
+      .map((m) => dmMessageView(m, me.id, usersById()));
     return json(res, 200, { user: publicAccount(other, me.id), messages: msgs,
       blocked: store.blocks.some((b) => b.from === me.id && b.to === other.id),
       typing: (msgTyping.get(other.id + ">" + me.id) || 0) > Date.now() });
@@ -670,15 +997,23 @@ async function handleMessagesApi(req, res, u, p) {
       return json(res, 403, { error: "You blocked this person. Unblock them to message." });
     const clientId = clip(String(body.clientId || ""), 80);
     const dupe = clientId && store.messages.find((m) => m.from === me.id && m.clientId === clientId);
-    if (dupe) return json(res, 200, { ok: true, message: { id: dupe.id, fromMe: true, text: dupe.text, at: dupe.at, readAt: dupe.readAt || null } });
-    const msg = { id: id(), from: me.id, to: other.id, text, at: Date.now(), readAt: null, clientId };
+    if (dupe) return json(res, 200, { ok: true, message: dmMessageView(dupe, me.id, usersById()) });
+    const replySrc = body.replyToId ? store.messages.find((m) => m.id === String(body.replyToId) &&
+      !m.groupId && (m.from === me.id || m.to === me.id)) : null;
+    const msg = { id: id(), from: me.id, to: other.id, text, at: Date.now(), readAt: null, clientId,
+      expiresAt: burnExpiry(body), fogNote: body.fogNote === true,
+      replyTo: replySrc ? { id: replySrc.id, text: replySrc.text || (replySrc.media ? "📎 " + replySrc.media.kind : ""),
+        fromName: replySrc.from === me.id ? (me.displayName || me.username) : (other.displayName || other.username) } : null };
     store.messages.push(msg); saveMessages(store); touchAccount(me);
     msgTyping.delete(me.id + ">" + other.id);
-    const payload = { message: { id: msg.id, fromMe: false, text: msg.text, at: msg.at, readAt: null },
+    const payload = { message: dmMessageView(msg, other.id, usersById()),
       from: publicAccount(me, other.id) };
     emitMessageEvent(other.id, "message", payload);
-    emitMessageEvent(me.id, "sent", { message: { ...payload.message, fromMe: true }, to: publicAccount(other, me.id) });
-    return json(res, 201, { ok: true, message: { id: msg.id, fromMe: true, text: msg.text, at: msg.at, readAt: null } });
+    emitMessageEvent(me.id, "sent", { message: dmMessageView(msg, me.id, usersById()), to: publicAccount(other, me.id) });
+    notifyPush([other.id], { title: (me.displayName || me.username) + " · Nexus Messages",
+      body: clip(msg.text, 120), url: "/messages?with=" + encodeURIComponent(me.username),
+      tag: "dm-" + me.id }, me.id);
+    return json(res, 201, { ok: true, message: dmMessageView(msg, me.id, usersById()) });
   }
   if (p === "/api/messages/typing" && req.method === "POST") {
     if (rateLimited(req, "msg-typing", 120, 60000)) return json(res, 429, { error: "Slow down." });
@@ -688,7 +1023,8 @@ async function handleMessagesApi(req, res, u, p) {
     const typing = body.typing !== false;
     if (typing) msgTyping.set(me.id + ">" + other.id, Date.now() + 6000);
     else msgTyping.delete(me.id + ">" + other.id);
-    emitMessageEvent(other.id, "typing", { from: publicAccount(me, other.id), typing });
+    emitMessageEvent(other.id, "typing", { from: publicAccount(me, other.id), typing,
+      preview: typing && body.preview ? clip(String(body.preview), 200) : null });
     return json(res, 200, { ok: true });
   }
   if (p === "/api/messages/read" && req.method === "POST") {
@@ -713,6 +1049,447 @@ async function handleMessagesApi(req, res, u, p) {
     saveMessages(store);
     return json(res, 200, { ok: true, blocked: body.blocked !== false });
   }
+  /* ---------- group chats ---------- */
+  const findGroup = (store, gid) => (store.groups || []).find((g) => g.id === String(gid || "")) || null;
+  const groupOr404 = (store, gid) => {
+    const g = findGroup(store, gid);
+    if (!g) { json(res, 404, { error: "That group was not found." }); return null; }
+    if (!g.memberIds.includes(actor.id)) { json(res, 403, { error: "You are not in that group." }); return null; }
+    return g;
+  };
+  const resolveMembers = (store, refs) => {
+    const out = [], missing = [];
+    for (const ref of (Array.isArray(refs) ? refs : [])) {
+      const u = findUser(ref);
+      if (!u) missing.push(clip(String(ref), 30));
+      else if (u.id !== actor.id && !out.some((x) => x.id === u.id)) out.push(u);
+    }
+    return { out, missing };
+  };
+  const blockBetween = (store, aId, bId) => store.blocks.some((b) =>
+    (b.from === aId && b.to === bId) || (b.from === bId && b.to === aId));
+  if (p === "/api/messages/groups/create" && req.method === "POST") {
+    if (!me) return json(res, 401, { error: "Create a Nexus Messages account to start a group. Guests can join with an invite code." });
+    if (rateLimited(req, "msg-group-create", 30, 60000)) return json(res, 429, { error: "Slow down a little." });
+    const body = await readJson(req, 20000).catch(() => ({}));
+    const name = clip(String(body.name || "").replace(/[<>]/g, "").trim(), 60);
+    if (!name) return json(res, 400, { error: "Give the group a name." });
+    const store = messagesStore();
+    const { out: members, missing } = resolveMembers(store, body.members);
+    if (missing.length) return json(res, 404, { error: "No Nexus Messages account named @" + missing[0] + ". Check the username." });
+    if (!members.length) return json(res, 400, { error: "Add at least one other person by Nexus username." });
+    if (members.length + 1 > GROUP_MAX_MEMBERS) return json(res, 400, { error: "Groups are limited to " + GROUP_MAX_MEMBERS + " people." });
+    const blockedOne = members.find((x) => blockBetween(store, actor.id, x.id));
+    if (blockedOne) return json(res, 403, { error: "You cannot add @" + blockedOne.username + " (blocked)." });
+    const g = { id: id(), name, ownerId: actor.id, inviteCode: newInviteCode(store),
+      memberIds: [actor.id, ...members.map((x) => x.id)],
+      createdAt: Date.now(), updatedAt: Date.now() };
+    store.groups.push(g);
+    const sys = { id: id(), groupId: g.id, from: actor.id, to: null, system: true,
+      text: (actor.displayName || actor.username) + " created the group", at: Date.now(), readBy: { [actor.id]: Date.now() } };
+    store.messages.push(sys); saveMessages(store); touchAccount(me);
+    const byId = usersById();
+    emitGroupEvent(g, "group-updated", { group: publicGroup(g, null, byId), action: "created" }, actor.id);
+    return json(res, 201, { ok: true, group: publicGroup(g, actor.id, byId) });
+  }
+  if (p === "/api/messages/group" && req.method === "GET") {
+    const store = messagesStore();
+    const g = groupOr404(store, u.searchParams.get("id")); if (!g) return;
+    const byId = usersById();
+    const after = Number(u.searchParams.get("after") || 0);
+    const msgs = store.messages.filter((m) => m.groupId === g.id && m.at > after)
+      .slice(-200).map((m) => groupMessageView(m, actor.id, byId));
+    const typingUsers = g.memberIds.filter((mid) => mid !== actor.id &&
+      (msgTyping.get(mid + ">group:" + g.id) || 0) > Date.now())
+      .map((mid) => byId.get(mid)?.displayName || byId.get(mid)?.username).filter(Boolean);
+    return json(res, 200, { group: publicGroup(g, actor.id, byId), messages: msgs, typingUsers });
+  }
+  if (p === "/api/messages/group/send" && req.method === "POST") {
+    if (rateLimited(req, "msg-send", 60, 60000)) return json(res, 429, { error: "Slow down a little — message rate limit." });
+    const body = await readJson(req, 20000).catch(() => ({}));
+    const store = messagesStore();
+    const g = groupOr404(store, body.groupId); if (!g) return;
+    const text = clip(String(body.text || "").trim(), 2000);
+    if (!text) return json(res, 400, { error: "Type a message." });
+    if (looksSpammy(text)) return json(res, 400, { error: "That message looked like spam and was not sent." });
+    const clientId = clip(String(body.clientId || ""), 80);
+    const byId = usersById();
+    const dupe = clientId && store.messages.find((m) => m.groupId === g.id && m.from === actor.id && m.clientId === clientId);
+    if (dupe) return json(res, 200, { ok: true, message: groupMessageView(dupe, actor.id, byId) });
+    const replySrc = body.replyToId ? store.messages.find((m) => m.id === String(body.replyToId) && m.groupId === g.id) : null;
+    const msg = { id: id(), groupId: g.id, from: actor.id, to: null, text, at: Date.now(),
+      readBy: { [actor.id]: Date.now() }, clientId, expiresAt: burnExpiry(body), fogNote: body.fogNote === true,
+      replyTo: replySrc ? { id: replySrc.id, text: replySrc.text || (replySrc.media ? "📎 " + replySrc.media.kind : ""),
+        fromName: byId.get(replySrc.from)?.displayName || byId.get(replySrc.from)?.username || "" } : null };
+    store.messages.push(msg); g.updatedAt = Date.now(); saveMessages(store); if (me) touchAccount(me);
+    msgTyping.delete(actor.id + ">group:" + g.id);
+    emitGroupEvent(g, "group-message",
+      { group: publicGroup(g, null, byId), message: groupMessageView(msg, null, byId) }, actor.id);
+    notifyPush(g.memberIds, { title: g.name + " · Nexus Messages",
+      body: (actor.displayName || actor.username) + ": " + clip(msg.text, 110),
+      url: "/messages?group=" + encodeURIComponent(g.id), tag: "group-" + g.id }, actor.id);
+    return json(res, 201, { ok: true, message: groupMessageView(msg, actor.id, byId) });
+  }
+  if (p === "/api/messages/group/typing" && req.method === "POST") {
+    if (rateLimited(req, "msg-typing", 120, 60000)) return json(res, 429, { error: "Slow down." });
+    const body = await readJson(req, 5000).catch(() => ({}));
+    const store = messagesStore();
+    const g = groupOr404(store, body.groupId); if (!g) return;
+    const typing = body.typing !== false;
+    if (typing) msgTyping.set(actor.id + ">group:" + g.id, Date.now() + 6000);
+    else msgTyping.delete(actor.id + ">group:" + g.id);
+    emitGroupEvent(g, "group-typing",
+      { groupId: g.id, from: publicAccount(me, null), typing }, actor.id);
+    return json(res, 200, { ok: true });
+  }
+  if (p === "/api/messages/group/read" && req.method === "POST") {
+    const body = await readJson(req, 5000).catch(() => ({}));
+    const store = messagesStore();
+    const g = groupOr404(store, body.groupId); if (!g) return;
+    const now = Date.now(); let changed = 0;
+    for (const m of store.messages)
+      if (m.groupId === g.id && m.from !== actor.id && !(m.readBy || {})[actor.id]) {
+        m.readBy = { ...(m.readBy || {}), [actor.id]: now }; changed++;
+      }
+    if (changed) { saveMessages(store);
+      emitGroupEvent(g, "group-read", { groupId: g.id, by: publicAccount(me, null), readAt: now }, actor.id); }
+    return json(res, 200, { ok: true, read: changed, readAt: now });
+  }
+  if (p === "/api/messages/group/add" && req.method === "POST") {
+    const body = await readJson(req, 10000).catch(() => ({}));
+    const store = messagesStore();
+    const g = groupOr404(store, body.groupId); if (!g) return;
+    const { out: members, missing } = resolveMembers(store, body.members || [body.username]);
+    if (missing.length) return json(res, 404, { error: "No Nexus Messages account named @" + missing[0] + "." });
+    const fresh = members.filter((x) => !g.memberIds.includes(x.id));
+    if (!fresh.length) return json(res, 400, { error: "They are already in this group." });
+    if (g.memberIds.length + fresh.length > GROUP_MAX_MEMBERS)
+      return json(res, 400, { error: "Groups are limited to " + GROUP_MAX_MEMBERS + " people." });
+    const blockedOne = fresh.find((x) => blockBetween(store, actor.id, x.id));
+    if (blockedOne) return json(res, 403, { error: "You cannot add @" + blockedOne.username + " (blocked)." });
+    g.memberIds.push(...fresh.map((x) => x.id)); g.updatedAt = Date.now();
+    const sys = { id: id(), groupId: g.id, from: actor.id, to: null, system: true,
+      text: (actor.displayName || actor.username) + " added " + fresh.map((x) => x.displayName || x.username).join(", "),
+      at: Date.now(), readBy: { [actor.id]: Date.now() } };
+    store.messages.push(sys); saveMessages(store);
+    const byId = usersById();
+    emitGroupEvent(g, "group-updated", { group: publicGroup(g, null, byId), action: "added",
+      message: groupMessageView(sys, null, byId) }, actor.id);
+    return json(res, 200, { ok: true, group: publicGroup(g, actor.id, byId) });
+  }
+  if (p === "/api/messages/group/rename" && req.method === "POST") {
+    const body = await readJson(req, 5000).catch(() => ({}));
+    const store = messagesStore();
+    const g = groupOr404(store, body.groupId); if (!g) return;
+    if (g.ownerId !== actor.id) return json(res, 403, { error: "Only the group owner can rename it." });
+    const name = clip(String(body.name || "").replace(/[<>]/g, "").trim(), 60);
+    if (!name) return json(res, 400, { error: "Give the group a name." });
+    g.name = name; g.updatedAt = Date.now(); saveMessages(store);
+    const byId = usersById();
+    emitGroupEvent(g, "group-updated", { group: publicGroup(g, null, byId), action: "renamed" }, actor.id);
+    return json(res, 200, { ok: true, group: publicGroup(g, actor.id, byId) });
+  }
+  if (p === "/api/messages/group/leave" && req.method === "POST") {
+    const body = await readJson(req, 5000).catch(() => ({}));
+    const store = messagesStore();
+    const g = groupOr404(store, body.groupId); if (!g) return;
+    const remaining = g.memberIds.filter((x) => x !== actor.id);
+    const sys = { id: id(), groupId: g.id, from: actor.id, to: null, system: true,
+      text: (actor.displayName || actor.username) + " left the group", at: Date.now(), readBy: {} };
+    if (!remaining.length) {
+      store.groups = store.groups.filter((x) => x.id !== g.id);
+      store.messages = store.messages.filter((m) => m.groupId !== g.id);
+      saveMessages(store);
+      return json(res, 200, { ok: true, left: true, deleted: true });
+    }
+    g.memberIds = remaining;
+    if (g.ownerId === actor.id) g.ownerId = remaining[0]; // ownership passes on
+    g.updatedAt = Date.now();
+    store.messages.push(sys); saveMessages(store);
+    const byId = usersById();
+    emitGroupEvent(g, "group-updated", { group: publicGroup(g, null, byId), action: "left",
+      message: groupMessageView(sys, null, byId) }, actor.id);
+    return json(res, 200, { ok: true, left: true });
+  }
+  if (p === "/api/messages/groups/join" && req.method === "POST") {
+    const body = await readJson(req, 5000).catch(() => ({}));
+    const code = normInviteCode(body.code);
+    const store = messagesStore();
+    const g = (store.groups || []).find((x) => x.inviteCode && x.inviteCode === code);
+    if (!g) return json(res, 404, { error: "That invite code was not found. Check the code or link." });
+    if (g.memberIds.includes(actor.id))
+      return json(res, 200, { ok: true, alreadyMember: true, group: publicGroup(g, actor.id, usersById()) });
+    if (g.memberIds.length >= GROUP_MAX_MEMBERS)
+      return json(res, 400, { error: "This group is full (" + GROUP_MAX_MEMBERS + " people)." });
+    g.memberIds.push(actor.id); g.updatedAt = Date.now();
+    const sys = { id: id(), groupId: g.id, from: actor.id, to: null, system: true,
+      text: (actor.displayName || actor.username) + (actor.guest ? " joined as a guest" : " joined via invite"),
+      at: Date.now(), readBy: { [actor.id]: Date.now() } };
+    store.messages.push(sys); saveMessages(store);
+    const byId = usersById();
+    emitGroupEvent(g, "group-updated", { group: publicGroup(g, null, byId), action: "joined",
+      message: groupMessageView(sys, null, byId) }, actor.id);
+    return json(res, 200, { ok: true, group: publicGroup(g, actor.id, byId) });
+  }
+  if (p === "/api/messages/group/invite" && req.method === "POST") {
+    const body = await readJson(req, 5000).catch(() => ({}));
+    const store = messagesStore();
+    const g = (store.groups || []).find((x) => x.id === String(body.groupId || ""));
+    if (!g || !g.memberIds.includes(actor.id)) return json(res, 403, { error: "You are not in that group." });
+    if (body.action === "revoke") { if (g.ownerId !== actor.id) return json(res, 403, { error: "Only the group owner can turn off the invite link." }); g.inviteCode = null; }
+    else if (body.action === "regenerate" || !g.inviteCode) g.inviteCode = newInviteCode(store);
+    g.updatedAt = Date.now(); saveMessages(store);
+    return json(res, 200, { ok: true, inviteCode: g.inviteCode,
+      inviteUrl: g.inviteCode ? "/messages?join=" + g.inviteCode : null });
+  }
+  if (p === "/api/messages/react" && req.method === "POST") {
+    if (rateLimited(req, "msg-react", 120, 60000)) return json(res, 429, { error: "Slow down." });
+    const body = await readJson(req, 5000).catch(() => ({}));
+    const emoji = clip(String(body.emoji || ""), 8);
+    if (!["❤️","👍","😂","😮","😢","🙏","🔥","🎉"].includes(emoji))
+      return json(res, 400, { error: "Pick a reaction emoji." });
+    const store = messagesStore();
+    const msg = store.messages.find((m) => m.id === String(body.messageId || ""));
+    if (!msg || msg.system) return json(res, 404, { error: "That message was not found." });
+    let recipients = [];
+    if (msg.groupId) {
+      const g = (store.groups || []).find((x) => x.id === msg.groupId);
+      if (!g || !g.memberIds.includes(actor.id)) return json(res, 403, { error: "You are not in that group." });
+      recipients = g.memberIds;
+    } else {
+      if (!me || (msg.from !== me.id && msg.to !== me.id))
+        return json(res, 403, { error: "You cannot react to that message." });
+      recipients = [msg.from, msg.to];
+    }
+    msg.reactions = msg.reactions || {};
+    const ids = msg.reactions[emoji] || [];
+    msg.reactions[emoji] = ids.includes(actor.id) ? ids.filter((x) => x !== actor.id) : [...ids, actor.id];
+    if (!msg.reactions[emoji].length) delete msg.reactions[emoji];
+    saveMessages(store);
+    const byId = usersById();
+    const view = msg.groupId ? groupMessageView(msg, null, byId) : dmMessageView(msg, null, byId);
+    for (const rid of recipients) if (rid !== actor.id)
+      emitMessageEvent(rid, "reaction", { messageId: msg.id, groupId: msg.groupId || null,
+        reactions: view.reactions, by: publicAccount(actor, rid) });
+    return json(res, 200, { ok: true, messageId: msg.id, reactions: reactionsView(msg, actor.id, byId) });
+  }
+  if (p === "/api/messages/media" && req.method === "POST") {
+    /* Images, voice notes and files (max ~4 MB each; free-host storage
+       can reset). Bytes live in DATA_DIR/media, metadata on the message;
+       only the conversation participants / group members can fetch. */
+    if (rateLimited(req, "msg-media", 30, 60000)) return json(res, 429, { error: "Slow down — media rate limit." });
+    const body = await readJson(req, 8 * 1024 * 1024).catch(() => ({}));
+    const mime = clip(String(body.mime || "application/octet-stream"), 100).toLowerCase();
+    const kind = mime.startsWith("image/") ? "image" : mime.startsWith("audio/") ? "audio"
+      : mime.startsWith("video/") ? "video" : "file";
+    const name = clip(String(body.name || (kind === "audio" ? "Voice note" : "File"))
+      .replace(/[<>\\/]/g, "").trim(), 120) || "File";
+    const data = Buffer.from(String(body.dataBase64 || ""), "base64");
+    if (!data.length) return json(res, 400, { error: "No file data received." });
+    if (data.length > 4 * 1024 * 1024)
+      return json(res, 413, { error: "File too large — Nexus Messages media is limited to 4 MB." });
+    if (["text/html", "image/svg+xml", "application/x-msdownload"].includes(mime))
+      return json(res, 400, { error: "That file type is not allowed in Nexus Messages." });
+    const store = messagesStore(); const byId = usersById();
+    const caption = clip(String(body.text || "").trim(), 2000);
+    const media = { kind, name, mime, size: data.length,
+      duration: Number(body.duration) > 0 ? Math.round(Number(body.duration)) : null,
+      transcript: kind === "audio" ? clip(String(body.transcript || ""), 2000) || null : null,
+      fog: body.fog === true && kind === "image" };
+    let msg, recipients = [], group = null, other = null;
+    if (body.groupId) {
+      group = (store.groups || []).find((x) => x.id === String(body.groupId));
+      if (!group || !group.memberIds.includes(actor.id))
+        return json(res, 403, { error: "You are not in that group." });
+      msg = { id: id(), groupId: group.id, from: actor.id, to: null, text: caption,
+        at: Date.now(), readBy: { [actor.id]: Date.now() }, media, expiresAt: burnExpiry(body) };
+      recipients = group.memberIds;
+    } else {
+      if (!me) return json(res, 401, { error: "Sign in to send media in a 1:1 chat. Guests can share media in their room." });
+      other = findUser(body.to || "");
+      if (!other || other.id === me.id || other.guest) return json(res, 404, { error: "That Nexus user was not found." });
+      if (store.blocks.some((b) => b.from === other.id && b.to === me.id) ||
+          store.blocks.some((b) => b.from === me.id && b.to === other.id))
+        return json(res, 403, { error: "You cannot message this person." });
+      msg = { id: id(), from: me.id, to: other.id, text: caption, at: Date.now(), readAt: null, media,
+        expiresAt: burnExpiry(body) };
+      recipients = [other.id];
+    }
+    fs.mkdirSync(path.join(DATA_DIR, "media"), { recursive: true });
+    fs.writeFileSync(path.join(DATA_DIR, "media", msg.id), data);
+    store.messages.push(msg);
+    if (group) group.updatedAt = Date.now();
+    saveMessages(store);
+    if (group) {
+      emitGroupEvent(group, "group-message",
+        { group: publicGroup(group, null, byId), message: groupMessageView(msg, null, byId) }, actor.id);
+      notifyPush(group.memberIds, { title: group.name + " · Nexus Messages",
+        body: (actor.displayName || actor.username) + " sent " +
+          (kind === "audio" ? "a voice note 🎤" : kind === "image" ? "a photo 📷" : "a file 📎"),
+        url: "/messages?group=" + encodeURIComponent(group.id), tag: "group-" + group.id }, actor.id);
+      return json(res, 201, { ok: true, message: groupMessageView(msg, actor.id, byId) });
+    }
+    emitMessageEvent(other.id, "message",
+      { message: dmMessageView(msg, other.id, byId), from: publicAccount(me, other.id) });
+    notifyPush([other.id], { title: (me.displayName || me.username) + " · Nexus Messages",
+      body: kind === "audio" ? "Voice note 🎤" : kind === "image" ? "Photo 📷" : "File 📎 " + name,
+      url: "/messages?with=" + encodeURIComponent(me.username), tag: "dm-" + me.id }, me.id);
+    return json(res, 201, { ok: true, message: dmMessageView(msg, me.id, byId) });
+  }
+  if (p.startsWith("/api/messages/media/") && req.method === "GET") {
+    const mid = decodeURIComponent(p.slice("/api/messages/media/".length));
+    const store = messagesStore();
+    const msg = store.messages.find((m) => m.id === mid && m.media);
+    if (!msg) return json(res, 404, { error: "That media was not found (free-host storage can reset)." });
+    const allowed = msg.groupId
+      ? (store.groups || []).some((g) => g.id === msg.groupId && g.memberIds.includes(actor.id))
+      : (msg.from === actor.id || msg.to === actor.id);
+    if (!allowed) return json(res, 403, { error: "You cannot view this media." });
+    let data;
+    try { data = fs.readFileSync(path.join(DATA_DIR, "media", msg.id)); }
+    catch { return json(res, 404, { error: "That media file is gone (free-host storage reset)." }); }
+    res.writeHead(200, { "Content-Type": msg.media.mime, "Content-Length": data.length,
+      "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": (msg.media.kind === "file" ? "attachment" : "inline") +
+        "; filename=\"" + msg.media.name.replace(/"/g, "") + "\"" });
+    return res.end(data);
+  }
+  if (p === "/api/messages/push/key" && req.method === "GET")
+    return json(res, 200, { publicKey: vapidKeys().publicKey });
+  if (p === "/api/messages/push/subscribe" && req.method === "POST") {
+    if (!me) return json(res, 401, { error: "Sign in for push notifications." });
+    const body = await readJson(req, 20000).catch(() => ({}));
+    const sub = body.subscription || {};
+    if (!/^https:\/\//.test(String(sub.endpoint || "")) || !sub.keys?.p256dh || !sub.keys?.auth)
+      return json(res, 400, { error: "Bad push subscription." });
+    const store = messagesStore();
+    store.pushSubs = store.pushSubs.filter((x) => x.endpoint !== sub.endpoint);
+    if (body.unsubscribe !== true)
+      store.pushSubs.push({ userId: me.id, endpoint: clip(sub.endpoint, 1000),
+        keys: { p256dh: clip(sub.keys.p256dh, 200), auth: clip(sub.keys.auth, 100) },
+        at: Date.now() });
+    saveMessages(store);
+    return json(res, 200, { ok: true, subscribed: body.unsubscribe !== true });
+  }
+  if (p === "/api/messages/location" && req.method === "POST") {
+    if (rateLimited(req, "msg-location", 30, 60000)) return json(res, 429, { error: "Slow down." });
+    const body = await readJson(req, 5000).catch(() => ({}));
+    const lat = Number(body.lat), lon = Number(body.lon);
+    if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180)
+      return json(res, 400, { error: "Bad location coordinates." });
+    const store = messagesStore(); const byId = usersById();
+    const media = { kind: "location", lat: Math.round(lat * 1e6) / 1e6,
+      lon: Math.round(lon * 1e6) / 1e6, label: clip(String(body.label || "Location pin"), 80) };
+    let msg, group = null, other = null;
+    if (body.groupId) {
+      group = (store.groups || []).find((x) => x.id === String(body.groupId));
+      if (!group || !group.memberIds.includes(actor.id))
+        return json(res, 403, { error: "You are not in that group." });
+      msg = { id: id(), groupId: group.id, from: actor.id, to: null, text: "",
+        at: Date.now(), readBy: { [actor.id]: Date.now() }, media, expiresAt: burnExpiry(body) };
+    } else {
+      if (!me) return json(res, 401, { error: "Sign in to share location in a 1:1 chat." });
+      other = findUser(body.to || "");
+      if (!other || other.id === me.id || other.guest) return json(res, 404, { error: "That Nexus user was not found." });
+      msg = { id: id(), from: me.id, to: other.id, text: "", at: Date.now(), readAt: null, media,
+        expiresAt: burnExpiry(body) };
+    }
+    store.messages.push(msg);
+    if (group) group.updatedAt = Date.now();
+    saveMessages(store);
+    if (group) {
+      emitGroupEvent(group, "group-message",
+        { group: publicGroup(group, null, byId), message: groupMessageView(msg, null, byId) }, actor.id);
+      return json(res, 201, { ok: true, message: groupMessageView(msg, actor.id, byId) });
+    }
+    emitMessageEvent(other.id, "message",
+      { message: dmMessageView(msg, other.id, byId), from: publicAccount(me, other.id) });
+    return json(res, 201, { ok: true, message: dmMessageView(msg, me.id, byId) });
+  }
+  if (p === "/api/messages/link-preview" && req.method === "GET") {
+    /* OpenGraph preview for a link someone pasted. SSRF-guarded: public
+       http(s) only, no private/loopback hosts, small capped fetch. */
+    if (rateLimited(req, "msg-link-preview", 30, 60000)) return json(res, 429, { error: "Slow down." });
+    let target;
+    try { target = new URL(u.searchParams.get("url") || ""); } catch { return json(res, 400, { error: "Bad link." }); }
+    const host = target.hostname.toLowerCase();
+    if (!/^https?:$/.test(target.protocol) || host === "localhost" ||
+        /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.|\[?::1\]?)/.test(host) ||
+        host.endsWith(".local") || host.endsWith(".internal"))
+      return json(res, 400, { error: "That link cannot be previewed." });
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 6000);
+      const r = await fetch(target.href, { signal: ctrl.signal, redirect: "follow",
+        headers: { "User-Agent": "NexusMessages/1.0 (+link preview)", Accept: "text/html" } });
+      clearTimeout(timer);
+      const finalHost = new URL(r.url).hostname.toLowerCase();
+      if (/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(finalHost))
+        return json(res, 400, { error: "That link cannot be previewed." });
+      const html = (await r.text()).slice(0, 200000);
+      const meta = (prop) => {
+        const m = html.match(new RegExp(
+          `<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']*)["']`, "i")) ||
+          html.match(new RegExp(
+          `<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${prop}["']`, "i"));
+        return m ? clip(m[1].replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'"), 300) : "";
+      };
+      const title = meta("og:title") || clip((html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || "", 200);
+      let image = meta("og:image");
+      try { if (image) image = new URL(image, target.href).href; } catch { image = ""; }
+      return json(res, 200, { url: target.href, title: title || host,
+        description: meta("og:description") || meta("description"),
+        image: /^https:\/\//.test(image) ? image : "", site: meta("og:site_name") || host });
+    } catch { return json(res, 200, { url: target.href, title: host, description: "", image: "", site: host }); }
+  }
+  if (p === "/api/messages/watch" && req.method === "POST") {
+    /* Watch-party sync: host shares a YouTube video to the group/DM and
+       play/pause/seek events relay to everyone (drift-corrected client). */
+    if (rateLimited(req, "msg-watch", 120, 60000)) return json(res, 429, { error: "Slow down." });
+    const body = await readJson(req, 5000).catch(() => ({}));
+    const action = String(body.action || "");
+    if (!["start", "play", "pause", "seek", "stop"].includes(action))
+      return json(res, 400, { error: "Unknown watch action." });
+    const videoId = clip(String(body.videoId || ""), 20);
+    if (action === "start" && !/^[\w-]{6,20}$/.test(videoId))
+      return json(res, 400, { error: "Paste a YouTube link to start a watch party." });
+    const store = messagesStore();
+    const payload = { action, videoId, time: Math.max(0, Number(body.time) || 0),
+      at: Date.now(), from: publicAccount(actor, null) };
+    if (body.groupId) {
+      const g = (store.groups || []).find((x) => x.id === String(body.groupId));
+      if (!g || !g.memberIds.includes(actor.id)) return json(res, 403, { error: "You are not in that group." });
+      payload.groupId = g.id; payload.groupName = g.name;
+      emitGroupEvent(g, "watch", payload, actor.id);
+    } else {
+      if (!me) return json(res, 401, { error: "Sign in for a 1:1 watch party." });
+      const other = findUser(body.to || "");
+      if (!other || other.id === me.id) return json(res, 404, { error: "That Nexus user was not found." });
+      emitMessageEvent(other.id, "watch", payload);
+    }
+    return json(res, 200, { ok: true });
+  }
+  if (p === "/api/messages/search-messages" && req.method === "GET") {
+    if (rateLimited(req, "msg-search-messages", 60, 60000)) return json(res, 429, { error: "Slow down." });
+    const q = clip(String(u.searchParams.get("q") || "").trim().toLowerCase(), 100);
+    if (q.length < 2) return json(res, 200, { results: [] });
+    const store = messagesStore(); const byId = usersById();
+    const myGroups = new Map((store.groups || [])
+      .filter((g) => g.memberIds.includes(actor.id)).map((g) => [g.id, g]));
+    const results = store.messages.filter((m) => !m.system && !m.fogNote &&
+      String(m.text || "").toLowerCase().includes(q) &&
+      (m.groupId ? myGroups.has(m.groupId)
+                 : me && (m.from === me.id || m.to === me.id)))
+      .slice(-50).reverse().map((m) => ({
+        id: m.id, text: clip(m.text, 200), at: m.at,
+        groupId: m.groupId || null,
+        groupName: m.groupId ? myGroups.get(m.groupId)?.name : null,
+        from: publicAccount(byId.get(m.from), actor.id),
+        withUsername: !m.groupId && me
+          ? byId.get(m.from === me.id ? m.to : m.from)?.username : null,
+      }));
+    return json(res, 200, { results });
+  }
   if (p === "/api/messages/call/signal" && req.method === "POST") {
     /* HTTP fallback for WebRTC signaling (WebSocket is primary):
        offer/answer/ICE/ring/end are relayed between the two Nexus
@@ -721,7 +1498,7 @@ async function handleMessagesApi(req, res, u, p) {
        pairs honestly cannot connect. */
     if (rateLimited(req, "msg-call-signal", 240, 60000)) return json(res, 429, { error: "Call signaling rate limit." });
     const body = await readJson(req, 120000);
-    const result = relayCallSignal(me, findUser(body.to || ""), body);
+    const result = relayCallSignal(actor, findAccount(body.to || ""), body);
     if (!result.ok) return json(res, result.status || 400, { error: result.error });
     return json(res, 200, { ok: true, online: result.online, transport: "http" });
   }
@@ -734,20 +1511,25 @@ async function handleMessagesApi(req, res, u, p) {
   if (p === "/api/messages/poll" && req.method === "GET") {
     const since = Number(u.searchParams.get("since") || 0);
     const byId = usersById(); const store = messagesStore();
-    const msgs = store.messages.filter((m) => m.to === me.id && m.at > since).slice(-100)
-      .map((m) => ({ id: m.id, fromMe: false, text: m.text, at: m.at, readAt: m.readAt || null,
-        from: publicAccount(byId.get(m.from), me.id) }));
-    return json(res, 200, { messages: msgs, now: Date.now() });
+    const msgs = me ? store.messages.filter((m) => !m.groupId && m.to === me.id && m.at > since).slice(-100)
+      .map((m) => ({ ...dmMessageView(m, me.id, byId),
+        from: publicAccount(byId.get(m.from), me.id) })) : [];
+    const myGroupIds = new Set((store.groups || []).filter((g) => g.memberIds.includes(actor.id)).map((g) => g.id));
+    const gmsgs = store.messages.filter((m) => m.groupId && myGroupIds.has(m.groupId) &&
+      m.from !== actor.id && m.at > since).slice(-100)
+      .map((m) => ({ ...groupMessageView(m, actor.id, byId),
+        group: publicGroup((store.groups || []).find((g) => g.id === m.groupId), actor.id, byId) }));
+    return json(res, 200, { messages: msgs, groupMessages: gmsgs, now: Date.now() });
   }
   if (p === "/api/messages/events" && req.method === "GET") {
     headers(res, "text/event-stream; charset=utf-8",
       { headers: { "X-Accel-Buffering": "no", Connection: "keep-alive" } });
-    if (!msgSubscribers.has(me.id)) msgSubscribers.set(me.id, new Set());
-    msgSubscribers.get(me.id).add(res); touchAccount(me);
-    res.write(`event: ready\ndata: ${JSON.stringify({ user: publicAccount(me, me.id), now: Date.now() })}\n\n`);
+    if (!msgSubscribers.has(actor.id)) msgSubscribers.set(actor.id, new Set());
+    msgSubscribers.get(actor.id).add(res); if (me) touchAccount(me);
+    res.write(`event: ready\ndata: ${JSON.stringify({ user: publicAccount(actor, actor.id), now: Date.now() })}\n\n`);
     const beat = setInterval(() => { try { res.write(": ping\n\n"); } catch {} }, 25000);
     req.on("close", () => { clearInterval(beat);
-      const set = msgSubscribers.get(me.id); if (set) { set.delete(res); if (!set.size) msgSubscribers.delete(me.id); } });
+      const set = msgSubscribers.get(actor.id); if (set) { set.delete(res); if (!set.size) msgSubscribers.delete(actor.id); } });
     return;
   }
   return json(res, 404, { error: "Not found." });
@@ -3510,7 +4292,7 @@ function features() {
     companionOnline: Date.now() - companionSeen < 30000, companion: companionInfo,
     intelligenceModes: ["normal", "mega", "super"], guestMode: guestModeState().enabled,
     messagesSignaling: "websocket", messagesStunConfigured: true, messagesTurnConfigured: turnConfigured(),
-    accountCreation: "unlimited", messagesAccountCreation: "unlimited",
+    accountCreation: "unlimited", messagesAccountCreation: "unlimited", signIn: { nexus: "optional-name-only", messages: "username-password", sessionDays: 90, cookie: "lax-first-party" }, messagesGroups: { maxMembers: 50, groupCallMax: 6 },
   };
 }
 
@@ -3524,7 +4306,7 @@ const server = http.createServer(async (req, res) => {
     if (Number(req.headers["content-length"] || 0) > 12 * 1024 * 1024) { noteAbuse(req, "huge_payload"); return json(res, 413, { error: "🛡️ Payload too large — blocked by Nexus Anti-Abuse." }); }
     if (p.startsWith("/api/") && !p.startsWith("/api/v1/")) {
       const blockedFor = abuseBlocked(req);
-      if (blockedFor && p !== "/api/login" && p !== "/api/messages/register" && !p.startsWith("/api/admin/")) return abuse429(res, blockedFor);
+      if (blockedFor && p !== "/api/login" && p !== "/api/messages/register" && p !== "/api/messages/login" && !p.startsWith("/api/admin/")) return abuse429(res, blockedFor);
     }
     /* Anti-Abuse: CSRF origin check on cookie-auth state-changing requests
        (Bearer API + companion token endpoints are exempt by design). */
@@ -3575,7 +4357,7 @@ const server = http.createServer(async (req, res) => {
          no password to guess. Display-name cleaning/validation stays. */
       const body = await readJson(req, 10000).catch(() => ({}));
       const name = cleanUserText(body.name || "", 40) || "Member";
-      setCookie(req, res, "nexus2_session", sign({ name, optional: true, exp: Date.now() + 30 * 864e5 }, accountSecret()), 30 * 86400);
+      setCookie(req, res, "nexus2_session", sign({ name, optional: true, exp: Date.now() + 90 * 864e5 }, accountSecret()), 90 * 86400);
       audit("login_optional", name);
       return json(res, 200, { ok: true, name, optional: true, sitePasswordRequired: false });
     }
