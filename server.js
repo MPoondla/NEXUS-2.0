@@ -34,7 +34,7 @@ function headers(res, type, extra = {}) {
     "Content-Type": type,
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Permissions-Policy": "camera=(self), microphone=(self), geolocation=()",
+    "Permissions-Policy": "camera=(self), microphone=(self), geolocation=(self)",
     "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://widgets.tradingview-widget.com; style-src 'self' 'unsafe-inline' https://widgets.tradingview-widget.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss://*.tradingview.com wss://*.tradingview-widget.com; frame-src 'self' data: blob: https:; font-src 'self' data: https://widgets.tradingview-widget.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors " + (extra.frameAncestors || "'self'"),
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     "X-Permitted-Cross-Domain-Policies": "none",
@@ -203,7 +203,7 @@ function guestModeState() {
   const s = settingsStore();
   return { enabled: s.guestMode !== false, source: typeof s.guestMode === "boolean" ? "settings" : "default" };
 }
-const GUEST_PAGES = new Set(["/", "/embed", "/standalone", "/game", "/games", "/search", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/story", "/developers", "/stocks", "/view"]);
+const GUEST_PAGES = new Set(["/", "/embed", "/standalone", "/ai", "/download", "/offline", "/game", "/games", "/search", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/story", "/developers", "/stocks", "/view"]);
 function guestPageAllowed(p) { return GUEST_PAGES.has(p); }
 /* Explicit guest flagship allowlist — never a /api/flagship/* wildcard,
    so a future owner-only flagship endpoint cannot leak to guests. */
@@ -450,7 +450,7 @@ async function searchSuggestions(q) {
       if (Array.isArray(data) && Array.isArray(data[1])) items = data[1].filter((s) => typeof s === "string");
     } catch {}
   }
-  items = items.slice(0, 8);
+  items = items.filter((s) => !/\b(quantum|facility)\b/i.test(s)).slice(0, 8);
   suggestCache.set(key, { at: Date.now(), items });
   if (suggestCache.size > 300) suggestCache.delete(suggestCache.keys().next().value);
   return items;
@@ -2967,7 +2967,7 @@ const server = http.createServer(async (req, res) => {
        e.g. /stocks/?q=NVDA -> /stocks?q=NVDA. Unknown paths stay 404. */
     if ((req.method === "GET" || req.method === "HEAD") && p.length > 1 && p.endsWith("/")) {
       const canonical = p.slice(0, -1);
-      const knownCanonical = new Set(["/embed", "/standalone", "/why", "/story", "/stocks", "/view", "/tools", "/game", "/games", "/search", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
+      const knownCanonical = new Set(["/embed", "/standalone", "/ai", "/download", "/offline", "/why", "/story", "/stocks", "/view", "/tools", "/game", "/games", "/search", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
       if (knownCanonical.has(canonical)) {
         res.writeHead(301, { Location: canonical + u.search, "Cache-Control": "no-cache" });
         return res.end();
@@ -2987,7 +2987,7 @@ const server = http.createServer(async (req, res) => {
       headers(res, "application/opensearchdescription+xml; charset=utf-8", { cache: "no-cache", headers: { "Content-Length": Buffer.byteLength(xml) } });
       return res.end(req.method === "HEAD" ? undefined : xml);
     }
-    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/games-hub.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js", "/fox-assistant.js", "/fun-restored.js", "/fun-restored.css", "/clean-home.css", "/clean-home.js", "/widget-apps.css", "/widget-apps.js", "/app-windows.css", "/app-windows.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
+    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/games-hub.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js", "/fox-assistant.js", "/fun-restored.js", "/fun-restored.css", "/clean-home.css", "/clean-home.js", "/widget-apps.css", "/widget-apps.js", "/app-windows.css", "/app-windows.js", "/ai-app.css", "/ai-app.js", "/pwa.js", "/cursor-fx.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
     if (/^\/flagship(-[a-z]+)?\.(js|css)$/.test(p) || /^\/playground(-[a-z]+)?\.(js|css)$/.test(p)
         || /^\/(reality\/)?reality(-[a-z]+)?\.(js|css)$/.test(p) || /^\/store\.(js|css)$/.test(p)
         || p === "/quantum-flagship.js" || p === "/quantum-reality.js" || p === "/quantum-facility.js" || p === "/quantum-stocks.js" || p === "/quantum-search.js" || p === "/quantum-story.js" || p === "/tilt.js" || p === "/tilt.css")
@@ -3051,7 +3051,7 @@ const server = http.createServer(async (req, res) => {
        exist in the client code or sitemaps. (/reality/reality.js etc. are
        static assets, already served above.) */
     if (!p.startsWith("/api/")) {
-      const knownPages = new Set(["/", "/embed", "/standalone", "/why", "/story", "/stocks", "/view", "/tools", "/game", "/games", "/search", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
+      const knownPages = new Set(["/", "/embed", "/standalone", "/ai", "/download", "/offline", "/why", "/story", "/stocks", "/view", "/tools", "/game", "/games", "/search", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
       if ((req.method === "GET" || req.method === "HEAD") && !knownPages.has(p)) return serve404(res, req);
       /* Static pages are GET/HEAD only, even private ones (405, not a
          sign-in redirect that would swallow the method error). */
@@ -3075,6 +3075,9 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && guestPageAllowed(p)) noteVisit(req, u.searchParams.get("ref"));
     if (p === "/" || p === "/embed" || p === "/standalone") return serveFile(res, path.join(PUBLIC, "index.html"), req);
+    if (p === "/ai") return serveFile(res, path.join(PUBLIC, "ai.html"), req);
+    if (p === "/download") return serveFile(res, path.join(PUBLIC, "download.html"), req);
+    if (p === "/offline") return serveFile(res, path.join(PUBLIC, "offline.html"), req);
     if (p === "/why") return serveFile(res, path.join(PUBLIC, "why.html"), req);
     if (p === "/story") return serveFile(res, path.join(PUBLIC, "story.html"), req);
     if (p === "/stocks") return serveFile(res, path.join(PUBLIC, "stocks.html"), req);
