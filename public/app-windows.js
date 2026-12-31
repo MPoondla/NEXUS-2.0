@@ -107,6 +107,8 @@
 
   /* ---------- app catalogue ---------- */
   var APPS = {
+    messages: { title: "Nexus Messages", sub: "Text & call Nexus users", icon: "💬", g: ["#12a150", "#2f7df6"], w: 1180, h: 800, frame: "/messages", full: true,
+      iconSvg: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11.8a8.3 8.3 0 0 1-12.2 7.3L3.6 20.4l1.5-4.4a8.3 8.3 0 1 1 15.4-4.2z"/><path d="M8.3 11.8h.01M12 11.8h.01M15.7 11.8h.01" stroke-width="2.6"/><path d="M3.2 4.6c3.2-1.9 14.4-1.9 17.6 0" stroke="#5eead4"/></svg>' },
     media:    { title: "Nexus Watch", sub: "Video & music", icon: "▶", g: ["#ff4d6d", "#6d4bd8"], w: 1180, h: 780, section: "media", full: true },
     explore:  { title: "Explore Nexus", sub: "Search, Watch, AI", icon: "🧭", g: ["#38c6d8", "#6d4bd8"], w: 1080, h: 780, section: "explore", full: true },
     ai:       { title: "Nexus AI", sub: "Ask anything", icon: "✦", g: ["#6d4bd8", "#38c6d8"], w: 880, h: 760, section: "ai" },
@@ -153,7 +155,7 @@
       b.setAttribute("aria-label", "Show " + app.title);
       b.style.setProperty("--g1", app.g[0]);
       b.style.setProperty("--g2", app.g[1]);
-      b.textContent = app.icon;
+      if (app.iconSvg) b.innerHTML = app.iconSvg; else b.textContent = app.icon;
       if (open[id].win.classList.contains("minimized")) b.className = "min";
       b.addEventListener("click", function () { focusApp(id); });
       dock.appendChild(b);
@@ -1162,12 +1164,12 @@
       }
     }
     var link = e.target.closest && e.target.closest(
-      'a[href="#media"],a[href="#maps"],a[href="#earth"],a[href="#discover"],a[href="#explore"],a[href="#dashboard"],a[href="#stocks"]');
+      'a[href="#messages"],a[href="#media"],a[href="#maps"],a[href="#earth"],a[href="#discover"],a[href="#explore"],a[href="#dashboard"],a[href="#stocks"]');
     if (link && !link.closest(".nx-win")) {
       e.preventDefault();
       e.stopPropagation();
       var hash = link.getAttribute("href");
-      openApp(hash === "#media" ? "media" : hash === "#maps" ? "maps" : hash === "#earth" ? "earth" :
+      openApp(hash === "#messages" ? "messages" : hash === "#media" ? "media" : hash === "#maps" ? "maps" : hash === "#earth" ? "earth" :
         hash === "#discover" ? "discover" : hash === "#explore" ? "explore" :
         hash === "#stocks" ? "stocks" : "dashboard");
       return;
@@ -1201,6 +1203,7 @@
       try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
       return;
     }
+    else if (location.hash === "#messages") openApp("messages");
     else if (location.hash === "#media") openApp("media");
     else if (location.hash === "#discover") openApp("discover");
     else if (location.hash === "#explore") openApp("explore");

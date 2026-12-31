@@ -104,9 +104,9 @@ document.addEventListener("click", (e) => {
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button > 0) return;
   saveSearchState(); // normal same-tab anchor navigation; Back restores this
 });
-$("#logout").onclick = async () => { try { sessionStorage.removeItem("nexus2-logo-session"); } catch {} await api("/api/logout"); location.href = "/signin"; };
+$("#logout").onclick = async () => { try { sessionStorage.removeItem("nexus2-logo-session"); } catch {} await api("/api/logout"); location.href = "/"; };
 fetch("/api/me").then((r) => r.json()).then((d) => {
-  $("#who").textContent = d.name ? `Signed in as ${d.name}` : "";
+  $("#who").textContent = (!d.guest && d.name) ? `Signed in as ${d.name}` : "";
   const f = d.features || {};
   const cards = [
     ["AI", [f.geminiConfigured && "Gemini", f.openaiConfigured && "OpenAI", f.museConfigured && "Muse"].filter(Boolean).length ? `Nexus AI connected (${[f.geminiConfigured && "Gemini", f.openaiConfigured && "OpenAI", f.museConfigured && "Muse"].filter(Boolean).join(" + ")})` : f.groqConfigured ? "Nexus AI connected" : f.localAiConfigured ? "Local AI connected" : "Not configured — add GEMINI_API_KEY, OPENAI_API_KEY or MODEL_API_KEY"],
@@ -740,13 +740,44 @@ document.querySelectorAll("#appsPanel a").forEach((a) => a.addEventListener("cli
   const panel = $("#appsPanel"), grid = $("#favGrid"), editBtn = $("#favEditBtn"), hint = $("#favHint");
   if (!panel || !grid || !editBtn) return;
   const KEY = "nexus2-favorites";
-  const DEFAULTS = ["search", "ai", "media", "maps", "earth", "news", "weather", "stocks"];
+  const PIN_KEY = "nexus2-messages-pinned-v1";
+  const DEFAULTS = ["search", "messages", "ai", "media", "maps", "earth", "news", "stocks"];
+  /* Messages is a headline app: if an older cached homepage has no tile,
+     add it (custom Nexus logo) as the 2nd app; if it is buried, move it up.
+     It is never in any hidden/filter list. */
+  (function ensureMessagesTile() {
+    const pane = panel.querySelector("#launcherAppsPane") || panel;
+    let tile = panel.querySelector('[data-app="messages"]');
+    if (!tile) {
+      tile = document.createElement("a");
+      tile.dataset.app = "messages"; tile.className = "g-app"; tile.href = "/messages";
+      tile.setAttribute("aria-label", "Messages — text and call Nexus users");
+      tile.innerHTML = '<span class="g-app-icon" style="--c:#12a150;--g1:#12a150;--g2:#2f7df6">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+        '<path d="M20.5 11.8a8.3 8.3 0 0 1-12.2 7.3L3.6 20.4l1.5-4.4a8.3 8.3 0 1 1 15.4-4.2z"/>' +
+        '<path d="M8.3 11.8h.01M12 11.8h.01M15.7 11.8h.01" stroke-width="2.6"/>' +
+        '<path d="M3.2 4.6c3.2-1.9 14.4-1.9 17.6 0" stroke="#5eead4"/></svg></span>' +
+        '<span class="g-app-label">Messages</span>';
+    }
+    const searchTile = pane.querySelector('[data-app="search"]');
+    if (searchTile && tile.previousElementSibling !== searchTile)
+      searchTile.after(tile);
+    else if (!tile.parentNode) pane.appendChild(tile);
+  })();
   const catalog = {};
   panel.querySelectorAll("[data-app]").forEach((el) => { catalog[el.dataset.app] = el; });
   let favorites;
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "null");
     favorites = Array.isArray(saved) ? saved.filter((id) => catalog[id] && !["games","tools","quantum","facility","playground","reality","secrets","flagship","store","agent","memory","thoughtmap","os"].includes(id)) : DEFAULTS.slice();
+    /* One-time migration: favorites saved before Messages existed get it
+       pinned prominently (2nd). The flag means a later unpin is respected. */
+    if (!localStorage.getItem(PIN_KEY)) {
+      favorites = favorites.filter((id) => id !== "messages");
+      favorites.splice(Math.min(1, favorites.length), 0, "messages");
+      localStorage.setItem(PIN_KEY, "1");
+      localStorage.setItem(KEY, JSON.stringify(favorites));
+    }
   } catch { favorites = DEFAULTS.slice(); }
   let editing = false;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(favorites)); } catch {} };

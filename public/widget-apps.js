@@ -38,6 +38,7 @@
     earth:    ["#2563eb", "#0e9f8a", "3D globe", '<circle cx="12" cy="11.4" r="7.8"/><ellipse cx="12" cy="11.4" rx="3.6" ry="7.8"/><path d="M4.5 8.6h15M4.5 14.2h15"/><path d="M2.4 19.6c3.6 2.3 15.6 2.3 19.2-2.4" stroke="#5eead4"/><circle cx="20.6" cy="16.4" r="1.15" fill="#5eead4" stroke="none"/>'],
     news:     ["#e8542f", "#f59e0b", "Top stories", '<path d="M4 5h13v14H6a2 2 0 0 1-2-2z"/><path d="M17 8h2a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2"/><path d="M7 8.6h7M7 12.4h7M7 16.2h4.4"/><circle cx="18.6" cy="5.4" r="1.5" fill="#fff" stroke="none"/>'],
     ai:       ["#6d4bd8", "#38c6d8", "Ask anything", '<path d="M11 3.2l1.7 5.1 5.1 1.7-5.1 1.7L11 16.8l-1.7-5.1-5.1-1.7 5.1-1.7z" fill="#fff" stroke="none"/><path d="M18.6 14.6l.85 2.25 2.25.85-2.25.85-.85 2.25-.85-2.25-2.25-.85 2.25-.85z" fill="#bfe9ff" stroke="none"/><path d="M3.2 19.8c3.2 1.9 13 1.9 16.4-1.8" stroke="#5eead4"/>'],
+    messages: ["#12a150", "#2f7df6", "Text & call", '<path d="M20.5 11.8a8.3 8.3 0 0 1-12.2 7.3L3.6 20.4l1.5-4.4a8.3 8.3 0 1 1 15.4-4.2z"/><path d="M8.3 11.8h.01M12 11.8h.01M15.7 11.8h.01" stroke-width="2.6"/><path d="M3.2 4.6c3.2-1.9 14.4-1.9 17.6 0" stroke="#5eead4"/>'],
     media:    ["#ff4d6d", "#6d4bd8", "Video & music", '<rect x="3" y="5" width="18" height="14" rx="4"/><path d="M10.2 9.2v5.6l5-2.8z" fill="#fff" stroke="none"/><path d="M7 2.8 12 5l5-2.2"/>'],
     discover: ["#f59e0b", "#ff4d6d", "For you", '<circle cx="12" cy="12" r="8.8"/><path d="m15.6 8.4-2.1 5.1-5.1 2.1 2.1-5.1z" fill="#fff" stroke="none"/><circle cx="12" cy="12" r="1.15" fill="#f59e0b" stroke="none"/>'],
     explore:  ["#0e9f8a", "#2f7df6", "Explore Nexus", '<path d="M4 20 13.5 10.5"/><path d="m13.8 6.2 4-2.6 2.6 4-4 2.6z"/><circle cx="18.4" cy="5.6" r="2.4"/><path d="M3.4 15.4c1.8-.4 3 .4 3.8 2M8.6 20.6c-.4-1.8.4-3 2-3.8" stroke="#5eead4"/>'],
@@ -49,7 +50,7 @@
     calendar: ["#e8542f", "#ff4d6d", "Plan ahead", '<rect x="3.5" y="5" width="17" height="15.5" rx="2.6"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="8" cy="14" r="1.05" fill="#fff" stroke="none"/><circle cx="12" cy="14" r="1.05" fill="#fff" stroke="none"/><circle cx="16" cy="17" r="1.05" fill="#ffe9a8" stroke="none"/>'],
     os:       ["#141a3c", "#2f7df6", "Desktop", '<rect x="3" y="4.5" width="18" height="12" rx="2.2"/><path d="M9 20.5h6M12 16.5v4"/><circle cx="12" cy="10.5" r="2.6"/><path d="M6.4 13.6c2.4 1.3 8.8 1.3 11.2 0" stroke="#5eead4"/>']
   };
-  var LABELS = { media: "Watch", ai: "Nexus AI", os: "Nexus OS", api: "API", earth: "Earth", maps: "Maps" };
+  var LABELS = { messages: "Messages", media: "Watch", ai: "Nexus AI", os: "Nexus OS", api: "API", earth: "Earth", maps: "Maps" };
   function polishTile(el) {
     var id = el.getAttribute("data-app") || el.getAttribute("data-fav");
     var spec = APPS[id];
@@ -71,7 +72,49 @@
       label.appendChild(sub);
     }
   }
+  /* Messages must always show, prominently: add its tile (custom logo) if
+     an older cached homepage lacks it, move it to 2nd in All apps, and pin
+     it 2nd in favorites once for browsers whose saved favorites predate it
+     (flagged, so a later unpin sticks). Never filtered as hidden. */
+  function ensureMessages() {
+    var panel = document.getElementById("appsPanel");
+    if (!panel) return;
+    var pane = panel.querySelector("#launcherAppsPane") || panel;
+    var tile = panel.querySelector('[data-app="messages"]');
+    if (!tile) {
+      tile = document.createElement("a");
+      tile.setAttribute("data-app", "messages");
+      tile.className = "g-app"; tile.href = "/messages";
+      tile.setAttribute("aria-label", "Messages — text and call Nexus users");
+      tile.innerHTML = '<span class="g-app-icon" style="--c:#12a150">' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"></svg></span>' +
+        '<span class="g-app-label">Messages</span>';
+    }
+    var searchTile = pane.querySelector('[data-app="search"]');
+    if (searchTile && tile.previousElementSibling !== searchTile) searchTile.after(tile);
+    else if (!tile.parentNode) pane.appendChild(tile);
+    var grid = document.getElementById("favGrid");
+    try {
+      if (grid && !grid.querySelector('[data-fav="messages"]') &&
+          !localStorage.getItem("nexus2-messages-pinned-v1")) {
+        var favs = JSON.parse(localStorage.getItem("nexus2-favorites") || "null");
+        if (!Array.isArray(favs)) favs = ["search", "ai", "media", "maps", "earth", "news", "stocks"];
+        favs = favs.filter(function (id) { return id !== "messages"; });
+        favs.splice(Math.min(1, favs.length), 0, "messages");
+        localStorage.setItem("nexus2-favorites", JSON.stringify(favs));
+        localStorage.setItem("nexus2-messages-pinned-v1", "1");
+        var wrap = document.createElement("div"); wrap.className = "g-fav-item";
+        var clone = tile.cloneNode(true);
+        clone.removeAttribute("data-app"); clone.setAttribute("data-fav", "messages");
+        delete clone.dataset.polished;
+        clone.addEventListener("click", function () { panel.hidden = true; });
+        wrap.appendChild(clone);
+        grid.insertBefore(wrap, grid.children[1] || null);
+      }
+    } catch (e) {}
+  }
   function polishLauncher() {
+    ensureMessages();
     document.querySelectorAll("#appsPanel .g-app").forEach(polishTile);
   }
   polishLauncher();
