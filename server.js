@@ -397,14 +397,66 @@ async function openverseImages(q) {
     })).slice(0, 24);
   } catch { return []; }
 }
+
+/* Nexus Watch: real playable videos first. YouTube's public results page
+   (no key) yields actual watch URLs + channel/duration/views; generic web
+   search mostly returns channel/article pages that cannot embed. */
+function ytText(chunk, key) {
+  const i = chunk.indexOf('"' + key + '":{');
+  if (i < 0) return "";
+  const seg = chunk.slice(i, i + 700);
+  const simple = seg.match(/"simpleText":"((?:[^"\\]|\\.)*)"/);
+  const runs = seg.match(/"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/);
+  const m = !simple ? runs : !runs ? simple
+    : (runs.index < simple.index ? runs : simple);
+  if (!m) return "";
+  try { return JSON.parse('"' + m[1] + '"'); } catch { return m[1]; }
+}
+async function youtubeVideoSearch(q) {
+  try {
+    const u = "https://www.youtube.com/results?search_query=" + encodeURIComponent(q) + "&hl=en&gl=US";
+    const { status, text } = await fetchText(u, { timeout: 12000, limit: 3 * 1024 * 1024 });
+    if (status !== 200 || !text.includes("videoRenderer")) return [];
+    const out = []; const seen = new Set();
+    const parts = text.split('"videoRenderer":{').slice(1);
+    for (const part of parts) {
+      const chunk = part.slice(0, 6000);
+      const idm = chunk.match(/^"videoId":"([\w-]{6,})"/);
+      if (!idm || seen.has(idm[1])) continue;
+      const title = ytText(chunk, "title");
+      if (!title) continue;
+      seen.add(idm[1]);
+      const channel = ytText(chunk, "ownerText") || ytText(chunk, "longBylineText") || "YouTube";
+      const duration = ytText(chunk, "lengthText");
+      const views = ytText(chunk, "viewCountText") || ytText(chunk, "shortViewCountText");
+      const published = ytText(chunk, "publishedTimeText");
+      out.push({ title: clip(title, 180), url: "https://www.youtube.com/watch?v=" + idm[1],
+        domain: "youtube.com", siteName: clip(channel, 80), channel: clip(channel, 80),
+        thumb: "https://i.ytimg.com/vi/" + idm[1] + "/hqdefault.jpg",
+        duration, date: published, snippet: [views, published].filter(Boolean).join(" · "),
+        playable: true, kind: "youtube", source: "YouTube" });
+      if (out.length >= 24) break;
+    }
+    return out;
+  } catch { return []; }
+}
+
 async function search(q, type = "web", page = 1) {
   if (!SEARCH_TYPES[type]) type = "web";
   const key = type + "|" + page + "|" + q.toLowerCase();
   const hit = webSearchCache.get(key);
   if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.results;
-  let results = [];
+  let results = []; let ytResults = [];
   if (type === "news") results = await newsSearch(q);
-  if (!results.length) try {
+  if (type === "videos" || type === "shortvideos") {
+    results = ytResults = await youtubeVideoSearch(type === "shortvideos" ? q + " shorts" : q);
+    if (results.length >= 6) {
+      webSearchCache.set(key, { at: Date.now(), results });
+      if (webSearchCache.size > 200) webSearchCache.delete(webSearchCache.keys().next().value);
+      return results;
+    }
+  }
+  if (!results.length || ytResults.length) try {
     const u = new URL(type === "images" ? "https://www.bing.com/images/search" : "https://www.bing.com/search");
     u.searchParams.set("q", q + SEARCH_TYPES[type].suffix); u.searchParams.set("count", "20");
     u.searchParams.set("first", String((Math.max(1, page) - 1) * 20 + 1));
@@ -421,6 +473,10 @@ async function search(q, type = "web", page = 1) {
   }
   ensureIndexWarm();
   results = mergeIndexedResults(q, results, type);
+  if (ytResults.length) {
+    const seenYt = new Set(ytResults.map((r) => r.url));
+    results = [...ytResults, ...results.filter((r) => !seenYt.has(r.url))];
+  }
   if (results.length && SEARCH_TYPES[type].prefer) {
     const pref = SEARCH_TYPES[type].prefer;
     results = [...results.filter((r) => pref.test(r.url)), ...results.filter((r) => !pref.test(r.url))];
