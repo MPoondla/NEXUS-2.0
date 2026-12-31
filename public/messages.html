@@ -462,7 +462,7 @@ body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c
     <span class="nxmsg-avatar nxmsg-call-avatar" id="nxmsgCallAvatar">N</span>
     <h2 id="nxmsgCallName">Nexus call</h2>
     <p id="nxmsgCallStatus">Calling…</p>
-    <p class="nxmsg-call-note">Peer-to-peer WebRTC via Nexus signaling + free STUN. No TURN relay — some strict networks cannot connect.</p>
+    <p class="nxmsg-call-note">Peer-to-peer WebRTC via Nexus signaling + free STUN (TURN relay only if configured) — some strict networks cannot connect directly.</p>
     <div class="nxmsg-call-actions">
       <button type="button" id="nxmsgCallAccept" class="accept" hidden>Accept</button>
       <button type="button" id="nxmsgCallRetry" class="retry" hidden>Retry call</button>
@@ -473,7 +473,7 @@ body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c
   </div>
 </section>
 <div class="nxmsg-toast" id="nxmsgToast" hidden role="status"></div>
-<script src="/messages.js?v=20261231-call-screen" defer></script>
+<script src="/messages.js?v=20261231-longrange-calls" defer></script>
 <script src="/cursor-fx.js?v=20261231-holiday-cursor" defer></script>
 </body>
 </html>

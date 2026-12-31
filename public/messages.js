@@ -800,26 +800,149 @@
      past standard home routers. No TURN relay unless the server is
      configured with one, so some strict NAT/firewall pairs cannot
      connect; the UI says so instead of faking it. */
-  const RTC_CONFIG = { iceServers: [
-    { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302",
-      "stun:stun2.l.google.com:19302", "stun:stun.cloudflare.com:3478",
-      "stun:global.stun.twilio.com:3478"] },
-  ] };
-  let rtcConfigLoaded = false;
-  async function loadRtcConfig() {
-    if (rtcConfigLoaded) return;
+  // Three diverse anycast STUN services are plenty: duplicate Google
+  // hostnames only added gathering work and duplicate candidates.
+  // iceCandidatePoolSize pre-gathers candidates as soon as the peer
+  // connection exists, so the first offer can trickle immediately.
+  const RTC_CONFIG = {
+    iceServers: [
+      { urls: ["stun:stun.l.google.com:19302",
+        "stun:stun.cloudflare.com:3478",
+        "stun:global.stun.twilio.com:3478"] },
+    ],
+    iceCandidatePoolSize: 4,
+    bundlePolicy: "max-bundle",
+    rtcpMuxPolicy: "require",
+    iceTransportPolicy: "all", // direct first; relay only if TURN is configured
+  };
+  let rtcConfigAt = 0, rtcConfigPromise = null;
+  function loadRtcConfig() {
+    if (rtcConfigAt && Date.now() - rtcConfigAt < 10 * 60 * 1000)
+      return Promise.resolve(); // fresh enough; never delay a call for this
+    if (rtcConfigPromise) return rtcConfigPromise;
+    rtcConfigPromise = (async () => {
+      try {
+        const d = await api("/api/messages/rtc-config");
+        if (Array.isArray(d.iceServers) && d.iceServers.length) {
+          RTC_CONFIG.iceServers = d.iceServers; // may include env-configured TURN
+          rtcConfigAt = Date.now();
+        }
+      } catch {} // built-in free STUN list above still applies
+      rtcConfigPromise = null;
+    })();
+    return rtcConfigPromise;
+  }
+  // Safe warmup: fetch ICE config (incl. TURN if the server has it) ahead
+  // of time so tapping Call does not wait on it. No mic/camera, no peer
+  // connection, nothing sent to the other person.
+  function warmCallSetup() { loadRtcConfig().catch(() => {}); }
+
+  /* Long-distance efficiency: start lean, then adapt to real stats.
+     Audio always wins over video when bandwidth is tight. */
+  const CALL_TIERS = [
+    { label: "Low bandwidth", videoBitrate: 120000, fps: 12, scale: 3, audioBitrate: 16000 },
+    { label: "Fair", videoBitrate: 300000, fps: 15, scale: 2, audioBitrate: 24000 },
+    { label: "Good", videoBitrate: 700000, fps: 24, scale: 1.25, audioBitrate: 32000 },
+    { label: "Excellent", videoBitrate: 1200000, fps: 30, scale: 1, audioBitrate: 32000 },
+  ];
+  function startTier() {
+    const c = navigator.connection || {};
+    if (c.saveData || /(^|-)2g$/.test(c.effectiveType || "")) return 0;
+    if (c.effectiveType === "3g") return 1;
+    return 2; // lean start; stats monitor ramps up within seconds if it can
+  }
+  function desiredTier(stats) {
+    const { rttMs, loss, availBps } = stats;
+    if ((availBps && availBps < 180000) || rttMs > 600 || loss > 0.12) return 0;
+    if ((availBps && availBps < 450000) || rttMs > 350 || loss > 0.06) return 1;
+    if ((availBps && availBps < 900000) || rttMs > 220 || loss > 0.03) return 2;
+    return 3;
+  }
+  // Prefer efficient codecs where the browser supports them. Every codec
+  // stays in the list (rtx/red/fec included) so negotiation never breaks
+  // with a peer that only supports, say, H.264.
+  function preferCodecs(peerConn) {
     try {
-      const d = await api("/api/messages/rtc-config");
-      if (Array.isArray(d.iceServers) && d.iceServers.length) {
-        RTC_CONFIG.iceServers = d.iceServers;
-        rtcConfigLoaded = true;
+      if (!window.RTCRtpSender?.getCapabilities) return;
+      const rank = {
+        audio: { "audio/opus": 0, "audio/red": 1 },
+        video: { "video/vp9": 0, "video/av1": 1, "video/h264": 2, "video/vp8": 3 },
+      };
+      for (const tr of peerConn.getTransceivers()) {
+        const kind = tr.sender?.track?.kind || tr.receiver?.track?.kind;
+        if (!kind || !tr.setCodecPreferences) continue;
+        const caps = RTCRtpSender.getCapabilities(kind);
+        if (!caps?.codecs?.length) continue;
+        const order = rank[kind] || {};
+        const sorted = caps.codecs
+          .map((codec, i) => ({ codec, i }))
+          .sort((a, b) =>
+            ((order[a.codec.mimeType.toLowerCase()] ?? 9) -
+             (order[b.codec.mimeType.toLowerCase()] ?? 9)) || a.i - b.i)
+          .map((x) => x.codec);
+        tr.setCodecPreferences(sorted);
       }
-    } catch {} // built-in free STUN list above still applies
+    } catch {} // codec preference is an optimization, never a blocker
+  }
+  // Opus voice tuning in SDP: in-band FEC (survives packet loss on long
+  // routes), DTX (silence sends almost nothing), mono, capped bitrate.
+  function tuneOpusSdp(desc) {
+    if (!desc?.sdp) return desc;
+    const lines = desc.sdp.split(/\r\n|\n/);
+    const rtpmap = lines.find((l) => /^a=rtpmap:\d+ opus\/48000/i.test(l));
+    if (!rtpmap) return desc;
+    const pt = rtpmap.match(/^a=rtpmap:(\d+)/)[1];
+    const want = { useinbandfec: "1", usedtx: "1", stereo: "0",
+      "sprop-stereo": "0", maxaveragebitrate: "32000", cbr: "0" };
+    const idx = lines.findIndex((l) => l.startsWith("a=fmtp:" + pt + " "));
+    if (idx >= 0) {
+      const params = {};
+      for (const part of lines[idx].slice(("a=fmtp:" + pt + " ").length).split(";")) {
+        const [k, v] = part.split("=").map((x) => (x || "").trim());
+        if (k) params[k] = v ?? "";
+      }
+      Object.assign(params, want);
+      lines[idx] = "a=fmtp:" + pt + " " +
+        Object.entries(params).map(([k, v]) => v === "" ? k : k + "=" + v).join(";");
+    } else {
+      lines.splice(lines.indexOf(rtpmap) + 1, 0, "a=fmtp:" + pt + " " +
+        Object.entries(want).map(([k, v]) => k + "=" + v).join(";"));
+    }
+    return { type: desc.type, sdp: lines.join("\r\n") };
+  }
+  // Cap sender bitrate/framerate/resolution; audio gets top priority.
+  // Group mesh divides the video budget across peers (upload multiplies).
+  async function tuneSenders(peerConn, tierIdx, peerCount = 1) {
+    const tier = CALL_TIERS[Math.max(0, Math.min(3, tierIdx))];
+    for (const sender of peerConn.getSenders()) {
+      if (!sender.track) continue;
+      try {
+        const params = sender.getParameters();
+        if (!params.encodings?.length) params.encodings = [{}];
+        const enc = params.encodings[0];
+        if (sender.track.kind === "audio") {
+          enc.maxBitrate = tier.audioBitrate;
+          enc.priority = "high"; enc.networkPriority = "high";
+        } else if (sender.track.kind === "video") {
+          enc.maxBitrate = Math.max(90000,
+            Math.floor(tier.videoBitrate / Math.max(1, peerCount)));
+          enc.maxFramerate = tier.fps;
+          enc.scaleResolutionDownBy = tier.scale;
+          enc.priority = "medium"; enc.networkPriority = "low";
+          params.degradationPreference = "maintain-framerate";
+        }
+        await sender.setParameters(params);
+      } catch {} // some browsers restrict params; call still works
+    }
   }
   let pc = null, localStream = null, callPeer = null, callId = null;
   let callVideo = false, incoming = null, pendingIce = [], callTimer = null, callStarted = 0;
-  let noAnswerTimer = null, incomingTimer = null, iceRestarted = false;
-  let connectTimer = null, connectNudgeTimer = null, disconnectTimer = null;
+  let noAnswerTimer = null, incomingTimer = null, iceRestartAttempts = 0;
+  let lastRestartAskAt = 0;
+  let connectTimer = null, connectNudgeTimer = null, connectNudge2Timer = null;
+  let disconnectTimer = null;
+  let qualityTimer = null, qualityTier = 2, qualityGoodStreak = 0;
+  let callQualityLabel = "";
   let callRole = null, lastCall = null; // for Retry after a failed connect
   const earlyIce = []; // ICE that arrived before its ring/offer (poll reordering)
   const callEls = {
@@ -867,62 +990,91 @@
   function clearConnectTimers() {
     clearTimeout(connectTimer); connectTimer = null;
     clearTimeout(connectNudgeTimer); connectNudgeTimer = null;
+    clearTimeout(connectNudge2Timer); connectNudge2Timer = null;
     clearTimeout(disconnectTimer); disconnectTimer = null;
   }
-  // Wait briefly for ICE gathering so the offer/answer SDP already carries
-  // host + reflexive candidates; trickle still runs for the rest. This
-  // makes the call connect even if a trickle signal is lost/reordered.
-  function waitForIceGathering(peerConn, maxMs = 3000) {
-    if (!peerConn || peerConn.iceGatheringState === "complete") return Promise.resolve();
-    return new Promise((resolve) => {
-      let done = false, srflxTimer = null;
-      const finish = () => { if (done) return; done = true;
-        clearTimeout(maxTimer); clearTimeout(srflxTimer);
-        peerConn.removeEventListener?.("icecandidate", onCand);
-        peerConn.removeEventListener?.("icegatheringstatechange", onState);
-        resolve(); };
-      const onCand = (e) => {
-        const c = e.candidate?.candidate || "";
-        if (/ typ (srflx|relay) /.test(c) && !srflxTimer)
-          srflxTimer = setTimeout(finish, 700); // public path found; don't wait full timeout
-        if (!e.candidate) finish();
-      };
-      const onState = () => { if (peerConn.iceGatheringState === "complete") finish(); };
-      const maxTimer = setTimeout(finish, maxMs);
-      peerConn.addEventListener?.("icecandidate", onCand);
-      peerConn.addEventListener?.("icegatheringstatechange", onState);
-    });
+  function stopQualityMonitor() {
+    clearInterval(qualityTimer); qualityTimer = null;
+    qualityGoodStreak = 0; callQualityLabel = "";
   }
+  // Adapt video (and voice bitrate) to the real route every 2s using
+  // getStats: round-trip time, packet loss, available outgoing bitrate.
+  // Step down instantly on trouble, step up slowly (hysteresis) so the
+  // picture does not flap on a long-distance link.
+  function startQualityMonitor() {
+    if (qualityTimer || !pc) return;
+    qualityTier = startTier();
+    tuneSenders(pc, qualityTier).catch(() => {});
+    qualityTimer = setInterval(async () => {
+      if (!pc || pc.connectionState !== "connected") return;
+      try {
+        const report = await pc.getStats();
+        let rttMs = 0, loss = 0, availBps = 0;
+        report.forEach((st) => {
+          if (st.type === "candidate-pair" &&
+              (st.nominated || st.state === "succeeded")) {
+            if (st.currentRoundTripTime) rttMs = st.currentRoundTripTime * 1000;
+            if (st.availableOutgoingBitrate) availBps = st.availableOutgoingBitrate;
+          } else if (st.type === "remote-inbound-rtp") {
+            if (typeof st.fractionLost === "number")
+              loss = Math.max(loss, st.fractionLost);
+            if (!rttMs && st.roundTripTime) rttMs = st.roundTripTime * 1000;
+          }
+        });
+        const want = desiredTier({ rttMs, loss, availBps });
+        if (want < qualityTier) {
+          qualityTier = want; qualityGoodStreak = 0;
+          tuneSenders(pc, qualityTier).catch(() => {});
+        } else if (want > qualityTier) {
+          if (++qualityGoodStreak >= 2) {
+            qualityTier++; qualityGoodStreak = 0;
+            tuneSenders(pc, qualityTier).catch(() => {});
+          }
+        } else qualityGoodStreak = 0;
+        callQualityLabel = CALL_TIERS[qualityTier].label +
+          (rttMs ? " · " + Math.round(rttMs) + " ms" : "");
+      } catch {}
+    }, 2000);
+  }
+  // ICE restart with a small budget (3 tries) instead of one-shot, so a
+  // transient long-distance drop can recover; caller re-offers to avoid
+  // glare, callee asks the caller (throttled).
   async function iceRestart(reason) {
-    if (!pc || iceRestarted || pc.connectionState === "connected") return false;
+    if (!pc || pc.connectionState === "connected" ||
+        pc.connectionState === "closed") return false;
     if (callRole === "callee") {
-      // Only the caller re-offers (avoids glare); ask it to restart.
+      if (Date.now() - lastRestartAskAt < 5000) return false;
+      lastRestartAskAt = Date.now();
       callStatus("Still connecting… asking the other side to retry the route");
       signal("accept", { iceRestart: true }).catch(() => {});
       return true;
     }
-    iceRestarted = true;
+    if (iceRestartAttempts >= 3) return false;
+    iceRestartAttempts++;
     try {
       callStatus(reason || "Still connecting… retrying the route");
-      const offer = await pc.createOffer({ iceRestart: true });
+      preferCodecs(pc);
+      const offer = tuneOpusSdp(await pc.createOffer({ iceRestart: true }));
       await pc.setLocalDescription(offer);
-      await waitForIceGathering(pc);
-      await signal("offer", { sdp: pc.localDescription, iceRestart: true });
+      // Trickle ICE immediately; do not wait for gathering to finish.
+      await signal("offer", { sdp: offer, iceRestart: true });
       return true;
     } catch { return false; }
   }
-  // Watchdog: "Connecting…" must never hang forever. Nudge with one ICE
-  // restart at 12s, then fail honestly at 30s with a Retry button.
+  // Watchdog: "Connecting…" must never hang forever. Nudge with ICE
+  // restarts at 8s and 20s (long routes get time), fail honestly at 35s.
   function armConnectTimeout() {
     clearConnectTimers();
-    connectNudgeTimer = setTimeout(() => {
+    const nudge = () => {
       if (pc && pc.connectionState !== "connected" && !callStarted) iceRestart();
-    }, 12000);
+    };
+    connectNudgeTimer = setTimeout(nudge, 8000);
+    connectNudge2Timer = setTimeout(nudge, 20000);
     connectTimer = setTimeout(() => {
       if (pc && pc.connectionState !== "connected" && !callStarted)
         failCall("Could not connect. One network may block peer-to-peer calls " +
-          "(Nexus has STUN but no TURN relay yet). Tap Retry, try Wi-Fi, or text instead.");
-    }, 30000);
+          "(STUN only unless a TURN relay is configured). Tap Retry, try Wi-Fi, or text instead.");
+    }, 35000);
   }
   function teardownCall(notify, keepBox) {
     if (notify && callPeer && callId) signal("end", {}).catch(() => {});
@@ -930,7 +1082,8 @@
     clearTimeout(noAnswerTimer); noAnswerTimer = null;
     clearTimeout(incomingTimer); incomingTimer = null;
     clearConnectTimers();
-    iceRestarted = false; callRole = null;
+    stopQualityMonitor();
+    iceRestartAttempts = 0; lastRestartAskAt = 0; callRole = null;
     if (pc) { pc.close(); pc = null; }
     if (localStream) { for (const t of localStream.getTracks()) t.stop(); localStream = null; }
     callEls.remote.srcObject = null; callEls.local.srcObject = null;
@@ -968,15 +1121,27 @@
       throw new Error("Calls need HTTPS. Open Nexus at its https:// address, then call again.");
     if (!navigator.mediaDevices?.getUserMedia)
       throw new Error("This browser does not support calls. Try Chrome, Edge, Firefox, or Safari.");
+    // Lean capture for long-distance links: mono voice with echo/noise
+    // processing, video capped at 540p (360p ideal, less on slow/save-data
+    // connections). The stats monitor adapts sending from there.
+    const lean = startTier() <= 1;
+    const audio = { echoCancellation: true, noiseSuppression: true,
+      autoGainControl: true, channelCount: { ideal: 1 },
+      sampleRate: { ideal: 48000 } };
+    const videoConstraints = lean
+      ? { facingMode: "user", width: { ideal: 320, max: 640 },
+          height: { ideal: 180, max: 360 }, frameRate: { ideal: 15, max: 24 } }
+      : { facingMode: "user", width: { ideal: 640, max: 960 },
+          height: { ideal: 360, max: 540 }, frameRate: { ideal: 24, max: 30 } };
     try {
       return await navigator.mediaDevices.getUserMedia(
-        { audio: true, video: video ? { facingMode: "user" } : false });
+        { audio, video: video ? videoConstraints : false });
     } catch (err) {
       // Camera missing/blocked/busy should not kill the whole call:
       // fall back to voice-only and say so.
       if (video && err?.name !== "NotAllowedError") {
         try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          const stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
           toast("Camera unavailable — continuing as a voice call.");
           callVideo = false;
           return stream;
@@ -999,13 +1164,17 @@
       if (!pc) return;
       if (pc.connectionState === "connected") {
         clearConnectTimers();
+        iceRestartAttempts = 0;
+        startQualityMonitor();
         callEls.box.classList.add("is-connected"); // card shrinks to bottom, video visible
         callEls.retry.hidden = true;
         callStarted = Date.now();
         clearInterval(callTimer);
         callTimer = setInterval(() => {
           const s = Math.floor((Date.now() - callStarted) / 1000);
-          callStatus("Connected · " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"));
+          callStatus("Connected · " + Math.floor(s / 60) + ":" +
+            String(s % 60).padStart(2, "0") +
+            (callQualityLabel ? " · " + callQualityLabel : ""));
         }, 1000);
         callStatus("Connected");
       } else if (pc.connectionState === "connecting") {
@@ -1015,11 +1184,12 @@
         clearTimeout(disconnectTimer);
         disconnectTimer = setTimeout(() => {
           if (pc && pc.connectionState === "disconnected") iceRestart();
-        }, 6000);
+        }, 4000);
       } else if (pc.connectionState === "failed") {
-        if (!iceRestarted) iceRestart("Connection failed — retrying the route…");
+        if (iceRestartAttempts < 3)
+          iceRestart("Connection failed — retrying the route…");
         else failCall("Could not connect directly. One network may block peer-to-peer calls " +
-          "(Nexus has STUN but no TURN relay yet). Tap Retry, try Wi-Fi, or text instead.");
+          "(STUN only unless a TURN relay is configured). Tap Retry, try Wi-Fi, or text instead.");
       }
     };
     pc.oniceconnectionstatechange = () => {
@@ -1027,7 +1197,7 @@
       if (pc.iceConnectionState === "checking" && !callStarted)
         callStatus("Connecting… finding a route");
       else if (["connected", "completed"].includes(pc.iceConnectionState)) clearConnectTimers();
-      else if (pc.iceConnectionState === "failed" && !callStarted) iceRestart();
+      else if (pc.iceConnectionState === "failed") iceRestart();
     };
     return pc;
   }
@@ -1041,24 +1211,33 @@
     logCall({ name: target.displayName || target.username, username: target.username,
       video, dir: "outgoing", at: Date.now() });
     callId = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
-    incoming = null; pendingIce = []; iceRestarted = false;
+    incoming = null; pendingIce = []; iceRestartAttempts = 0;
     callEls.accept.hidden = true;
     showCall(callPeer, video ? "Starting video call…" : "Starting voice call…");
     try {
-      await loadRtcConfig();
+      const configReady = loadRtcConfig(); // parallel with mic/camera
       localStream = await getMedia(video);
+      await configReady;
       video = callVideo; // getMedia may have fallen back to voice-only
       callEls.local.srcObject = localStream;
       callEls.local.hidden = !video;
       callEls.local.play?.().catch(() => {});
       newPeerConnection();
       for (const track of localStream.getTracks()) pc.addTrack(track, localStream);
-      const ring = await signal("ring", {});
-      callStatus(ring.online ? "Ringing…" : "Calling… (they look offline; they will see it if they open Nexus soon)");
-      const offer = await pc.createOffer();
+      preferCodecs(pc);
+      tuneSenders(pc, startTier()).catch(() => {});
+      // Ring and offer go out back-to-back: do not wait for the ring ack
+      // (up to seconds on a slow link) before sending the offer. The
+      // callee merges ring+offer for the same callId either way.
+      const ringPromise = signal("ring", {}).catch(() => ({ online: false }));
+      const offer = tuneOpusSdp(await pc.createOffer());
       await pc.setLocalDescription(offer);
-      await waitForIceGathering(pc); // SDP carries candidates even if trickle is lost
-      await signal("offer", { sdp: pc.localDescription });
+      await signal("offer", { sdp: offer }); // ICE trickles right behind it
+      ringPromise.then((ring) => {
+        if (pc && !callStarted)
+          callStatus(ring.online ? "Ringing…" :
+            "Calling… (they look offline; they will see it if they open Nexus soon)");
+      });
       clearTimeout(noAnswerTimer);
       noAnswerTimer = setTimeout(() => {
         if (pc && pc.connectionState !== "connected" && !callStarted)
@@ -1087,8 +1266,9 @@
       if (!incoming?.offer)
         throw new Error("Call details never arrived. Ask them to call again.");
       const offer = incoming.offer;
-      await loadRtcConfig();
+      const configReady = loadRtcConfig(); // parallel with mic/camera
       localStream = await getMedia(callVideo);
+      await configReady;
       callEls.local.srcObject = localStream;
       callEls.local.hidden = !callVideo;
       callEls.local.play?.().catch(() => {});
@@ -1097,10 +1277,11 @@
       await pc.setRemoteDescription(offer);
       for (const c of pendingIce) await pc.addIceCandidate(c).catch(() => {});
       pendingIce = [];
-      const answer = await pc.createAnswer();
+      preferCodecs(pc);
+      tuneSenders(pc, startTier()).catch(() => {});
+      const answer = tuneOpusSdp(await pc.createAnswer());
       await pc.setLocalDescription(answer);
-      await waitForIceGathering(pc);
-      await signal("answer", { sdp: pc.localDescription });
+      await signal("answer", { sdp: answer }); // ICE trickles right behind it
       incoming = null;
       callStatus("Connecting… finding a route");
       armConnectTimeout(); // never hang on Connecting… forever
@@ -1135,9 +1316,11 @@
         // ICE-restart re-offer on the live call: answer it again.
         try {
           await pc.setRemoteDescription(sig.payload.sdp);
-          const answer = await pc.createAnswer();
+          preferCodecs(pc);
+          const answer = tuneOpusSdp(await pc.createAnswer());
           await pc.setLocalDescription(answer);
-          await signal("answer", { sdp: pc.localDescription });
+          await signal("answer", { sdp: answer });
+          tuneSenders(pc, qualityTier).catch(() => {});
         } catch {}
         return;
       }
@@ -1152,7 +1335,7 @@
       logCall({ name: from.displayName || from.username, username: from.username,
         video: !!sig.video, dir: "incoming", at: Date.now() });
       incoming = { from, video: !!sig.video, offer: sig.payload?.sdp || null, callId: sig.callId };
-      callPeer = from; callVideo = !!sig.video; iceRestarted = false;
+      callPeer = from; callVideo = !!sig.video; iceRestartAttempts = 0;
       // Adopt any ICE that beat the ring/offer here (poll reordering).
       pendingIce = earlyIce.filter((x) => x.callId === sig.callId).map((x) => x.candidate);
       callEls.accept.hidden = false;
@@ -1188,6 +1371,10 @@
     else if (sig.type === "reject") { toast("Call declined"); endCall(false); }
     else if (sig.type === "busy") { toast("They are in another call"); endCall(false); }
     else if (sig.type === "end") { toast("Call ended"); endCall(false); }
+  }
+  for (const id of ["#nxmsgVoiceBtn", "#nxmsgVideoBtn"]) {
+    $(id).addEventListener("pointerenter", warmCallSetup);
+    $(id).addEventListener("focus", warmCallSetup);
   }
   $("#nxmsgVoiceBtn").addEventListener("click", () => activeGroup ? startGroupCall(false) : startCall(false));
   $("#nxmsgVideoBtn").addEventListener("click", () => activeGroup ? startGroupCall(true) : startCall(true));
@@ -1625,6 +1812,13 @@
   function gcStatus() {
     if (!gc) return;
     const n = gc.roster.size;
+    // Re-divide the mesh video budget when people join/leave.
+    if (gc._tunedFor !== n) {
+      gc._tunedFor = n;
+      for (const entry of gc.peers.values())
+        tuneSenders(entry.pc, Math.min(startTier(), 1),
+          Math.max(1, n - 1)).catch(() => {});
+    }
     callStatus(n <= 1 ? "Ringing the group…" :
       "Group call · " + n + " people" + (gc.video ? " · video" : " · voice"));
     callEls.name.textContent = "👥 " + gc.name;
@@ -1636,6 +1830,10 @@
     gc.peers.set(user.username, entry);
     gcTile(user.username, user);
     for (const track of gc.stream.getTracks()) entry.pc.addTrack(track, gc.stream);
+    preferCodecs(entry.pc);
+    // Mesh upload multiplies per peer: divide the video budget.
+    tuneSenders(entry.pc, Math.min(startTier(), 1),
+      Math.max(1, gc.roster.size - 1)).catch(() => {});
     entry.pc.onicecandidate = (e) => {
       if (e.candidate) signalTo(user.username, "ice",
         gcPayload({ candidate: e.candidate }), { callId: gc.id, video: gc.video }).catch(() => {});
@@ -1651,10 +1849,10 @@
     };
     // Deterministic offerer (lower username) avoids glare in the mesh.
     if (me.username < user.username) {
-      const offer = await entry.pc.createOffer();
+      const offer = tuneOpusSdp(await entry.pc.createOffer());
       await entry.pc.setLocalDescription(offer);
       await signalTo(user.username, "offer",
-        gcPayload({ sdp: entry.pc.localDescription }), { callId: gc.id, video: gc.video }).catch(() => {});
+        gcPayload({ sdp: offer }), { callId: gc.id, video: gc.video }).catch(() => {});
     }
   }
   async function gcBroadcastRoster() {
@@ -1669,8 +1867,9 @@
     }
   }
   async function gcJoin(groupId, name, video, hostUsername, callIdValue) {
-    await loadRtcConfig();
+    const configReady = loadRtcConfig(); // parallel with mic/camera
     const stream = await getMedia(video);
+    await configReady;
     gc = { id: callIdValue, groupId, name, video, host: hostUsername,
       stream, peers: new Map(), roster: new Map(), ringing: [] };
     gc.roster.set(me.username, { id: me.id, username: me.username, displayName: me.displayName });
@@ -1796,10 +1995,11 @@
       await entry.pc.setRemoteDescription(payload.sdp).catch(() => {});
       for (const c of entry.pendingIce) await entry.pc.addIceCandidate(c).catch(() => {});
       entry.pendingIce = [];
-      const answer = await entry.pc.createAnswer();
+      preferCodecs(entry.pc);
+      const answer = tuneOpusSdp(await entry.pc.createAnswer());
       await entry.pc.setLocalDescription(answer);
       await signalTo(from.username, "answer",
-        gcPayload({ sdp: entry.pc.localDescription }), { callId: gc.id, video: gc.video }).catch(() => {});
+        gcPayload({ sdp: answer }), { callId: gc.id, video: gc.video }).catch(() => {});
       gcStatus();
     } else if (sig.type === "answer" && payload.sdp) {
       const entry = gc.peers.get(from.username);
