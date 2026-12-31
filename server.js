@@ -417,10 +417,11 @@ function msgOnline(userId) {
    URLs) + NEXUS_TURN_USERNAME + NEXUS_TURN_CREDENTIAL in Render
    Environment; credentials are only handed to signed-in Messages
    accounts via /api/messages/rtc-config. */
+/* Three diverse anycast STUN services; duplicate Google hostnames only
+   added ICE gathering work. TURN (env-configured, see above) is appended
+   by rtcIceServers() when present -- never hardcoded. */
 const FREE_STUN_SERVERS = [
   "stun:stun.l.google.com:19302",
-  "stun:stun1.l.google.com:19302",
-  "stun:stun2.l.google.com:19302",
   "stun:stun.cloudflare.com:3478",
   "stun:global.stun.twilio.com:3478",
 ];
