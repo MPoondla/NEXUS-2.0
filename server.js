@@ -217,13 +217,24 @@ function secretEquals(given, expected) {
 
 /* ---------- storage (ephemeral on free hosts) ---------- */
 function readStore(name, fallback) {
-  try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, name), "utf8")); } catch { return fallback; }
+  /* Main file first, then the last-good .bak copy, so one torn/corrupt
+     write never wipes accounts/messages/progress. */
+  for (const candidate of [name, name + ".bak"]) {
+    try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, candidate), "utf8")); } catch {}
+  }
+  return fallback;
 }
 function writeStore(name, value) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmp = path.join(DATA_DIR, name + ".tmp");
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
-  fs.renameSync(tmp, path.join(DATA_DIR, name));
+  const target = path.join(DATA_DIR, name);
+  const tmp = path.join(DATA_DIR, name + "." + process.pid + "." + crypto.randomBytes(4).toString("hex") + ".tmp");
+  const fd = fs.openSync(tmp, "w");
+  try { fs.writeFileSync(fd, JSON.stringify(value, null, 2)); fs.fsyncSync(fd); }
+  finally { fs.closeSync(fd); }
+  /* Keep the previous good copy as .bak before the atomic rename. */
+  try { if (fs.existsSync(target)) fs.copyFileSync(target, target + ".bak"); } catch {}
+  fs.renameSync(tmp, target);
+  try { const dfd = fs.openSync(DATA_DIR, "r"); fs.fsyncSync(dfd); fs.closeSync(dfd); } catch {}
 }
 /* ================= 🚀 Launch: guest mode, analytics, feedback =================
    Guest mode DEFAULT ON (Murali: get first 100 users). Turn OFF in
@@ -307,17 +318,22 @@ function accountSecret() {
 function accountsStore() { const d = readStore("accounts.json", { users: [] }); if (!Array.isArray(d.users)) d.users = []; return d; }
 function saveAccounts(d) { writeStore("accounts.json", d); } /* no account cap: never drop accounts */
 function messagesStore() {
-  const d = readStore("messages.json", { messages: [], blocks: [], groups: [], guests: [], pushSubs: [] });
+  const d = readStore("messages.json", { messages: [], blocks: [], groups: [], guests: [], pushSubs: [], progressByUser: {} });
   if (!Array.isArray(d.messages)) d.messages = [];
   if (!Array.isArray(d.blocks)) d.blocks = [];
   if (!Array.isArray(d.groups)) d.groups = [];
   if (!Array.isArray(d.guests)) d.guests = [];
   if (!Array.isArray(d.pushSubs)) d.pushSubs = [];
+  if (!d.progressByUser || typeof d.progressByUser !== "object" || Array.isArray(d.progressByUser)) d.progressByUser = {};
   return d;
 }
 function saveMessages(d) { d.messages = d.messages.slice(-30000); d.blocks = d.blocks.slice(-5000);
   d.groups = (d.groups || []).slice(-5000);
   d.guests = (d.guests || []).slice(-5000); d.pushSubs = (d.pushSubs || []).slice(-2000);
+  if (d.progressByUser && typeof d.progressByUser === "object") {
+    const keys = Object.keys(d.progressByUser);
+    if (keys.length > 5000) for (const k of keys.slice(0, keys.length - 5000)) delete d.progressByUser[k];
+  }
   writeStore("messages.json", d); }
 /* ---- group chats (GCs) ---- */
 const GROUP_MAX_MEMBERS = 50, GROUP_CALL_MAX = 6;
@@ -369,14 +385,14 @@ function pruneBurned(store) {
 function groupMessageView(m, meId, byId) {
   const from = byId?.get(m.from);
   const readByIds = Object.keys(m.readBy || {}).filter((x) => x !== m.from);
-  return { id: m.id, groupId: m.groupId, fromMe: m.from === meId, text: m.text, at: m.at,
+  return { id: m.id, clientId: m.clientId || null, groupId: m.groupId, fromMe: m.from === meId, text: m.text, at: m.at,
     system: !!m.system, from: from ? publicAccount(from, meId) : { username: "former-member", displayName: "Former member" },
     readBy: readByIds.map((x) => byId?.get(x)?.username).filter(Boolean),
     readCount: readByIds.length, reactions: reactionsView(m, meId, byId), media: mediaView(m),
     replyTo: replyView(m, byId), expiresAt: m.expiresAt || null, fogNote: !!m.fogNote };
 }
 function dmMessageView(m, meId, byId) {
-  return { id: m.id, fromMe: m.from === meId, text: m.text, at: m.at, readAt: m.readAt || null,
+  return { id: m.id, clientId: m.clientId || null, fromMe: m.from === meId, text: m.text, at: m.at, readAt: m.readAt || null,
     reactions: reactionsView(m, meId, byId), media: mediaView(m),
     replyTo: replyView(m, byId), expiresAt: m.expiresAt || null, fogNote: !!m.fogNote };
 }
@@ -450,6 +466,73 @@ function publicAccount(u, viewerId) {
   return { id: u.id, username: u.username, displayName: u.displayName || u.username,
     guest: !!u.guest, online: msgOnline(u.id), lastSeenAt: u.lastSeenAt || null,
     ...(viewerId === u.id ? { discoverable: u.discoverable !== false, createdAt: u.createdAt } : {}) };
+}
+
+/* ---- Messages progress autosave (server copy) ----
+   Drafts/selection/settings/pins/themes/scroll/call-log sync to the
+   signed-in account so progress survives a new browser too, for as long
+   as server storage lasts. The browser also keeps an account-scoped
+   local copy (the copy that survives a free-host reset on that device).
+   Queued unsent messages stay on the sending device only. */
+const PROGRESS_CONV_KEY = /^(u:[a-z0-9_.-]{3,24}|g:[A-Za-z0-9_-]{1,80})$/;
+function sanitizeProgress(input) {
+  const src = (input && typeof input === "object" && !Array.isArray(input)) ? input : {};
+  const out = { version: 2, updatedAt: Math.min(Date.now() + 60000, Math.max(0, Number(src.updatedAt) || 0)),
+    selected: null, threadOpen: !!src.threadOpen,
+    navView: ["calls", "contacts", "keypad", "search"].includes(src.navView) ? src.navView : "contacts",
+    drafts: {}, themes: {}, scroll: {}, pins: [], callLog: [],
+    settings: {}, inputs: {} };
+  const sel = src.selected;
+  if (sel && sel.type === "dm" && validUsername(normUsername(sel.username)))
+    out.selected = { type: "dm", username: normUsername(sel.username) };
+  else if (sel && sel.type === "group" && /^[A-Za-z0-9_-]{1,80}$/.test(String(sel.id || "")))
+    out.selected = { type: "group", id: String(sel.id) };
+  for (const [k, v] of Object.entries(src.drafts || {}).slice(0, 200)) {
+    if (!PROGRESS_CONV_KEY.test(k) || !v || typeof v !== "object") continue;
+    const text = clip(String(v.text || ""), 2000);
+    if (!text && !v.replyToId) continue;
+    out.drafts[k] = { text, burnSeconds: [0, 10, 60, 300, 3600, 86400].includes(Number(v.burnSeconds)) ? Number(v.burnSeconds) : 0,
+      replyToId: v.replyToId ? clip(String(v.replyToId), 80) : null,
+      replyText: clip(String(v.replyText || ""), 180),
+      updatedAt: Math.max(0, Number(v.updatedAt) || 0) };
+  }
+  for (const [k, v] of Object.entries(src.themes || {}).slice(0, 200))
+    if (PROGRESS_CONV_KEY.test(k) && ["glass", "", "dark", "sunset", "ocean", "glitch"].includes(String(v)))
+      out.themes[k] = String(v);
+  for (const [k, v] of Object.entries(src.scroll || {}).slice(0, 200)) {
+    if (!PROGRESS_CONV_KEY.test(k) || !v || typeof v !== "object") continue;
+    out.scroll[k] = { top: Math.max(0, Math.min(1e7, Number(v.top) || 0)), atBottom: !!v.atBottom,
+      updatedAt: Math.max(0, Number(v.updatedAt) || 0) };
+  }
+  out.pins = [...new Set((Array.isArray(src.pins) ? src.pins : []).filter((k) => PROGRESS_CONV_KEY.test(String(k))))].slice(0, 200);
+  out.callLog = (Array.isArray(src.callLog) ? src.callLog : []).slice(0, 50).map((c) => ({
+    name: clip(String(c?.name || ""), 80), username: c?.username ? normUsername(c.username) : null,
+    groupId: c?.groupId ? clip(String(c.groupId), 80) : null, video: !!c?.video,
+    dir: clip(String(c?.dir || ""), 30), at: Math.max(0, Number(c?.at) || 0) })).filter((c) => c.name && c.at);
+  const st = (src.settings && typeof src.settings === "object") ? src.settings : {};
+  if (typeof st.sound === "boolean") out.settings.sound = st.sound;
+  if (typeof st.typingPreview === "boolean") out.settings.typingPreview = st.typingPreview;
+  const inp = (src.inputs && typeof src.inputs === "object") ? src.inputs : {};
+  for (const k of ["search", "messageSearch", "keypad", "groupName", "groupMembers", "joinCode"])
+    if (typeof inp[k] === "string" && inp[k]) out.inputs[k] = clip(inp[k], 300);
+  return out;
+}
+function mergeProgress(base, incoming) {
+  const a = sanitizeProgress(base), b = sanitizeProgress(incoming);
+  const newer = b.updatedAt >= a.updatedAt ? b : a, older = newer === b ? a : b;
+  const out = { ...older, ...newer, version: 2, updatedAt: Math.max(a.updatedAt, b.updatedAt),
+    drafts: { ...older.drafts }, themes: { ...older.themes, ...newer.themes },
+    scroll: { ...older.scroll }, pins: [...new Set([...older.pins, ...newer.pins])].slice(0, 200),
+    settings: { ...older.settings, ...newer.settings }, inputs: { ...older.inputs, ...newer.inputs } };
+  for (const [k, v] of Object.entries(newer.drafts))
+    if (!out.drafts[k] || v.updatedAt >= out.drafts[k].updatedAt) out.drafts[k] = v;
+  for (const [k, v] of Object.entries(newer.scroll))
+    if (!out.scroll[k] || v.updatedAt >= out.scroll[k].updatedAt) out.scroll[k] = v;
+  const seen = new Set();
+  out.callLog = [...newer.callLog, ...older.callLog]
+    .filter((c) => { const k = c.at + ":" + c.name + ":" + c.dir; if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((x, y) => y.at - x.at).slice(0, 50);
+  return sanitizeProgress(out);
 }
 
 /* ---- zero-signup guest rooms ----
@@ -585,7 +668,7 @@ function emitMessageEvent(userId, event, data) {
 /* Shared WebRTC signaling relay for HTTP POST and WebSocket transports.
    Only connection details (ring/offer/answer/ICE/accept/reject/busy/end)
    pass through this middleman; audio/video itself is peer-to-peer. */
-const CALL_SIGNAL_TYPES = new Set(["ring", "offer", "answer", "ice", "accept", "reject", "busy", "end", "group-roster"]);
+const CALL_SIGNAL_TYPES = new Set(["ring", "offer", "answer", "ice", "accept", "reject", "busy", "end", "group-roster", "camera-state"]);
 function relayCallSignal(me, other, body) {
   if (!other || other.id === me.id) return { status: 404, error: "That Nexus user was not found." };
   const type = String(body?.type || "");
@@ -804,9 +887,18 @@ async function handleMessagesApi(req, res, u, p) {
   const actor = me || guest; // account, or zero-signup guest-room visitor
   try { const _st = messagesStore(); if (pruneBurned(_st)) saveMessages(_st); } catch {}
   const needMe = () => { if (!me) { json(res, 401, { error: "Sign in to Nexus Messages first.", code: "messages_signin" }); return false; } return true; };
-  if (p === "/api/messages/me" && req.method === "GET")
+  if (p === "/api/messages/me" && req.method === "GET") {
+    /* Sliding 90-day session: every visit renews the cookie, so an active
+       user stays signed in across browser restarts and redeploys (the
+       signing secret is stable when a Render secret variable is set). */
+    if (me) setAccountCookie(req, res, me);
+    else if (guest) setCookie(req, res, "nexus2_guest",
+      sign({ gid: guest.id, exp: Date.now() + 90 * 864e5 }, accountSecret()), 90 * 86400);
     return json(res, 200, { user: publicAccount(actor, actor?.id), guest: !!guest,
-      note: "Nexus Messages is inside Nexus only — not SMS. Free-host storage can reset on restart." });
+      redirect: actor ? "/messages" : null,
+      progress: me ? (messagesStore().progressByUser[me.id] || null) : null,
+      note: "Nexus Messages is inside Nexus only — not SMS. Progress autosaves on this device and to your account; free-host server storage can still reset on restart." });
+  }
   if (p === "/api/messages/guest" && req.method === "POST") {
     /* Zero-signup guest room identity: display name only, no password.
        Guests can only join rooms by invite code/link. */
@@ -815,7 +907,7 @@ async function handleMessagesApi(req, res, u, p) {
     const name = clip(String(body.name || "").replace(/[<>]/g, "").trim(), 40);
     if (!name) return json(res, 400, { error: "Type a display name to join as a guest." });
     if (guest && guest.displayName === name)
-      return json(res, 200, { ok: true, user: publicAccount(guest, guest.id), guest: true });
+      return json(res, 200, { ok: true, user: publicAccount(guest, guest.id), guest: true, redirect: "/messages" });
     const store = messagesStore();
     const suffix = crypto.randomBytes(3).toString("hex");
     const g = { id: "guest:" + id(), username: "guest-" + suffix, displayName: name,
@@ -823,7 +915,7 @@ async function handleMessagesApi(req, res, u, p) {
     store.guests.push(g); saveMessages(store);
     setCookie(req, res, "nexus2_guest",
       sign({ gid: g.id, exp: Date.now() + 90 * 864e5 }, accountSecret()), 90 * 86400);
-    return json(res, 201, { ok: true, user: publicAccount({ ...g, guest: true }, g.id), guest: true });
+    return json(res, 201, { ok: true, user: publicAccount({ ...g, guest: true }, g.id), guest: true, redirect: "/messages" });
   }
   if (p === "/api/messages/invite" && req.method === "GET") {
     const code = normInviteCode(u.searchParams.get("code"));
@@ -852,7 +944,7 @@ async function handleMessagesApi(req, res, u, p) {
       discoverable: body.discoverable !== false, createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString() };
     d.users.push(user); saveAccounts(d); setAccountCookie(req, res, user);
     audit("messages_register", username);
-    return json(res, 201, { ok: true, user: publicAccount(user, user.id) });
+    return json(res, 201, { ok: true, user: publicAccount(user, user.id), redirect: "/messages" });
   }
   if (p === "/api/messages/login" && req.method === "POST") {
     const body = await readJson(req, 10000).catch(() => ({}));
@@ -877,7 +969,8 @@ async function handleMessagesApi(req, res, u, p) {
                     : "No Nexus Messages account named @" + username + ". Check the username, or tap Create account. (Free-host storage can reset accounts on restart.)" }); }
     buckets.delete(failKey);
     setAccountCookie(req, res, user); touchAccount(user);
-    return json(res, 200, { ok: true, user: publicAccount(user, user.id) });
+    return json(res, 200, { ok: true, user: publicAccount(user, user.id), redirect: "/messages",
+      progress: messagesStore().progressByUser[user.id] || null });
   }
   if (p === "/api/messages/logout" && req.method === "POST") {
     if (actor) closeMsgWsClients(actor.id);
@@ -911,6 +1004,34 @@ async function handleMessagesApi(req, res, u, p) {
     if (body.displayName) user.displayName = clip(String(body.displayName).replace(/[<>]/g, "").trim(), 40) || user.displayName;
     saveAccounts(d);
     return json(res, 200, { ok: true, user: publicAccount(user, user.id) });
+  }
+  if (p === "/api/messages/progress" && req.method === "GET") {
+    if (!needMe()) return;
+    return json(res, 200, { progress: messagesStore().progressByUser[me.id] || null });
+  }
+  if (p === "/api/messages/progress" && req.method === "POST") {
+    if (!needMe()) return;
+    if (rateLimited(req, "msg-progress", 240, 60000)) return json(res, 429, { error: "Slow down a little." });
+    const body = await readJson(req, 256000);
+    const store = messagesStore();
+    const merged = mergeProgress(store.progressByUser[me.id] || null, body.progress || body);
+    store.progressByUser[me.id] = merged; saveMessages(store);
+    return json(res, 200, { ok: true, progress: merged, savedAt: Date.now() });
+  }
+  if (p === "/api/messages/export" && req.method === "GET") {
+    /* Own-data backup (no password/hash, no other people's private data
+       beyond conversations this account is part of). */
+    if (!needMe()) return;
+    const store = messagesStore(); const byId = usersById();
+    const myGroups = (store.groups || []).filter((g) => g.memberIds.includes(me.id));
+    const groupIds = new Set(myGroups.map((g) => g.id));
+    const msgs = store.messages.filter((m) =>
+      (m.groupId && groupIds.has(m.groupId)) || (!m.groupId && (m.from === me.id || m.to === me.id)))
+      .slice(-5000).map((m) => m.groupId ? groupMessageView(m, me.id, byId) : dmMessageView(m, me.id, byId));
+    return json(res, 200, { exportedAt: new Date().toISOString(), app: "Nexus Messages",
+      account: publicAccount(me, me.id), progress: store.progressByUser[me.id] || null,
+      groups: myGroups.map((g) => publicGroup(g, me.id, byId)), messages: msgs,
+      note: "Backup of your Nexus Messages progress/conversations. It does not contain your password." });
   }
   if (p === "/api/messages/search" && req.method === "GET") {
     if (rateLimited(req, "msg-search", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
@@ -1297,12 +1418,18 @@ async function handleMessagesApi(req, res, u, p) {
       duration: Number(body.duration) > 0 ? Math.round(Number(body.duration)) : null,
       transcript: kind === "audio" ? clip(String(body.transcript || ""), 2000) || null : null,
       fog: body.fog === true && kind === "image" };
+    const mediaClientId = clip(String(body.clientId || ""), 80) || null;
+    if (mediaClientId) {
+      const dupe = store.messages.find((m) => m.from === actor.id && m.clientId === mediaClientId);
+      if (dupe) return json(res, 200, { ok: true, deduped: true,
+        message: dupe.groupId ? groupMessageView(dupe, actor.id, byId) : dmMessageView(dupe, actor.id, byId) });
+    }
     let msg, recipients = [], group = null, other = null;
     if (body.groupId) {
       group = (store.groups || []).find((x) => x.id === String(body.groupId));
       if (!group || !group.memberIds.includes(actor.id))
         return json(res, 403, { error: "You are not in that group." });
-      msg = { id: id(), groupId: group.id, from: actor.id, to: null, text: caption,
+      msg = { id: id(), clientId: mediaClientId, groupId: group.id, from: actor.id, to: null, text: caption,
         at: Date.now(), readBy: { [actor.id]: Date.now() }, media, expiresAt: burnExpiry(body) };
       recipients = group.memberIds;
     } else {
@@ -1312,7 +1439,7 @@ async function handleMessagesApi(req, res, u, p) {
       if (store.blocks.some((b) => b.from === other.id && b.to === me.id) ||
           store.blocks.some((b) => b.from === me.id && b.to === other.id))
         return json(res, 403, { error: "You cannot message this person." });
-      msg = { id: id(), from: me.id, to: other.id, text: caption, at: Date.now(), readAt: null, media,
+      msg = { id: id(), clientId: mediaClientId, from: me.id, to: other.id, text: caption, at: Date.now(), readAt: null, media,
         expiresAt: burnExpiry(body) };
       recipients = [other.id];
     }
@@ -4353,6 +4480,8 @@ function features() {
     companionOnline: Date.now() - companionSeen < 30000, companion: companionInfo,
     intelligenceModes: ["normal", "mega", "super"], guestMode: guestModeState().enabled,
     messagesSignaling: "websocket", messagesStunConfigured: true, messagesTurnConfigured: turnConfigured(),
+    messagesProgress: { autosave: true, serverSync: true, export: true, sessionDays: 90,
+      dataDirFromEnv: !!env("NEXUS_DATA_DIR") },
     accountCreation: "unlimited", messagesAccountCreation: "unlimited", signIn: { nexus: "optional-name-only", messages: "username-password", sessionDays: 90, cookie: "lax-first-party" }, messagesGroups: { maxMembers: 50, groupCallMax: 6 }, ai: { guestDefault: true, explicitModelFallback: true, streaming: true, images: true, voiceInput: true, voiceOutput: true },
   };
 }
@@ -4404,7 +4533,7 @@ const server = http.createServer(async (req, res) => {
       headers(res, "application/opensearchdescription+xml; charset=utf-8", { cache: "no-cache", headers: { "Content-Length": Buffer.byteLength(xml) } });
       return res.end(req.method === "HEAD" ? undefined : xml);
     }
-    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/games-hub.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js", "/fox-assistant.js", "/fun-restored.js", "/fun-restored.css", "/clean-home.css", "/clean-home.js", "/widget-apps.css", "/widget-apps.js", "/app-windows.css", "/app-windows.js", "/earth.css", "/earth.js", "/ai-app.css", "/ai-app.js", "/messages.css", "/messages.js", "/pwa.js", "/cursor-fx.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
+    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/games-hub.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js", "/fox-assistant.js", "/fun-restored.js", "/fun-restored.css", "/clean-home.css", "/clean-home.js", "/widget-apps.css", "/widget-apps.js", "/app-windows.css", "/app-windows.js", "/earth.css", "/earth.js", "/ai-app.css", "/ai-app.js", "/messages.css", "/messages.js", "/pwa.js", "/cursor-fx.js", "/nexus-apps.js", "/nexus-apps.css"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
     if (/^\/flagship(-[a-z]+)?\.(js|css)$/.test(p) || /^\/playground(-[a-z]+)?\.(js|css)$/.test(p)
         || /^\/(reality\/)?reality(-[a-z]+)?\.(js|css)$/.test(p) || /^\/store\.(js|css)$/.test(p)
         || p === "/quantum-flagship.js" || p === "/quantum-reality.js" || p === "/quantum-facility.js" || p === "/quantum-stocks.js" || p === "/quantum-search.js" || p === "/quantum-story.js" || p === "/tilt.js" || p === "/tilt.css")
