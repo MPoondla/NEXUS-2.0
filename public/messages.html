@@ -97,10 +97,14 @@ input,textarea{font:inherit}
   .nxmsg-bubble{max-width:84%}
 }
 /* ---------- call overlay ---------- */
-.nxmsg-call{position:fixed;inset:0;background:#0d1230;z-index:60;color:#fff}
+.nxmsg-call{position:fixed;inset:0;background:#0d1230;z-index:60;color:#fff;display:grid;place-items:center;padding:16px;box-sizing:border-box}
+.nxmsg-call[hidden]{display:none!important}
 #nxmsgRemoteVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#141a3c}
 #nxmsgLocalVideo{position:absolute;right:18px;top:18px;width:min(220px,34vw);aspect-ratio:4/3;object-fit:cover;border-radius:16px;border:2px solid #ffffff55;background:#000;z-index:2}
-.nxmsg-call-card{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);z-index:3;text-align:center;background:#141a3ccc;backdrop-filter:blur(10px);border:1px solid #ffffff2a;border-radius:24px;padding:20px 24px;width:min(520px,92vw)}
+.nxmsg-call-card{position:relative;z-index:3;text-align:center;background:#141a3ce6;backdrop-filter:blur(10px);border:1px solid #ffffff2a;border-radius:24px;padding:20px 24px;width:min(520px,92vw);max-height:calc(100dvh - 32px);overflow-y:auto;box-sizing:border-box;margin:auto}
+.nxmsg-call.is-connected .nxmsg-call-card,.nxmsg-call.is-group .nxmsg-call-card{align-self:end;margin-bottom:8px;padding:12px 18px}
+.nxmsg-call.is-connected .nxmsg-call-avatar,.nxmsg-call.is-connected .nxmsg-call-note,.nxmsg-call.is-group .nxmsg-call-avatar,.nxmsg-call.is-group .nxmsg-call-note{display:none}
+.nxmsg-call-actions .retry{background:#2563eb;border-color:#2563eb}
 .nxmsg-call-avatar{width:64px;height:64px;font-size:26px;margin:0 auto}
 .nxmsg-call-card h2{margin:10px 0 4px}
 .nxmsg-call-card p{margin:4px 0;color:#c6cdf2}
@@ -143,7 +147,7 @@ input,textarea{font:inherit}
 .nxmsg-file{display:flex;gap:9px;align-items:center;color:inherit;text-decoration:none;font-weight:650}
 .nxmsg-composer{position:sticky;bottom:0}
 .nxmsg-recording{color:#dc2626!important}
-.nxmsg-call-grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;padding:16px 16px 190px;overflow-y:auto}
+.nxmsg-call-grid{position:absolute;inset:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;padding:16px 16px 170px;overflow-y:auto}
 .nxmsg-call-tile{position:relative;background:#141a3c;border-radius:18px;overflow:hidden;min-height:180px;display:grid;place-items:center}
 .nxmsg-call-tile video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .nxmsg-call-tile span{position:absolute;left:12px;bottom:10px;background:#0009;color:#fff;border-radius:999px;padding:3px 11px;font-size:13px;z-index:2}
@@ -458,9 +462,10 @@ body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c
     <span class="nxmsg-avatar nxmsg-call-avatar" id="nxmsgCallAvatar">N</span>
     <h2 id="nxmsgCallName">Nexus call</h2>
     <p id="nxmsgCallStatus">Calling…</p>
-    <p class="nxmsg-call-note">Real peer-to-peer WebRTC call. Nexus WebSocket server exchanges the connection details; free STUN servers help past home routers. No TURN relay — some strict networks cannot connect.</p>
+    <p class="nxmsg-call-note">Peer-to-peer WebRTC via Nexus signaling + free STUN. No TURN relay — some strict networks cannot connect.</p>
     <div class="nxmsg-call-actions">
       <button type="button" id="nxmsgCallAccept" class="accept" hidden>Accept</button>
+      <button type="button" id="nxmsgCallRetry" class="retry" hidden>Retry call</button>
       <button type="button" id="nxmsgCallMute">Mute</button>
       <button type="button" id="nxmsgCallCamera">Camera off</button>
       <button type="button" id="nxmsgCallEnd" class="end">End</button>
@@ -468,7 +473,7 @@ body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c
   </div>
 </section>
 <div class="nxmsg-toast" id="nxmsgToast" hidden role="status"></div>
-<script src="/messages.js?v=20261231-groups-media" defer></script>
+<script src="/messages.js?v=20261231-call-screen" defer></script>
 <script src="/cursor-fx.js?v=20261231-holiday-cursor" defer></script>
 </body>
 </html>
