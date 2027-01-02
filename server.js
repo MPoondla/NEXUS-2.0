@@ -247,7 +247,7 @@ function guestModeState() {
      Optional sign-in only adds a name + AI model picker. */
   return { enabled: true, source: "open" };
 }
-const GUEST_PAGES = new Set(["/", "/embed", "/standalone", "/ai", "/messages", "/download", "/offline", "/game", "/games", "/search", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/story", "/developers", "/stocks", "/view"]);
+const GUEST_PAGES = new Set(["/", "/embed", "/standalone", "/ai", "/messages", "/download", "/offline", "/game", "/games", "/search", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/why", "/terms", "/story", "/developers", "/stocks", "/view"]);
 function guestPageAllowed(p) { return GUEST_PAGES.has(p); }
 /* Explicit guest flagship allowlist — never a /api/flagship/* wildcard,
    so a future owner-only flagship endpoint cannot leak to guests. */
@@ -4629,7 +4629,7 @@ const server = http.createServer(async (req, res) => {
        e.g. /stocks/?q=NVDA -> /stocks?q=NVDA. Unknown paths stay 404. */
     if ((req.method === "GET" || req.method === "HEAD") && p.length > 1 && p.endsWith("/")) {
       const canonical = p.slice(0, -1);
-      const knownCanonical = new Set(["/embed", "/standalone", "/ai", "/messages", "/download", "/offline", "/why", "/story", "/stocks", "/view", "/tools", "/game", "/games", "/search", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
+      const knownCanonical = new Set(["/embed", "/standalone", "/ai", "/messages", "/download", "/offline", "/why", "/terms", "/story", "/stocks", "/view", "/tools", "/game", "/games", "/search", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
       if (knownCanonical.has(canonical)) {
         res.writeHead(301, { Location: canonical + u.search, "Cache-Control": "no-cache" });
         return res.end();
@@ -4710,7 +4710,7 @@ const server = http.createServer(async (req, res) => {
        exist in the client code or sitemaps. (/reality/reality.js etc. are
        static assets, already served above.) */
     if (!p.startsWith("/api/")) {
-      const knownPages = new Set(["/", "/embed", "/standalone", "/ai", "/messages", "/download", "/offline", "/why", "/story", "/stocks", "/view", "/tools", "/game", "/games", "/search", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
+      const knownPages = new Set(["/", "/embed", "/standalone", "/ai", "/messages", "/download", "/offline", "/why", "/terms", "/story", "/stocks", "/view", "/tools", "/game", "/games", "/search", "/agent", "/memory", "/developers", "/thoughtmap", "/flagship", "/playground", "/interactive", "/reality", "/store", "/signin", "/vault-7f3k", "/moonbase-42", "/golden-door-9", "/underground-arcade", "/captains-bridge", "/treasure-room-13"]);
       if ((req.method === "GET" || req.method === "HEAD") && !knownPages.has(p)) return serve404(res, req);
       /* Static pages are GET/HEAD only, even private ones (405, not a
          sign-in redirect that would swallow the method error). */
@@ -4740,6 +4740,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/download") return serveFile(res, path.join(PUBLIC, "download.html"), req);
     if (p === "/offline") return serveFile(res, path.join(PUBLIC, "offline.html"), req);
     if (p === "/why") return serveFile(res, path.join(PUBLIC, "why.html"), req);
+    if (p === "/terms") return serveFile(res, path.join(PUBLIC, "terms.html"), req);
     if (p === "/story") return serveFile(res, path.join(PUBLIC, "story.html"), req);
     if (p === "/stocks") return serveFile(res, path.join(PUBLIC, "stocks.html"), req);
     if (p === "/view") return serveFile(res, path.join(PUBLIC, "viewer.html"), req);
