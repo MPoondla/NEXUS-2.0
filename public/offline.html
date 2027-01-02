@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#141a3c">
 <title>Nexus — offline</title>
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-favicon2">
@@ -18,14 +18,25 @@ font-weight:650;color:#fff;text-decoration:none;cursor:pointer;margin:0 5px;
 background:linear-gradient(90deg,#6d4bd8,#2f7df6)}
 a.ghost{background:#fff;color:#171a2e;border:1px solid #e3e5f2}
 </style>
-</head>
+<link rel="stylesheet" href="/responsive.css?v=20270102-responsive"><link rel="stylesheet" href="/nexus-identity.css?v=20270102-identity"></head>
 <body>
 <main>
   <img src="/favicon-192.png?v=20261230-favicon2" alt="Nexus" width="88" height="88">
   <h1>You're offline</h1>
-  <p>Nexus is installed and ready, but this page needs a connection. Reconnect, then try again — your chats and notebooks are saved in this browser.</p>
+  <p>Nexus still works offline: open Nexus or Nexus AI for saved chats, notebooks and cached results. New AI, search and maps requests queue here and send automatically when your connection returns. Fresh answers, live prices and video need internet.</p>
   <button type="button" onclick="location.reload()">Try again</button>
-  <a class="ghost" href="/ai">Open Nexus AI</a>
+  <a class="ghost" href="/">Open Nexus</a> <a class="ghost" href="/ai">Open Nexus AI</a>
+  <p id="nxQueue" style="margin-top:18px"></p>
 </main>
+<script>
+try{var q=JSON.parse(localStorage.getItem("nexus-offline-queue-v1")||"[]");
+var chats=JSON.parse(localStorage.getItem("nexus2-chats")||"[]");
+var nbs=JSON.parse(localStorage.getItem("nexus2-notebooks")||"[]");
+document.getElementById("nxQueue").textContent=
+ (q.length?q.length+" request(s) queued to send when you're back. ":"")+
+ (Array.isArray(chats)&&chats.length?chats.length+" saved chat(s) on this device. ":"")+
+ (Array.isArray(nbs)&&nbs.length?nbs.length+" notebook(s) on this device.":"");
+addEventListener("online",function(){location.reload();});}catch(e){}
+</script>
 </body>
 </html>

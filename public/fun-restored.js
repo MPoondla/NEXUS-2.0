@@ -1,15 +1,21 @@
 /* Nexus 2 — ALL the fun, restored (2026-12-30).
    Sitewide playful layer: Pixel buddy, visit streak + badges, Konami gold mode,
-   click sparkle bursts, retro mode, Nexus Roulette, secret-word eggs.
+   retro mode, Nexus Roulette, secret-word eggs.
    Fox assistant, dark, guest mode, same-tab search etc. are untouched. */
 (function () {
   "use strict";
   var reduced = function () { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
+  var toastEl = null, toastTimer = null;
   function toast(msg) {
-    var el = document.getElementById("searchMsg");
-    if (el) { el.textContent = msg; return; }
-    var t = document.createElement("div"); t.className = "nx-fun-toast"; t.textContent = msg;
-    document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3600);
+    if (!toastEl || !toastEl.isConnected) {
+      toastEl = document.createElement("div"); toastEl.className = "nx-fun-toast";
+      toastEl.setAttribute("role", "status");
+      toastEl.style.zIndex = "1400"; toastEl.style.visibility = "visible";
+      document.body.appendChild(toastEl);
+    }
+    toastEl.textContent = msg;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { if (toastEl) toastEl.remove(); toastEl = null; }, 3600);
   }
   window.NexusFunToast = toast;
 
@@ -19,7 +25,13 @@
     var today = new Date(); today = today.getFullYear() + "-" + (today.getMonth() + 1) + "-" + today.getDate();
     var last = localStorage.getItem("nexus2-last-visit");
     streak = parseInt(localStorage.getItem("nexus2-streak") || "0", 10) || 0;
-    visits = (parseInt(localStorage.getItem("nexus2-visits") || "0", 10) || 0) + 1;
+    visits = parseInt(localStorage.getItem("nexus2-visits") || "0", 10) || 0;
+    var countedThisSession = false;
+    try { countedThisSession = sessionStorage.getItem("nexus2-visit-counted") === "1"; } catch (e2) {}
+    if (!countedThisSession) {
+      visits += 1;
+      try { sessionStorage.setItem("nexus2-visit-counted", "1"); } catch (e2) {}
+    }
     if (last !== today) {
       var y = new Date(Date.now() - 864e5);
       var yStr = y.getFullYear() + "-" + (y.getMonth() + 1) + "-" + y.getDate();
@@ -56,29 +68,8 @@
   pixel.onclick = function () {
     toast(lines[li++ % lines.length]);
     document.body.classList.toggle("pixel-doodle");
-    burst(pixel.getBoundingClientRect().left + 22, pixel.getBoundingClientRect().top, ["👾", "✨", "⭐"]);
   };
   document.body.appendChild(pixel);
-
-  /* ---- click sparkle bursts ---- */
-  function burst(x, y, chars) {
-    if (reduced()) return;
-    chars = chars || ["✨", "⭐", "💫", "🎉"];
-    for (var i = 0; i < 8; i++) {
-      var s = document.createElement("span"); s.className = "nx-spark";
-      s.textContent = chars[i % chars.length];
-      s.style.left = x + "px"; s.style.top = y + "px";
-      s.style.setProperty("--dx", (Math.random() * 120 - 60) + "px");
-      s.style.setProperty("--dy", (-30 - Math.random() * 70) + "px");
-      document.body.appendChild(s);
-      (function (n) { setTimeout(function () { n.remove(); }, 900); })(s);
-    }
-  }
-  window.NexusFunBurst = burst;
-  document.addEventListener("click", function (e) {
-    if (e.target.closest("input,textarea,select,[contenteditable]")) return;
-    if (Math.random() < 0.55) burst(e.clientX, e.clientY);
-  }, true);
 
   /* ---- Konami gold mode ---- */
   var seq = ["arrowup", "arrowup", "arrowdown", "arrowdown", "arrowleft", "arrowright", "arrowleft", "arrowright", "b", "a"], pos = 0;
@@ -105,12 +96,19 @@
   try { if (localStorage.getItem("nexus2-retro") === "1") document.body.classList.add("retro-mode"); } catch (e) {}
 
   /* ---- Nexus Roulette ---- */
+  var rouletteGuest = true; /* assume guest until /api/me confirms signed-in */
+  try {
+    fetch("/api/me").then(function (r) { return r.json(); })
+      .then(function (me) { rouletteGuest = !me || !!me.guest || !me.name; })
+      .catch(function () { rouletteGuest = true; });
+  } catch (e) {}
   window.NexusRoulette = function () {
     var spots = [["🎡 Playground", "/playground"], ["🌌 Reality Simulator", "/reality"], ["🚀 Flagship", "/flagship"],
       ["🧠 ThoughtMap", "/thoughtmap"], ["🛍️ Store", "/store"], ["🏭 Nexus Facility", "/#nexusFacility"],
       ["⚛️ Quantum — 25,006", "/#quantum"], ["🎮 Games (launcher)", "/games"], ["🏎️ Drift Kings racing", "/game"],
       ["🔐 Secret Vault", "/vault-7f3k"], ["✨ Why Nexus?", "/why"], ["🔎 How Search works", "/search"]];
-    var pick = spots[Math.floor(Math.random() * spots.length)];
+    var pool = rouletteGuest ? spots.filter(function (sp) { return sp[1].indexOf("/vault") !== 0; }) : spots;
+    var pick = pool[Math.floor(Math.random() * pool.length)];
     toast("🎰 Roulette spinning… landing on " + pick[0] + "!");
     setTimeout(function () { location.href = pick[1]; }, reduced() ? 50 : 900);
   };

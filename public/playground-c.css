@@ -13,7 +13,7 @@
 .pgc-era-2{background:radial-gradient(120% 160% at 15% 0%,#3d2f22 0%,#28201a 55%,#1a1714 100%);border-color:#6e5a44} /* sepia */
 .pgc-era-3{background:radial-gradient(120% 160% at 15% 0%,#33302a 0%,#242320 55%,#191918 100%);border-color:#5f5a4e}
 .pgc-era-4{background:radial-gradient(120% 160% at 15% 0%,#1e3448 0%,#1a2733 55%,#151a20 100%);border-color:#3f6d94}
-.pgc-era-5{background:radial-gradient(120% 160% at 15% 0%,#1d2f4a 0%,#202124 55%,#17181a 100%);border-color:#4a7dbb} /* modern */
+.pgc-era-5{background:radial-gradient(120% 160% at 15% 0%,#1d2f4a 0%,#10182e 55%,#17181a 100%);border-color:#4a7dbb} /* modern */
 .pgc-era-6{background:radial-gradient(120% 160% at 15% 0%,#2b1d4d 0%,#1d1830 55%,#14121f 100%);border-color:#7c5cd6;
   box-shadow:0 0 28px rgba(124,92,214,.25)}
 .pgc-era-7{background:radial-gradient(120% 160% at 15% 0%,#0f2e3d 0%,#16202e 50%,#101018 100%);border-color:#22d3ee;
@@ -55,7 +55,7 @@
 .pgc-dial{margin-top:26px;padding:6px 14px 0;cursor:grab;touch-action:none;outline:none;border-radius:14px}
 .pgc-dial:focus-visible{box-shadow:0 0 0 2px var(--fs-accent)}
 .pgc-dial:active{cursor:grabbing}
-.pgc-track{position:relative;height:14px;border-radius:999px;background:#303134;border:1px solid var(--fs-border)}
+.pgc-track{position:relative;height:14px;border-radius:999px;background:#1b2440;border:1px solid var(--fs-border)}
 .pgc-track-fill{position:absolute;left:0;top:0;bottom:0;width:71%;border-radius:999px;
   background:linear-gradient(90deg,#b45309,#fbbf24 30%,#78b2ff 68%,#c084fc 86%,#22d3ee)}
 .pgc-handle{position:absolute;top:50%;left:71%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;
@@ -88,7 +88,7 @@
 .pgc-card-in{opacity:1;transform:none}
 .pgc-card:hover{border-color:var(--fs-accent)}
 .pgc-card-head{display:flex;gap:8px;align-items:flex-start}
-.pgc-card-n,.pgc-source-n{flex:0 0 auto;width:20px;height:20px;border-radius:50%;background:#303134;color:var(--fs-accent);
+.pgc-card-n,.pgc-source-n{flex:0 0 auto;width:20px;height:20px;border-radius:50%;background:#1b2440;color:var(--fs-accent);
   display:inline-grid;place-items:center;font-size:11px;font-weight:700}
 .pgc-card a{color:var(--fs-text);text-decoration:none;font-weight:700}
 .pgc-card a:hover{color:var(--fs-accent);text-decoration:underline}

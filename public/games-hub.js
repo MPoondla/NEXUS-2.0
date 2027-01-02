@@ -3,21 +3,38 @@
 "use strict";
 const $g = (s) => document.querySelector(s);
 /* Snake, Memory match, Reaction test */
-let snakeTimer = null;
+let snakeTimer = null, snakeKeyHandler = null, snakePlaying = false;
 if ($g("#snakeBtn")) $g("#snakeBtn").onclick = () => {
   const c = $g("#snakeCanvas"), ctx = c.getContext("2d"), cell = 20, n = c.width / cell;
   let snake = [{ x: 10, y: 10 }], dir = { x: 1, y: 0 }, food = { x: 14, y: 10 }, score = 0;
   clearInterval(snakeTimer);
-  const onKey = (e) => { const k = e.key.toLowerCase();
+  if (snakeKeyHandler) document.removeEventListener("keydown", snakeKeyHandler); // restart: no leaked listener
+  snakePlaying = true;
+  if (c.focus) c.focus({ preventScroll: true });
+  const onKey = (e) => {
+    if (!snakePlaying) return;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ""))) return; // typing: no WASD/arrows
+    const k = e.key.toLowerCase();
+    const isArrow = k.startsWith("arrow");
+    if (!isArrow && !"wasd".includes(k)) return;
+    if (isArrow) {
+      const ae = document.activeElement;
+      const focused = ae === c || ae === document.body || (ae && $g("#game-snake") && $g("#game-snake").contains(ae));
+      if (!focused) return; // arrows scroll the page unless Snake is focused/playing
+      e.preventDefault();
+    }
     if ((k === "arrowup" || k === "w") && dir.y !== 1) dir = { x: 0, y: -1 };
     if ((k === "arrowdown" || k === "s") && dir.y !== -1) dir = { x: 0, y: 1 };
     if ((k === "arrowleft" || k === "a") && dir.x !== 1) dir = { x: -1, y: 0 };
     if ((k === "arrowright" || k === "d") && dir.x !== -1) dir = { x: 1, y: 0 }; };
+  snakeKeyHandler = onKey;
   document.addEventListener("keydown", onKey);
   snakeTimer = setInterval(() => {
     const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
     if (head.x < 0 || head.y < 0 || head.x >= n || head.y >= n || snake.some((s) => s.x === head.x && s.y === head.y)) {
-      clearInterval(snakeTimer); document.removeEventListener("keydown", onKey);
+      clearInterval(snakeTimer); snakePlaying = false;
+      document.removeEventListener("keydown", onKey); if (snakeKeyHandler === onKey) snakeKeyHandler = null;
       $g("#snakeScore").textContent = `Game over. Score ${score}`; return;
     }
     snake.unshift(head);
@@ -34,7 +51,7 @@ if ($g("#memBtn")) $g("#memBtn").onclick = () => {
   const deck = [...icons, ...icons].sort(() => Math.random() - 0.5);
   let open = [], matched = 0, moves = 0;
   $g("#memInfo").textContent = "Find the pairs.";
-  $g("#memGrid").innerHTML = deck.map((icon, i) => `<button class="btn ghost" data-mem="${i}" style="height:64px;font-size:26px">?</button>`).join("");
+  $g("#memGrid").innerHTML = deck.map((icon, i) => `<button class="btn ghost" data-mem="${i}" style="height:min(64px,17vw);min-width:0;padding:0;font-size:clamp(18px,6vw,26px)">?</button>`).join("");
   $g("#memGrid").querySelectorAll("[data-mem]").forEach((b) => b.onclick = () => {
     const i = +b.dataset.mem;
     if (b.disabled || open.includes(i) || open.length === 2) return;
@@ -83,13 +100,13 @@ if ($g("#reactBtn")) $g("#reactBtn").onclick = () => {
   hub.innerHTML = games.map(([n, h]) => `<a class="btn ghost" href="${h}" style="text-decoration:none">${escG(n)}</a>`).join("");
 
   /* Breakout */
-  (() => { const c = card("breakout", "🧱 Breakout", '<canvas width="420" height="300" class="preview" style="max-width:420px;background:#101418"></canvas><div class="row" style="margin-top:8px"><button class="btn ghost">Start</button></div><p class="muted small">Mouse / touch moves paddle. Clear all bricks.</p>');
+  (() => { const c = card("breakout", "🧱 Breakout", '<canvas width="420" height="300" class="preview" style="max-width:100%;height:auto;touch-action:none;background:#101418"></canvas><div class="row" style="margin-top:8px"><button class="btn ghost">Start</button></div><p class="muted small">Mouse / touch moves paddle. Clear all bricks.</p>');
     const cv = c.querySelector("canvas"), x = cv.getContext("2d"); let raf = null;
     c.querySelector("button").onclick = () => { cancelAnimationFrame(raf);
       let px = 170, bx = 210, by = 240, vx = 3, vy = -3, score = 0;
       let bricks = []; for (let r = 0; r < 4; r++) for (let i = 0; i < 7; i++) bricks.push({ x: 12 + i * 58, y: 20 + r * 22, on: true });
-      const move = (e) => { const r = cv.getBoundingClientRect(); const cx = (e.touches ? e.touches[0].clientX : e.clientX); px = Math.max(0, Math.min(340, (cx - r.left) * 420 / r.width - 40)); };
-      cv.onmousemove = move; cv.ontouchmove = move;
+      const move = (e) => { if (e.cancelable) e.preventDefault(); const r = cv.getBoundingClientRect(); const cx = (e.touches ? e.touches[0].clientX : e.clientX); px = Math.max(0, Math.min(340, (cx - r.left) * 420 / r.width - 40)); };
+      cv.onmousemove = move; cv.ontouchmove = move; cv.ontouchstart = move;
       const step = () => { bx += vx; by += vy; if (bx < 6 || bx > 414) vx = -vx; if (by < 6) vy = -vy;
         if (by > 278 && bx > px && bx < px + 80) { vy = -Math.abs(vy); vx = (bx - px - 40) / 12; }
         bricks.forEach(b => { if (b.on && bx > b.x && bx < b.x + 50 && by > b.y && by < b.y + 16) { b.on = false; vy = -vy; score++; } });
@@ -102,12 +119,12 @@ if ($g("#reactBtn")) $g("#reactBtn").onclick = () => {
         raf = requestAnimationFrame(step); }; step(); }; })();
 
   /* Pong vs AI */
-  (() => { const c = card("pong", "🏓 Pong vs AI", '<canvas width="420" height="260" class="preview" style="max-width:420px;background:#101418"></canvas><div class="row" style="margin-top:8px"><button class="btn ghost">Start</button></div><p class="muted small">Mouse / touch moves your paddle (left). First to 5.</p>');
+  (() => { const c = card("pong", "🏓 Pong vs AI", '<canvas width="420" height="260" class="preview" style="max-width:100%;height:auto;touch-action:none;background:#101418"></canvas><div class="row" style="margin-top:8px"><button class="btn ghost">Start</button></div><p class="muted small">Mouse / touch moves your paddle (left). First to 5.</p>');
     const cv = c.querySelector("canvas"), x = cv.getContext("2d"); let raf = null;
     c.querySelector("button").onclick = () => { cancelAnimationFrame(raf);
       let py = 105, ay = 105, bx = 210, by = 130, vx = 4, vy = 2, ps = 0, as = 0;
-      const move = (e) => { const r = cv.getBoundingClientRect(); const cy = (e.touches ? e.touches[0].clientY : e.clientY); py = Math.max(0, Math.min(210, (cy - r.top) * 260 / r.height - 25)); };
-      cv.onmousemove = move; cv.ontouchmove = move;
+      const move = (e) => { if (e.cancelable) e.preventDefault(); const r = cv.getBoundingClientRect(); const cy = (e.touches ? e.touches[0].clientY : e.clientY); py = Math.max(0, Math.min(210, (cy - r.top) * 260 / r.height - 25)); };
+      cv.onmousemove = move; cv.ontouchmove = move; cv.ontouchstart = move;
       const step = () => { bx += vx; by += vy; if (by < 6 || by > 254) vy = -vy;
         ay += Math.max(-3.4, Math.min(3.4, by - 25 - ay));
         if (bx < 24 && by > py && by < py + 50) { vx = Math.abs(vx) + 0.2; vy = (by - py - 25) / 6; }
@@ -139,7 +156,7 @@ if ($g("#reactBtn")) $g("#reactBtn").onclick = () => {
     c.querySelector(".row button").click(); })();
 
   /* Minesweeper */
-  (() => { const c = card("mines", "💣 Minesweeper", '<div style="display:grid;grid-template-columns:repeat(8,38px);gap:4px"></div><div class="row" style="margin-top:8px"><button class="btn ghost">New game</button></div><p class="muted small">8×8, 10 mines. Numbers = nearby mines.</p>');
+  (() => { const c = card("mines", "💣 Minesweeper", '<div style="display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;width:min(100%,340px)"></div><div class="row" style="margin-top:8px"><button class="btn ghost">New game</button></div><p class="muted small">8×8, 10 mines. Numbers = nearby mines.</p>');
     const g = c.querySelector("div"), msg = c.querySelector("p"); let mines, open, over;
     function start() { mines = new Set(); while (mines.size < 10) mines.add(Math.floor(Math.random() * 64));
       open = new Set(); over = 0; msg.textContent = "8×8, 10 mines. Numbers = nearby mines."; draw(); }
@@ -147,7 +164,7 @@ if ($g("#reactBtn")) $g("#reactBtn").onclick = () => {
       for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { const rr = r + dr, cc = col + dc;
         if (rr >= 0 && rr < 8 && cc >= 0 && cc < 8 && mines.has(rr * 8 + cc)) n++; } return n; };
     function draw() { g.innerHTML = Array.from({ length: 64 }, (_, i) =>
-      `<button class="btn ghost" data-i="${i}" style="height:38px;padding:0">${open.has(i) ? (mines.has(i) ? "💣" : (near(i) || "·")) : "?"}</button>`).join("");
+      `<button class="btn ghost" data-i="${i}" style="height:auto;aspect-ratio:1;min-width:0;padding:0;font-size:clamp(12px,4vw,16px)">${open.has(i) ? (mines.has(i) ? "💣" : (near(i) || "·")) : "?"}</button>`).join("");
       g.querySelectorAll("button").forEach(btn => btn.onclick = () => { const i = +btn.dataset.i;
         if (over || open.has(i)) return; open.add(i);
         if (mines.has(i)) { over = 1; mines.forEach(m => open.add(m)); msg.textContent = "Boom 💥 — New game to retry."; }

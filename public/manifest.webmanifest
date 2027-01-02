@@ -133,6 +133,19 @@
           "type": "image/png"
         }
       ]
+    },
+    {
+      "name": "Nexus Messages",
+      "short_name": "Messages",
+      "description": "Text and call Nexus users",
+      "url": "/messages",
+      "icons": [
+        {
+          "src": "/favicon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ],
   "screenshots": [

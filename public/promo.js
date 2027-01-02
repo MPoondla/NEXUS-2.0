@@ -36,11 +36,12 @@
   var counters = document.querySelectorAll("[data-count]");
   function countUp(el) {
     var target = +el.dataset.count;
-    if (reduced) { el.textContent = target.toLocaleString() + "+"; return; }
+    var suffix = el.dataset.suffix != null ? el.dataset.suffix : "+";
+    if (reduced) { el.textContent = target.toLocaleString() + suffix; return; }
     var t0 = performance.now();
     (function step(t) {
       var k = Math.min(1, (t - t0) / 1300);
-      el.textContent = Math.round(target * k).toLocaleString() + (k === 1 ? "+" : "");
+      el.textContent = Math.round(target * k).toLocaleString() + (k === 1 ? suffix : "");
       if (k < 1) requestAnimationFrame(step);
     })(t0);
   }
@@ -151,6 +152,36 @@
       ps.forEach(function (p) { g.globalAlpha = 0.6; g.fillStyle = p.c;
         g.beginPath(); g.arc(p.x, (p.y + t * 0.02) % h, 1.8, 0, 7); g.fill(); });
       g.globalAlpha = 1;
+    },
+    earth: function (g, w, h, t, ps) {
+      var cx = w / 2, cy = h / 2, R = 118;
+      var grad = g.createRadialGradient(cx - 40, cy - 46, 10, cx, cy, R);
+      grad.addColorStop(0, "#7dd3fc"); grad.addColorStop(0.55, "#2563eb");
+      grad.addColorStop(1, "#0b1e4b");
+      g.fillStyle = grad; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
+      g.save(); g.beginPath(); g.arc(cx, cy, R, 0, 7); g.clip();
+      g.fillStyle = "rgba(74,222,128,.85)";
+      for (var i = 0; i < 7; i++) {
+        var lx = cx + Math.sin(t / 1600 + i * 1.9) * R * 0.72;
+        var ly = cy + Math.cos(i * 2.4) * R * 0.55;
+        g.beginPath(); g.ellipse(lx, ly, 34 - i * 2, 20 - i, i, 0, 7); g.fill();
+      }
+      g.fillStyle = "rgba(2,6,23,.55)";
+      g.beginPath(); g.ellipse(cx + R * 0.62, cy, R * 0.72, R, 0, 0, 7); g.fill();
+      g.fillStyle = "#fde68a";
+      ps.forEach(function (p, j) {
+        var nx = cx + ((p.x + t * 0.012) % (R * 1.1)) + R * 0.08;
+        if (nx < cx + R && j % 2 === 0) { g.globalAlpha = 0.9;
+          g.beginPath(); g.arc(nx, cy - R + (p.y % (R * 2)), 1.7, 0, 7); g.fill(); }
+      });
+      g.globalAlpha = 1; g.restore();
+      g.strokeStyle = "rgba(125,211,252,.8)"; g.lineWidth = 2;
+      g.beginPath(); g.ellipse(cx, cy, R * 1.45, R * 0.42, -0.32, 0, 7); g.stroke();
+      var a = t / 900;
+      g.fillStyle = "#fdd663";
+      g.beginPath(); g.arc(cx + Math.cos(a) * R * 1.45, cy + Math.sin(a) * R * 0.42 - Math.cos(a) * 18, 6, 0, 7); g.fill();
+      g.fillStyle = "#a9bedd"; g.font = "700 18px system-ui"; g.textAlign = "center";
+      g.fillText("3D Earth · night lights · live GPS", cx, h - 20);
     },
     racer: function (g, w, h, t) {
       var horizon = h * 0.42, cx = w / 2 + Math.sin(t / 900) * 46;

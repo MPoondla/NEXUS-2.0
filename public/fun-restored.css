@@ -1,13 +1,13 @@
 /* Nexus 2 fun restored — playful layer, dark theme kept */
-.nx-streak-chip{position:fixed;left:14px;bottom:14px;z-index:60;border:1px solid rgba(251,188,5,.55);background:rgba(32,33,36,.92);color:#fdd663;border-radius:999px;padding:7px 13px;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.45)}
+.nx-streak-chip{position:fixed;left:14px;bottom:14px;z-index:60;border:1px solid rgba(251,188,5,.55);background:rgba(32,33,36,.92);color:#f2c14e;border-radius:999px;padding:7px 13px;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.45)}
 .nx-streak-chip:hover{transform:translateY(-2px)}
 .nx-pixel-buddy{position:fixed;left:14px;bottom:58px;z-index:60;width:46px;height:46px;border-radius:50%;border:1px solid rgba(167,139,250,.6);background:rgba(32,33,36,.92);font-size:24px;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.45);animation:nx-pixel-bob 2.6s ease-in-out infinite}
 .nx-pixel-buddy:hover{transform:scale(1.12) rotate(-6deg)}
 @keyframes nx-pixel-bob{0%,100%{translate:0 0}50%{translate:0 -6px}}
-.nx-fun-toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:80;background:#202124;color:#e8eaed;border:1px solid rgba(251,188,5,.5);border-radius:14px;padding:12px 18px;max-width:min(92vw,560px);text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.nx-fun-toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:80;background:#10182e;color:#eef2ff;border:1px solid rgba(251,188,5,.5);border-radius:14px;padding:12px 18px;max-width:min(92vw,560px);text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.5)}
 .nx-spark{position:fixed;z-index:90;pointer-events:none;font-size:17px;animation:nx-spark-fly .9s ease-out forwards}
 @keyframes nx-spark-fly{to{transform:translate(var(--dx),var(--dy)) rotate(160deg) scale(.4);opacity:0}}
-body.konami-gold{--accent:#fbbc05}
+body.konami-gold{--accent:#d9a441}
 body.konami-gold .g-logo,body.konami-gold h1{text-shadow:0 0 22px rgba(251,188,5,.85),0 0 60px rgba(251,188,5,.4)}
 body.konami-gold .president-pill,body.konami-gold .g-btn{border-color:rgba(251,188,5,.75)!important;box-shadow:0 0 14px rgba(251,188,5,.35)}
 body.retro-mode{font-family:"Courier New",ui-monospace,monospace!important;background:#020a02!important;color:#33ff66!important}
@@ -18,7 +18,7 @@ body.pixel-doodle .g-doodle svg{image-rendering:pixelated;filter:saturate(1.7) c
 .fun-bar{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:10px auto 2px;max-width:860px}
 .fun-bar .bang-chip{font-size:14px;padding:7px 13px}
 .doodle-picker,.bg-picker{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center;margin:6px auto}
-.doodle-picker select{background:#202124;color:#e8eaed;border:1px solid #5f6368;border-radius:999px;padding:5px 10px}
+.doodle-picker select{background:#10182e;color:#eef2ff;border:1px solid #64748b;border-radius:999px;padding:5px 10px}
 .bg-swatch{width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.35);cursor:pointer;padding:0}
 .bg-swatch:hover{transform:scale(1.18)}
 .secret-strip{margin:14px auto;max-width:860px;text-align:center;border:1px dashed rgba(251,188,5,.55);border-radius:16px;padding:12px 16px;background:rgba(251,188,5,.06)}

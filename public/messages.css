@@ -245,3 +245,7 @@ body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c
   .nxmsg.thread-open .nxmsg-bottomnav{display:none}
 }
 @media(prefers-reduced-motion:reduce){.nxmsg-nav-slider{transition:none}}
+
+/* Progress autosave: unsent queued messages */
+.nxmsg-bubble.nxmsg-queued{opacity:.82}
+.nxmsg-retry{display:block;margin-top:6px;border:1px solid #ffffff88;background:#ffffff2b;color:inherit;border-radius:999px;padding:4px 10px;font-weight:700;font-size:12px;cursor:pointer}

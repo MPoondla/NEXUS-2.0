@@ -20,8 +20,38 @@
     } catch (e) {}
   }
   var pageFeature = { "/": "home", "/flagship": "flagship", "/playground": "playground", "/reality": "reality",
-    "/store": "store", "/why": "why", "/game": "game", "/thoughtmap": "thoughtmap" }[location.pathname];
+    "/store": "store", "/why": "why", "/game": "game", "/thoughtmap": "thoughtmap", "/stocks": "stocks" }[location.pathname];
   if (pageFeature) beacon(pageFeature);
+
+  /* sessionStorage can throw (private mode, blocked storage) — never fatal */
+  function sessionGet(key) {
+    try { return window.sessionStorage.getItem(key); } catch (e) { return null; }
+  }
+  function sessionSet(key, value) {
+    try { window.sessionStorage.setItem(key, value); } catch (e) {}
+  }
+
+  /* Service worker for shared pages that don't register it themselves
+     (the homepage also registers /sw.js; the browser dedupes the same
+     registration, and we skip if one already exists for this scope). */
+  (function registerServiceWorker() {
+    try {
+      if (!("serviceWorker" in navigator)) return;
+      if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
+      var register = function () {
+        try {
+          var done = function () { navigator.serviceWorker.register("/sw.js").catch(function () {}); };
+          if (navigator.serviceWorker.getRegistration) {
+            navigator.serviceWorker.getRegistration("/").then(function (reg) {
+              if (!reg) done();
+            }).catch(done);
+          } else done();
+        } catch (e) {}
+      };
+      if (document.readyState === "complete") register();
+      else window.addEventListener("load", register);
+    } catch (e) {}
+  })();
 
   function inviteLink() { return location.origin + "/?ref=invite"; }
   var shareText = "Nexus — web search, Nexus AI, media, stocks and tools. Guest access, no account needed:";
@@ -155,11 +185,11 @@
     if (existing) {
       var x = existing.querySelector(".nx-launch-x");
       if (x) x.addEventListener("click", function () {
-        sessionStorage.setItem("nx-launch-banner-dismissed", "1"); existing.remove();
+        sessionSet("nx-launch-banner-dismissed", "1"); existing.remove();
       });
       return;
     }
-    if (sessionStorage.getItem("nx-launch-banner-dismissed")) return;
+    if (sessionGet("nx-launch-banner-dismissed")) return;
     var invited = /[?&]ref=invite\b/.test(location.search);
     var bar = document.createElement("div");
     bar.className = "nx-launch-banner";
@@ -168,7 +198,7 @@
       '<a href="/why">Why Nexus?</a><a href="/signin">Sign in</a>' +
       '<button type="button" class="nx-launch-x" aria-label="Dismiss">×</button>';
     bar.querySelector(".nx-launch-x").addEventListener("click", function () {
-      sessionStorage.setItem("nx-launch-banner-dismissed", "1"); bar.remove();
+      sessionSet("nx-launch-banner-dismissed", "1"); bar.remove();
     });
     document.body.insertBefore(bar, document.body.firstChild);
   }

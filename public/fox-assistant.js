@@ -93,7 +93,9 @@
   renderAvatar();
 
   /* Per-account key once identity is known; guests keep the browser key. */
-  fetch("/api/me").then(function (r) { return r.json(); }).then(function (me) {
+  var isGuest = null; /* null = unknown yet */
+  var mePromise = fetch("/api/me").then(function (r) { return r.json(); }).then(function (me) {
+    isGuest = !me || !!me.guest || !me.name;
     if (me && !me.guest && me.name) {
       storageKey = "nexus2-fox-avatar:" + String(me.name).toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
       try {
@@ -101,7 +103,7 @@
         if (saved) { state = saved; renderAvatar(); }
       } catch (e) {}
     }
-  }).catch(function () {});
+  }).catch(function () { isGuest = true; });
 
   var history = [];
   function setOpen(open) {
@@ -148,13 +150,16 @@
     input.value = "";
     addMsg(text, "user");
     history.push({ role: "user", content: text });
-    var out = addMsg("Thinking…", "ai"), acc = "";
-    try {
-      var prefs = {};
-      try { prefs = JSON.parse(localStorage.getItem("nexus2-ai-prefs") || "{}") || {}; } catch (err) {}
-      var selectedModel = /^(gemini|openai|groq):.+/.test(String(prefs.model || "")) ? String(prefs.model) : "";
+    var out = addMsg("Thinking\u2026", "ai");
+    try { await mePromise; } catch (err) {}
+    var prefs = {};
+    try { prefs = JSON.parse(localStorage.getItem("nexus2-ai-prefs") || "{}") || {}; } catch (err) {}
+    /* Guests stay on Default and never overwrite a signed-in saved model. */
+    var selectedModel = !isGuest && /^(gemini|openai|muse|groq):.+/.test(String(prefs.model || "")) ? String(prefs.model) : "";
+    async function attempt(model) {
+      var acc = "", streamError = "";
       var r = await fetch("/api/ai", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: history.slice(-20), ...(selectedModel ? { model: selectedModel } : {}) }) });
+        body: JSON.stringify({ messages: history.slice(-20), ...(model ? { model: model } : {}) }) });
       if (!r.ok) { var d = await r.json().catch(function () { return {}; }); throw new Error(d.error || "Nexus AI could not answer."); }
       var reader = r.body.getReader(), dec = new TextDecoder(), buf = "";
       for (;;) {
@@ -162,13 +167,39 @@
         buf += dec.decode(part.value, { stream: true });
         var lines = buf.split("\n"); buf = lines.pop() || "";
         lines.forEach(function (line) {
-          try { var o = JSON.parse(line); if (o.content) { acc += o.content; out.textContent = acc; } if (o.error) out.textContent = o.error; } catch (err) {}
+          try { var o = JSON.parse(line); if (o.content) { acc += o.content; out.textContent = acc; } if (o.error) streamError = o.error; } catch (err) {}
         });
         panel.querySelector("#foxMessages").scrollTop = 1e9;
       }
+      if (streamError && !acc) throw new Error(streamError);
+      return acc;
+    }
+    try {
+      var acc;
+      try {
+        acc = await attempt(selectedModel);
+      } catch (modelErr) {
+        if (!selectedModel) throw modelErr;
+        /* Stale/unavailable saved model: clear it from prefs (keeping the rest)
+           and retry exactly once on Default. */
+        try {
+          var fresh = JSON.parse(localStorage.getItem("nexus2-ai-prefs") || "{}") || {};
+          delete fresh.model;
+          localStorage.setItem("nexus2-ai-prefs", JSON.stringify(fresh));
+        } catch (err) {}
+        out.textContent = "That saved model is unavailable \u2014 retrying on Default\u2026";
+        acc = await attempt("");
+      }
       if (acc) { history.push({ role: "assistant", content: acc }); speak(acc); }
-      else if (out.textContent === "Thinking…") out.textContent = "No answer returned. Try again.";
-    } catch (err) { out.textContent = err.message; }
+      else {
+        out.textContent = "No answer returned. Try again.";
+        if (history.length && history[history.length - 1].role === "user") history.pop();
+      }
+    } catch (err) {
+      out.textContent = err.message;
+      /* No dangling user turn: a failed exchange must not poison the next one. */
+      if (history.length && history[history.length - 1].role === "user") history.pop();
+    }
   });
 
   panel.querySelector("#foxVoiceBtn").addEventListener("click", function () {

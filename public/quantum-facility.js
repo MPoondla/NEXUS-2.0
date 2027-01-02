@@ -9,7 +9,11 @@
     F.push({
       id: "facility-" + id, icon: icon, name: name, desc: desc, cat: "🏭 Facility World", v3: true,
       mount: function (el) {
-        el.innerHTML = '<p style="line-height:1.6">' + esc(desc) + '</p><p><a class="fs-btn" style="display:inline-block;text-decoration:none" href="/#nexusFacility">Open Facility World →</a></p>' +
+        var deep = /car|drive|silver|drift|chase|lights-horn|touch-vehicles/.test(id) ? "?facility=car"
+          : /rocket|launch|orbit|moon|mars|rover/.test(id) ? "?facility=rocket"
+          : /house|decorate|visit|invite|gift/.test(id) ? "?facility=house"
+          : /circuit|grandstand|racer|spectate|join-race|start-lights|lap|leaderboard|track|grand-prix/.test(id) ? "?facility=track" : "";
+        el.innerHTML = '<p style="line-height:1.6">' + esc(desc) + '</p><p><a class="fs-btn" style="display:inline-block;text-decoration:none" href="/' + deep + '#nexusFacility">Open Facility World →</a></p>' +
           '<p style="opacity:.8">Tap a person → 👁️ Go first-person, then walk to it and press E (or tap the prompt).</p>';
       }
     });
@@ -27,10 +31,10 @@
   entry("enter-buildings", "🏢", "Enter Facility Buildings", "Open doors with E, walk inside every building.");
   entry("interior-computers", "🖥️", "Interior Computers & Desks", "Rows of desks/monitors inside; E opens a working terminal overlay.");
   entry("ram-racks", "🗄️", "RAM Server Racks", "Blinking LED racks labeled 128–384GB RAM (simulated stats, honestly labeled).");
-  entry("terminal-search-ai", "✦", "Computer Terminal: Search + Nexus AI", "In-world terminal with real Nexus search (new window) and Nexus AI chat.");
+  entry("terminal-search-ai", "✦", "Computer Terminal: Search + Nexus AI", "In-world terminal with real Nexus search (same tab, like Google/Bing) and Nexus AI chat.");
   entry("terminal-monitor", "📊", "Computer System Monitor", "Live simulated CPU/RAM/rack telemetry — never reads your real device.");
   entry("touch-vehicles", "📱", "Touch Vehicle Controls", "Joystick + pedals + prompt buttons for car, drone, rocket and interiors on mobile.");
-  entry("minimap-vehicles", "🗺️", "Minimap Vehicle Markers", "Cars, drone, rocket and doors marked on the first-person minimap.");
+  entry("minimap-vehicles", "🗺️", "Minimap Vehicle Markers", "Cars, drone, rocket and building doors marked on the first-person minimap.");
   entry("rocket-pad", "🚀", "Rocket Pad — GO TO SPACE", "West pad: E enter rocket, SPACE/tap Launch.");
   entry("launch-countdown", "⏱️", "Launch Countdown & Liftoff", "3-2-1 countdown, flame, shake, Earth receding (simulation).");
   entry("orbit-earth", "🛰️", "Orbit Earth", "Orbit HUD: altitude, speed, fuel (simulated). Choose Moon or Mars.");

@@ -62,6 +62,7 @@
     ["search","Search","Search the web","Essentials","#2f7df6","#38c6d8","search","search","web find"],
     ["messages","Messages","Chat · text & call","Essentials","#12a150","#2f7df6","chat","frame:/messages","chat text call facetime"],
     ["ai","Nexus AI","Ask anything","Essentials","#6d4bd8","#38c6d8","spark","ai","gemini assistant"],
+    ["nexusagent","Nexus Agent","Agent projects & tasks","Essentials","#141a3c","#6d4bd8","blocks","mini","agent tasks code workspace"],
     ["maps","Maps","Places & routes","Essentials","#12a150","#37c978","map","maps","directions gps"],
     ["earth","Earth","3D globe","Essentials","#2563eb","#0e9f8a","earth","earth","globe satellite"],
     ["media","Watch","Video & music","Essentials","#ff4d6d","#6d4bd8","play","section:media","youtube video"],
@@ -90,6 +91,7 @@
     ["code","Code","Scripts & API","Create & work","#334155","#6d4bd8","code","mini","apps script developers api"],
     ["appbuilder","App Builder","Build mini apps","Create & work","#7c3aed","#2563eb","blocks","mini","appsheet no code"],
     ["store","Play Store","Free Nexus apps","Media & life","#0e9f8a","#38c6d8","store","mini","play apps store"],
+    ["throttle","Nexus Throttle","Highway traffic game","Media & life","#141a3c","#ff4d6d","play","mini","game racing motorcycle police chase"],
     ["music","Music","Songs & playlists","Media & life","#ff4d6d","#7c3aed","music","mini","youtube music"],
     ["tv","TV","Shows & live","Media & life","#141a3c","#2563eb","tv","mini","youtube tv shows"],
     ["shopping","Shopping","Compare & find","Media & life","#2563eb","#0e9f8a","bag","mini","shop products"],
@@ -800,17 +802,17 @@
     bindOpen(body);
   }
   function buildExtensions(body, app) {
-    var prefs = load("extensions", { holiday:true, cursor:true, compact:false });
+    var prefs = load("extensions", { holiday:true, doodle:true, compact:false });
     body.innerHTML = shell(app, "Nexus themes and add-on preferences for this browser.",
       '<div class="nx-mini-list">' +
       [["holiday","Holiday theme","Auto holiday colors and doodle"],
-       ["cursor","Cursor effects","Holiday cursor trail"],
+       ["doodle","Holiday doodle","Auto holiday doodle by date"],
        ["compact","Compact launcher","Smaller app tiles"]].map(function (r) {
         return '<label class="nx-mini-row"><div><strong>' + r[1] + "</strong><span>" + r[2] +
           '</span></div><input type="checkbox" data-pref="' + r[0] + '"' +
           (prefs[r[0]] ? " checked" : "") + "></label>";
       }).join("") + "</div>" +
-      '<p class="nx-mini-note">Compact launcher applies now; holiday/cursor preferences are saved for Nexus theme code.</p>');
+      '<p class="nx-mini-note">Compact launcher applies now; holiday/doodle preferences are saved for Nexus theme code.</p>');
     body.querySelectorAll("[data-pref]").forEach(function (box) {
       box.addEventListener("change", function () {
         prefs[box.dataset.pref] = box.checked;

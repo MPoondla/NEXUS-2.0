@@ -7,11 +7,46 @@
   const setStore = (k, v) => { try { localStorage.setItem("galaxy-" + k, JSON.stringify(v)); } catch {} };
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const money = (n) => "$" + Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2, minimumFractionDigits: 2 });
-  function panel(title, html) { if (window.Mega && Mega.modal) return Mega.modal(title, html); alert(title); return document.body; }
+  let galaxyOverlay = null;
+  function panel(title, html) {
+    if (window.Mega && Mega.modal) {
+      const b = Mega.modal(title, html);
+      if (b && b.querySelector) return b;
+    }
+    /* Fallback (no Mega modal): own overlay so callers always get a real
+       element to query — never document.body / null. */
+    if (galaxyOverlay) galaxyOverlay.remove();
+    galaxyOverlay = document.createElement("div");
+    galaxyOverlay.className = "galaxy-overlay";
+    galaxyOverlay.setAttribute("style", "position:fixed;inset:0;z-index:9999;background:rgba(4,10,20,.72);display:flex;align-items:center;justify-content:center;padding:14px;box-sizing:border-box");
+    galaxyOverlay.innerHTML = `<div role="dialog" aria-label="${esc(title)}" style="background:#121f31;color:#f1f6ff;border:1px solid #2b4a73;border-radius:16px;max-width:640px;width:100%;max-height:88vh;overflow:auto;padding:16px;box-sizing:border-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px"><h3 style="margin:0">${esc(title)}</h3>
+      <button type="button" data-galaxy-close aria-label="Close" style="cursor:pointer;font:inherit;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.4);border-radius:50%;width:34px;height:34px">✕</button></div>
+      <div class="galaxy-body">${html || ""}</div></div>`;
+    document.body.appendChild(galaxyOverlay);
+    const close = galaxyOverlay.querySelector("[data-galaxy-close]");
+    if (close) close.onclick = () => { galaxyOverlay.remove(); galaxyOverlay = null; };
+    galaxyOverlay.addEventListener("click", (e) => { if (e.target === galaxyOverlay) { galaxyOverlay.remove(); galaxyOverlay = null; } });
+    return galaxyOverlay.querySelector(".galaxy-body");
+  }
+  function galaxyToast(msg) { if (window.Mega && Mega.toast) Mega.toast(msg); }
   const TOOLS = [];
   const tool = (cat, label, fn) => TOOLS.push({ cat, label, fn });
   const out = (b, html) => { const o = $g(".galaxy-out", b); if (o) o.innerHTML = html; };
-  function copyBtn(b, get) { const c = $g("[data-copy]", b); if (c) c.onclick = () => { navigator.clipboard?.writeText(get()); if (window.Mega) Mega.toast("Copied"); }; }
+  function copyBtn(b, get) {
+    const c = $g("[data-copy]", b);
+    if (!c) return;
+    c.onclick = () => {
+      const text = String(get() ?? "");
+      if (!navigator.clipboard || !navigator.clipboard.writeText) {
+        galaxyToast("Copy unavailable in this browser — select the result and copy it manually.");
+        return;
+      }
+      navigator.clipboard.writeText(text)
+        .then(() => galaxyToast("Copied"))
+        .catch(() => galaxyToast("Copy failed — select the result and copy it manually."));
+    };
+  }
 
   /* factories */
   const textT = (cat, label, ph, fn, extra) => tool(cat, label, () => {
@@ -37,7 +72,7 @@
   const listT = (cat, label, key, ph) => tool(cat, label, () => {
     const b = panel(label, `<div class="galaxy-row"><input id="gAdd" placeholder="${esc(ph)}"><button class="btn" id="gAddBtn">Add</button></div><div class="galaxy-out" id="gList"></div>`);
     const render = () => { const items = store(key, []);
-      $g("#gList", b).innerHTML = items.map((it, i) => `<label class="galaxy-check"><input type="checkbox" data-i="${i}" ${it.done ? "checked" : ""}> <span style="${it.done ? "text-decoration:line-through;opacity:.6" : ""}">${esc(it.text)}</span> <button class="btn ghost" data-del="${i}"></button></label>`).join("") || "Nothing yet — add your first item."; };
+      $g("#gList", b).innerHTML = items.map((it, i) => `<label class="galaxy-check"><input type="checkbox" data-i="${i}" ${it.done ? "checked" : ""}> <span style="${it.done ? "text-decoration:line-through;opacity:.6" : ""}">${esc(it.text)}</span> <button class="btn ghost" data-del="${i}" aria-label="Delete item">✕</button></label>`).join("") || "Nothing yet — add your first item."; };
     $g("#gAddBtn", b).onclick = () => { const t = $g("#gAdd", b).value.trim(); if (!t) return;
       const items = store(key, []); items.unshift({ text: t, done: false }); setStore(key, items.slice(0, 300)); $g("#gAdd", b).value = ""; render(); };
     $g("#gList", b).addEventListener("click", (e) => { const items = store(key, []);
@@ -444,24 +479,25 @@
     const body = panel("Nexus Galaxy — 99 new updates",
       `<input id="galaxyQ" placeholder="Filter tools…" style="width:100%;margin-bottom:6px"><div class="galaxy-grid" id="galaxyGrid"></div>`);
     const render = (q) => { let lastCat = "";
-      $g("#galaxyGrid", body).innerHTML = TOOLS.filter((t) => !q || t.label.toLowerCase().includes(q.toLowerCase()))
+      const grid = $g("#galaxyGrid", body); if (!grid) return;
+      grid.innerHTML = TOOLS.filter((t) => !q || t.label.toLowerCase().includes(q.toLowerCase()))
         .map((t) => { const head = t.cat !== lastCat ? `<div class="galaxy-cat">${esc(t.cat)}</div>` : ""; lastCat = t.cat;
           return head + `<button class="galaxy-tool" data-galaxy="${esc(t.label)}">${esc(t.label)}</button>`; }).join("") || "<p class='muted'>No tools match.</p>"; };
     render("");
-    $g("#galaxyQ", body).addEventListener("input", (e) => render(e.target.value));
+    const gq = $g("#galaxyQ", body); if (gq) gq.addEventListener("input", (e) => render(e.target.value));
     body.addEventListener("click", (e) => { const btn = e.target.closest("[data-galaxy]");
       if (btn) { const t = TOOLS.find((x) => x.label === btn.dataset.galaxy); if (t) t.fn(); } });
   }
   window.Galaxy = { open: openGalaxy, tools: TOOLS, count: TOOLS.length };
   const toolbar = document.querySelector(".nx-toolbar");
   if (toolbar) { const btn = document.createElement("button");
-    btn.type = "button"; btn.className = "g-btn"; btn.id = "galaxyBtn"; btn.textContent = "More tools";
+    btn.type = "button"; btn.className = "g-btn"; btn.id = "galaxyBtn"; btn.textContent = "🌌 Galaxy tools";
     btn.onclick = openGalaxy; toolbar.appendChild(btn); }
   if (window.Mega && Mega.registerCommand) {
-    Mega.registerCommand("More tools", openGalaxy);
+    Mega.registerCommand("Galaxy tools", openGalaxy);
     TOOLS.forEach((t) => Mega.registerCommand(t.label, t.fn));
   } else if (typeof COMMANDS !== "undefined") {
-    COMMANDS.push(["More tools", openGalaxy]);
+    COMMANDS.push(["Galaxy tools", openGalaxy]);
     TOOLS.forEach((t) => COMMANDS.push([t.label, t.fn]));
   }
 })();
