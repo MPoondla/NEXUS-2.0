@@ -1791,6 +1791,14 @@
   let lastRestartAskAt = 0;
   let connectTimer = null, connectNudgeTimer = null, connectNudge2Timer = null, connectNudge3Timer = null;
   let connectStartedAt = 0, connectStage = "", localCand = { host: 0, srflx: 0, relay: 0 }, remoteCandCount = 0;
+  // Generation + busy guards: an async accept/start that finishes after
+  // the user (or the other side) ended the call must not resurrect it,
+  // and a double-tap on Accept must not build two peer connections
+  // (the second answer used to throw on the caller and trigger an
+  // ICE-restart loop that ended the just-answered call).
+  let callGeneration = 0, acceptBusy = false, startBusy = false;
+  let callAnswered = false, lastRemoteIceAt = 0, lastIceRestartAt = 0;
+  let connectArmedFor = null;
   function trackLocalCandidate(cand) {
     try {
       const s = String(cand?.candidate || cand || "");
@@ -1807,7 +1815,7 @@
     callStatus("Connecting\u2026 " + secs + "s" +
       (connectStage ? " \u00b7 " + connectStage : " \u00b7 checking the fastest route") +
       (remoteCandCount ? " \u00b7 other side found" : ""));
-    if (secs >= 10) callEls.retry.hidden = !lastCall;
+    if (secs >= 15) callEls.retry.hidden = !lastCall;
   }
   let disconnectTimer = null;
   let qualityTimer = null, qualityTier = 2, qualityGoodStreak = 0;
@@ -1862,6 +1870,7 @@
     callStatus(status);
   }
   function clearConnectTimers() {
+    connectArmedFor = null;
     clearInterval(connectTimer?._tick);
     clearTimeout(connectTimer); connectTimer = null;
     clearTimeout(connectNudgeTimer); connectNudgeTimer = null;
@@ -1915,12 +1924,23 @@
   // ICE restart with a small budget (3 tries) instead of one-shot, so a
   // transient long-distance drop can recover; caller re-offers to avoid
   // glare, callee asks the caller (throttled).
-  async function iceRestart(reason) {
+  async function iceRestart(reason, force = false) {
     if (!pc || pc.connectionState === "connected" ||
         pc.connectionState === "closed") return false;
+    const now = Date.now();
+    // Never restart ICE while the route is actively being checked and
+    // the other side's candidates are still arriving: a restart changes
+    // the ICE credentials and throws away checks that were about to
+    // succeed, which is how answered calls kept dying while
+    // "connecting". Only restart on failure, disconnect, or a genuine
+    // stall (no remote candidates / no progress).
+    if (!force && pc.connectionState === "connecting" &&
+        pc.iceConnectionState === "checking" && remoteCandCount > 0 &&
+        now - lastRemoteIceAt < 12000) return false;
+    if (now - lastIceRestartAt < (force ? 3000 : 8000)) return false;
     if (callRole === "callee") {
-      if (Date.now() - lastRestartAskAt < 5000) return false;
-      lastRestartAskAt = Date.now();
+      if (now - lastRestartAskAt < 8000) return false;
+      lastRestartAskAt = now; lastIceRestartAt = now;
       connectStage = "asking other side to retry"; connectingStatus();
       signal("accept", { iceRestart: true }).catch(() => {});
       return true;
@@ -1931,6 +1951,7 @@
       return true;
     }
     iceRestartAttempts++;
+    lastIceRestartAt = Date.now();
     try {
       connectStage = "retrying route " + iceRestartAttempts; connectingStatus();
       preferCodecs(pc);
@@ -1941,29 +1962,37 @@
       return true;
     } catch { return false; }
   }
-  // Watchdog: "Connecting…" must never hang forever. Nudge with ICE
-  // restarts at 8s and 20s (long routes get time), fail honestly at 35s.
+  // Watchdog: "Connecting…" must never hang forever, but an answered
+  // call must not be killed while its route is still being checked.
+  // Nudges only fire on a genuine stall (iceRestart itself refuses to
+  // restart a checking route with fresh candidates); an answered call
+  // gets a full minute before failing honestly.
   function armConnectTimeout() {
+    if (!pc || connectArmedFor === pc) return; // answer+accept must not re-arm/reset
     clearConnectTimers();
+    connectArmedFor = pc;
     connectStartedAt = Date.now(); connectStage = "";
     connectingStatus();
     const tick = setInterval(connectingStatus, 1000);
     const nudge = () => {
       if (pc && pc.connectionState !== "connected" && !callStarted) iceRestart();
     };
-    connectNudgeTimer = setTimeout(nudge, 5000);
-    connectNudge2Timer = setTimeout(nudge, 12000);
-    connectNudge3Timer = setTimeout(nudge, 18000);
+    connectNudgeTimer = setTimeout(nudge, 12000);
+    connectNudge2Timer = setTimeout(nudge, 30000);
+    connectNudge3Timer = setTimeout(nudge, 45000);
     connectTimer = setTimeout(() => {
       clearInterval(tick);
       if (pc && pc.connectionState !== "connected" && !callStarted)
         failCall("Could not connect. One network may block peer-to-peer calls " +
           "(STUN only unless a TURN relay is configured). Tap Retry, try Wi-Fi, or text instead.");
-    }, 25000);
+    }, 60000);
     connectTimer._tick = tick;
   }
   function teardownCall(notify, keepBox) {
     if (notify && callPeer && callId) signal("end", {}).catch(() => {});
+    callGeneration++; // invalidate any in-flight start/accept
+    acceptBusy = false; startBusy = false;
+    callAnswered = false; lastRemoteIceAt = 0; lastIceRestartAt = 0;
     clearInterval(callTimer); callTimer = null; callStarted = 0;
     clearTimeout(noAnswerTimer); noAnswerTimer = null;
     clearTimeout(incomingTimer); incomingTimer = null;
@@ -2171,6 +2200,7 @@
       }
       const track = camStream.getVideoTracks()[0];
       if (!track) throw new Error("No camera track was returned by this device.");
+      if (activeCallStream() !== stream) { track.stop(); return; } // call ended meanwhile
       for (const old of stream.getVideoTracks()) { stream.removeTrack(old); old.stop(); }
       stream.addTrack(track);
       track.addEventListener("ended", () => {
@@ -2199,15 +2229,20 @@
   }
   function newPeerConnection() {
     connectStartedAt = Date.now(); connectStage = "";
-    pc = new RTCPeerConnection(RTC_CONFIG);
-    pc.onicecandidate = (e) => {
+    const conn = new RTCPeerConnection(RTC_CONFIG);
+    pc = conn;
+    // Every handler checks identity: events from a torn-down peer
+    // connection must never act on (or end) the next call.
+    conn.onicecandidate = (e) => {
+      if (pc !== conn) return;
       trackLocalCandidate(e.candidate);
       if (!callPeer) return;
       signalTo(callPeer.username, "ice",
         { candidate: e.candidate || null, ...(e.candidate ? {} : { end: true }) },
         { noAck: true }).catch(() => {});
     };
-    pc.ontrack = (e) => {
+    conn.ontrack = (e) => {
+      if (pc !== conn) return;
       const stream = e.streams[0] || callEls.remote.srcObject || new MediaStream();
       if (e.track && !stream.getTracks().includes(e.track)) stream.addTrack(e.track);
       callEls.remote.srcObject = stream;
@@ -2218,11 +2253,14 @@
         e.track.onmute = () => {};
       }
     };
-    pc.onconnectionstatechange = () => {
-      if (!pc) return;
-      if (pc.connectionState === "connected") {
+    conn.onconnectionstatechange = () => {
+      if (pc !== conn) return;
+      if (conn.connectionState === "connected") {
         clearConnectTimers();
-        iceRestartAttempts = 0;
+        clearTimeout(noAnswerTimer); noAnswerTimer = null;
+        clearTimeout(incomingTimer); incomingTimer = null;
+        callAnswered = true;
+        iceRestartAttempts = 0; lastIceRestartAt = 0;
         startQualityMonitor();
         callEls.box.classList.add("is-connected"); // card shrinks to bottom, video visible
         callEls.retry.hidden = true;
@@ -2235,36 +2273,43 @@
             (callQualityLabel ? " · " + callQualityLabel : ""));
         }, 1000);
         callStatus("Connected");
-      } else if (pc.connectionState === "connecting") {
+      } else if (conn.connectionState === "connecting") {
         if (!callStarted) connectingStatus();
-      } else if (pc.connectionState === "disconnected") {
-        callStatus("Connection interrupted — trying to reconnect…");
+      } else if (conn.connectionState === "disconnected") {
+        // Brief disconnects (Wi-Fi/cellular handover) usually heal on
+        // their own; give it time and never end a talking call for one.
+        callStatus(callStarted ? "Connection interrupted — reconnecting…" :
+          "Connection interrupted — trying to reconnect…");
         clearTimeout(disconnectTimer);
         disconnectTimer = setTimeout(() => {
-          if (pc && pc.connectionState === "disconnected") iceRestart();
-        }, 4000);
-      } else if (pc.connectionState === "failed") {
+          if (pc === conn && conn.connectionState === "disconnected")
+            iceRestart("disconnected", true);
+        }, 6000);
+      } else if (conn.connectionState === "failed") {
         if (iceRestartAttempts < 4)
-          iceRestart("retrying");
+          iceRestart("retrying", true);
         else failCall("Could not connect directly. One network may block peer-to-peer calls " +
           "(STUN only unless a TURN relay is configured). Tap Retry, try Wi-Fi, or text instead.");
       }
     };
-    pc.oniceconnectionstatechange = () => {
-      if (!pc) return;
-      if (pc.iceConnectionState === "checking" && !callStarted)
+    conn.oniceconnectionstatechange = () => {
+      if (pc !== conn) return;
+      if (conn.iceConnectionState === "checking" && !callStarted)
         connectingStatus();
-      else if (["connected", "completed"].includes(pc.iceConnectionState)) clearConnectTimers();
-      else if (pc.iceConnectionState === "failed") iceRestart();
+      else if (["connected", "completed"].includes(conn.iceConnectionState)) clearConnectTimers();
+      else if (conn.iceConnectionState === "failed") iceRestart("ice-failed", true);
     };
-    return pc;
+    return conn;
   }
   async function startCall(video, target = peer) {
     if (!target) { toast("Open a conversation first, then call."); return; }
     if (blocked && target === peer) { toast("You blocked this person. Unblock them to call."); return; }
     if (me && target.id === me.id) { toast("You cannot call yourself. Pick another Nexus user."); return; }
-    if (pc || incoming || gc) { toast("Already in a call"); return; }
-    callPeer = target; callVideo = video; callRole = "caller";
+    if (pc || incoming || gc || startBusy || acceptBusy) { toast("Already in a call"); return; }
+    startBusy = true;
+    const gen = callGeneration;
+    const stale = () => gen !== callGeneration;
+    callPeer = target; callVideo = video; callRole = "caller"; callAnswered = false;
     lastCall = { peer: target, video };
     logCall({ name: target.displayName || target.username, username: target.username,
       video, dir: "outgoing", at: Date.now() });
@@ -2274,8 +2319,10 @@
     showCall(callPeer, video ? "Starting video call…" : "Starting voice call…");
     try {
       const configReady = rtcConfigSoon(); // parallel, capped wait
-      localStream = await getMedia(video);
+      const stream = await getMedia(video);
       await configReady;
+      if (stale()) { stream.getTracks().forEach((t) => t.stop()); return; }
+      localStream = stream;
       video = callVideo; // getMedia may have fallen back to voice-only
       callEls.local.srcObject = localStream;
       callEls.local.hidden = !video;
@@ -2291,44 +2338,60 @@
       // callee merges ring+offer for the same callId either way.
       const ringPromise = signal("ring", {}).catch(() => ({ online: false }));
       const offer = tuneOpusSdp(await pc.createOffer());
+      if (stale() || !pc) return;
       await pc.setLocalDescription(offer);
+      if (stale()) return;
       await signal("offer", { sdp: offer }); // ICE trickles right behind it
       ringPromise.then((ring) => {
-        if (pc && !callStarted)
+        if (!stale() && pc && !callStarted && !callAnswered)
           callStatus(ring.online ? "Ringing…" :
             "Calling… (they look offline; they will see it if they open Nexus soon)");
       });
       clearTimeout(noAnswerTimer);
       noAnswerTimer = setTimeout(() => {
-        if (pc && pc.connectionState !== "connected" && !callStarted)
+        // Answered (accept/answer seen) is not "no answer": the connect
+        // watchdog owns that case and gives the route real time.
+        if (!stale() && pc && pc.connectionState !== "connected" &&
+            !callStarted && !callAnswered)
           failCall("No answer. They may be offline or have Nexus closed. Tap Retry to call again.");
       }, 60000);
     } catch (err) {
-      toast(err.message);
-      endCall(true);
+      if (!stale()) { toast(err.message); endCall(true); }
+    } finally {
+      if (!stale()) startBusy = false;
     }
   }
   async function acceptCall() {
-    if (!incoming) return;
+    if (!incoming || acceptBusy || pc) return; // double-tap must not double-answer
+    acceptBusy = true;
+    const gen = callGeneration;
+    const stale = () => gen !== callGeneration;
     clearTimeout(incomingTimer); incomingTimer = null;
     const from = incoming.from;
     callPeer = from; callVideo = !!incoming.video; callRole = "callee";
+    callAnswered = true;
+    // Tell the caller NOW that it was answered (before mic permission /
+    // SDP), so their no-answer timer can never end an answered call.
+    signal("accept", { answered: true }).catch(() => {});
     lastCall = { peer: from, video: callVideo };
     callEls.accept.hidden = true;
     showCall(from, "Connecting…");
     try {
       // Ring and offer are separate signals; if the user tapped Accept
       // on the ring, wait briefly for the offer instead of erroring.
-      for (let i = 0; i < 50 && incoming && !incoming.offer; i++) {
+      for (let i = 0; i < 50 && !stale() && incoming && !incoming.offer; i++) {
         callStatus("Connecting… waiting for call details");
         await new Promise((r) => setTimeout(r, 200));
       }
+      if (stale()) return; // caller hung up while accepting: stay ended
       if (!incoming?.offer)
         throw new Error("Call details never arrived. Ask them to call again.");
       const offer = incoming.offer;
       const configReady = rtcConfigSoon(); // parallel, capped wait
-      localStream = await getMedia(callVideo);
+      const stream = await getMedia(callVideo);
       await configReady;
+      if (stale()) { stream.getTracks().forEach((t) => t.stop()); return; }
+      localStream = stream;
       callEls.local.srcObject = localStream;
       callEls.local.hidden = !callVideo;
       callEls.local.play?.().catch(() => {});
@@ -2342,23 +2405,34 @@
       preferCodecs(pc);
       tuneSenders(pc, startTier()).catch(() => {});
       const answer = tuneOpusSdp(await pc.createAnswer());
+      if (stale() || !pc) return;
       await pc.setLocalDescription(answer);
+      if (stale()) return;
       await signal("answer", { sdp: answer }); // ICE trickles right behind it
+      if (stale()) return;
       incoming = null;
       connectingStatus();
       armConnectTimeout(); // never hang on Connecting… forever
     } catch (err) {
-      toast(err.message);
-      signal("reject", {}).catch(() => {});
-      endCall(false);
+      if (!stale()) {
+        toast(err.message);
+        signal("reject", {}).catch(() => {});
+        endCall(false);
+      }
+    } finally {
+      if (!stale()) acceptBusy = false;
     }
   }
   function endCall(notify) { teardownCall(notify, false); }
   async function onCallSignal(sig) {
     if (!sig || seenSignals.has(sig.id)) return;
-    if (sig.payload?.groupCall) { seenSignals.add(sig.id); return onGroupCallSignal(sig); }
+    // Advance the poll watermark on every live signal too, so a later
+    // WS drop + polling fallback cannot replay this call's ring/offer/
+    // end signals and kill the connected call.
+    if (sig.at) lastSignal = Math.max(lastSignal, sig.at);
     seenSignals.add(sig.id);
-    if (seenSignals.size > 500) seenSignals.clear();
+    while (seenSignals.size > 800) seenSignals.delete(seenSignals.values().next().value);
+    if (sig.payload?.groupCall) return onGroupCallSignal(sig);
     const from = sig.from;
     if (!from) return;
     const sameCall = callId && sig.callId && sig.callId === callId &&
@@ -2375,6 +2449,12 @@
         return;
       }
       if (sameCall && pc && sig.type === "offer" && sig.payload?.sdp) {
+        // A replayed copy of the ORIGINAL offer (WS/SSE/poll overlap)
+        // must be ignored: re-answering it throws on the caller and
+        // used to trigger a restart loop that ended answered calls.
+        // Only flagged ICE-restart / camera re-offers renegotiate.
+        if (!sig.payload.iceRestart && !sig.payload.renegotiate) return;
+        if (pc.remoteDescription?.sdp === sig.payload.sdp.sdp) return;
         // ICE-restart / camera renegotiation re-offer: answer it again.
         try {
           if (pc.signalingState !== "stable") {
@@ -2407,14 +2487,18 @@
       callEls.accept.hidden = false;
       showCall(from, sig.video ? "Incoming video call…" : "Incoming voice call…");
       clearTimeout(incomingTimer);
+      const incId = sig.callId;
       incomingTimer = setTimeout(() => {
-        if (incoming && !pc) { toast("Missed call from " + (from.displayName || from.username)); endCall(false); }
+        if (incoming?.callId === incId && !pc && !acceptBusy) {
+          toast("Missed call from " + (from.displayName || from.username)); endCall(false);
+        }
       }, 60000);
       return;
     }
 
     if (sig.type === "ice" && (sig.payload?.candidate || sig.payload?.end)) {
-      if (sig.payload.candidate) { remoteCandCount++; if (pc && !callStarted) connectingStatus(); }
+      if (sig.payload.candidate) { remoteCandCount++; lastRemoteIceAt = Date.now();
+        if (pc && !callStarted) connectingStatus(); }
       if (sameCall || (callPeer && from.id === callPeer.id)) {
         if (pc && pc.remoteDescription) await pc.addIceCandidate(sig.payload.candidate).catch(() => {});
         else pendingIce.push(sig.payload.candidate);
@@ -2428,14 +2512,28 @@
     if (!callPeer || from.id !== callPeer.id) return;
     if (callId && sig.callId && sig.callId !== callId) return; // stale call
     if (sig.type === "answer" && pc && sig.payload?.sdp) {
+      callAnswered = true;
       clearTimeout(noAnswerTimer); noAnswerTimer = null;
-      try { await pc.setRemoteDescription(sig.payload.sdp); }
-      catch { connectStage = "call details mismatch, retrying"; connectingStatus();
-        signal("accept", { iceRestart: true }).catch(() => {}); return; }
-      for (const c of pendingIce) await pc.addIceCandidate(c).catch(() => {});
+      // Duplicate answer (transport overlap / double-tap): ignore it.
+      // Applying it in stable state throws, and the old recovery asked
+      // for an ICE restart that tore down the just-answered route.
+      if (pc.signalingState !== "have-local-offer") return;
+      const conn = pc;
+      try { await conn.setRemoteDescription(sig.payload.sdp); }
+      catch {
+        if (pc !== conn || conn.connectionState === "connected") return;
+        connectStage = "call details mismatch, retrying"; connectingStatus();
+        iceRestart("answer-mismatch", true); return;
+      }
+      if (pc !== conn) return;
+      for (const c of pendingIce) await conn.addIceCandidate(c).catch(() => {});
       pendingIce = [];
       connectingStatus();
       armConnectTimeout();
+    } else if (sig.type === "accept" && sig.payload?.answered) {
+      callAnswered = true;
+      clearTimeout(noAnswerTimer); noAnswerTimer = null;
+      if (pc && !callStarted) callStatus("Answered — connecting…");
     } else if (sig.type === "accept" && sig.payload?.iceRestart) { iceRestart(); }
     else if (sig.type === "reject") { toast("Call declined"); endCall(false); }
     else if (sig.type === "busy") { toast("They are in another call"); endCall(false); }
@@ -2882,6 +2980,7 @@
 
   /* ---------------- group call (mesh WebRTC, up to 6) ---------------- */
   let gc = null, gcIncoming = null, gcQualityTimer = null, gcQualityLabel = "";
+  let gcJoining = false, gcGeneration = 0;
   const GC_MAX = 6;
   function gcPayload(extra = {}) {
     return { groupCall: true, groupId: gc?.groupId || gcIncoming?.groupId,
@@ -2940,40 +3039,50 @@
       if (e.track?.kind === "video")
         e.track.onunmute = () => video.play?.().catch(() => {});
     };
-    entry.restarts = 0;
+    entry.restarts = 0; entry.remoteCand = 0; entry.lastRemoteIceAt = 0;
+    const mine = () => gc?.peers.get(user.username) === entry;
     entry.pc.onconnectionstatechange = () => {
+      if (!mine()) return; // stale peer from a previous group call
       const st = entry.pc.connectionState;
       if (st === "disconnected") {
         clearTimeout(entry._discT);
-        entry._discT = setTimeout(() => gcIceRestart(user), 4000);
-      } else if (st === "failed") gcIceRestart(user);
+        entry._discT = setTimeout(() => { if (mine()) gcIceRestart(user, true); }, 6000);
+      } else if (st === "failed") gcIceRestart(user, true);
       else if (st === "connected") { entry.restarts = 0; clearTimeout(entry._watchT); gcStatus(); }
       else if (st === "connecting" || st === "new") {
         clearTimeout(entry._watchT);
+        // Watchdog only for a genuine stall: restarting a checking
+        // mesh route at 8s threw away checks about to succeed.
         entry._watchT = setTimeout(() => {
-          if (gc && entry.pc.connectionState !== "connected") gcIceRestart(user);
-        }, 8000);
+          if (mine() && entry.pc.connectionState !== "connected") gcIceRestart(user);
+        }, 20000);
         callStatus("Group call \u00b7 connecting to " +
           (user.displayName || user.username) + "\u2026");
       }
       else if (st === "closed") gcStatus();
     };
     entry.pc.oniceconnectionstatechange = () => {
-      if (entry.pc.iceConnectionState === "failed") gcIceRestart(user);
+      if (mine() && entry.pc.iceConnectionState === "failed") gcIceRestart(user, true);
     };
     // Deterministic offerer (lower username) avoids glare in the mesh.
     if (me.username < user.username) {
       const offer = tuneOpusSdp(await entry.pc.createOffer());
+      if (!mine()) return;
       await entry.pc.setLocalDescription(offer);
       await signalTo(user.username, "offer",
         gcPayload({ sdp: offer }), { callId: gc.id, video: gc.video }).catch(() => {});
     }
   }
-  async function gcIceRestart(user) {
+  async function gcIceRestart(user, force = false) {
     const entry = gc?.peers.get(user.username);
     if (!entry || entry.restarts >= 3 ||
         entry.pc.connectionState === "connected" ||
         entry.pc.connectionState === "closed") return;
+    if (!force && entry.pc.connectionState === "connecting" &&
+        entry.pc.iceConnectionState === "checking" && entry.remoteCand > 0 &&
+        Date.now() - entry.lastRemoteIceAt < 12000) return;
+    if (Date.now() - (entry.lastRestartAt || 0) < (force ? 3000 : 8000)) return;
+    entry.lastRestartAt = Date.now();
     entry.restarts++;
     callStatus("Reconnecting to " + (user.displayName || user.username) + "…");
     if (me.username < user.username) {
@@ -3039,9 +3148,14 @@
     }
   }
   async function gcJoin(groupId, name, video, hostUsername, callIdValue) {
+    const gen = gcGeneration;
     const configReady = rtcConfigSoon(); // parallel, capped wait
     const stream = await getMedia(video);
     await configReady;
+    if (gen !== gcGeneration) { // ended while joining: stay ended
+      stream.getTracks().forEach((t) => t.stop());
+      throw new Error("Group call ended.");
+    }
     gc = { id: callIdValue, groupId, name, video, host: hostUsername,
       stream, peers: new Map(), roster: new Map(), ringing: [] };
     gc.roster.set(me.username, { id: me.id, username: me.username, displayName: me.displayName });
@@ -3062,9 +3176,10 @@
   }
   async function startGroupCall(video) {
     if (!activeGroup) return;
-    if (pc || incoming || gc || gcIncoming) { toast("Already in a call"); return; }
+    if (pc || incoming || gc || gcIncoming || gcJoining) { toast("Already in a call"); return; }
     const others = (activeGroup.members || []).filter((m) => m.id !== me.id);
     if (!others.length) { toast("Add people to the group first."); return; }
+    gcJoining = true;
     try {
       const callIdValue = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
       logCall({ name: activeGroup.name, groupId: activeGroup.id, video,
@@ -3074,14 +3189,17 @@
       for (const m of others.slice(0, 20))
         signalTo(m.username, "ring", gcPayload(), { callId: gc.id, video }).catch(() => {});
       gcStatus();
+      const gid = gc.id;
       setTimeout(() => {
-        if (gc && gc.roster.size <= 1) { toast("No answer from the group."); endGroupCall(true); }
+        if (gc?.id === gid && gc.roster.size <= 1) { toast("No answer from the group."); endGroupCall(true); }
       }, 60000);
     } catch (err) { toast(err.message); endGroupCall(false); }
+    finally { gcJoining = false; }
   }
   async function acceptGroupCall() {
-    if (!gcIncoming) return;
+    if (!gcIncoming || gcJoining) return;
     const inc = gcIncoming; gcIncoming = null;
+    gcJoining = true;
     try {
       await gcJoin(inc.groupId, inc.groupName, inc.video, inc.host, inc.callId);
       if (inc.from?.username) {
@@ -3095,9 +3213,10 @@
       signalTo(inc.host, "reject", { groupCall: true, groupId: inc.groupId },
         { callId: inc.callId, video: inc.video }).catch(() => {});
       endGroupCall(false);
-    }
+    } finally { gcJoining = false; }
   }
   function endGroupCall(notify) {
+    gcGeneration++; // invalidate any in-flight join
     if (gcIncoming && notify)
       signalTo(gcIncoming.host, "reject", { groupCall: true, groupId: gcIncoming.groupId },
         { callId: gcIncoming.callId, video: gcIncoming.video }).catch(() => {});
@@ -3108,7 +3227,9 @@
     if (notify && gc.host !== me.username)
       signalTo(gc.host, "end", gcPayload(), { callId: gc.id, video: gc.video }).catch(() => {});
     clearInterval(gcQualityTimer); gcQualityTimer = null; gcQualityLabel = "";
-    for (const entry of gc.peers.values()) { clearTimeout(entry._discT); entry.pc.close(); }
+    for (const entry of gc.peers.values()) {
+      clearTimeout(entry._discT); clearTimeout(entry._watchT); entry.pc.close();
+    }
     gc.stream?.getTracks().forEach((t) => t.stop());
     gc = null;
     $("#nxmsgCallGrid").hidden = true;
@@ -3122,7 +3243,7 @@
   async function onGroupCallSignal(sig) {
     const from = sig.from, payload = sig.payload || {};
     if (sig.type === "ring") {
-      if (gc || pc || incoming || gcIncoming) {
+      if (gc || pc || incoming || gcIncoming || gcJoining) {
         signalTo(from.username, "busy", { groupCall: true, groupId: payload.groupId },
           { callId: sig.callId, video: sig.video }).catch(() => {});
         return;
@@ -3169,6 +3290,7 @@
       await gcEnsurePeer(from);
       const entry = gc.peers.get(from.username);
       if (!entry) return;
+      if (entry.pc.remoteDescription?.sdp === payload.sdp.sdp) return; // replay
       if (entry.pc.signalingState !== "stable") {
         // Deterministic polite peer (higher username rolls back).
         if (me.username < from.username) return;
@@ -3185,13 +3307,14 @@
       gcStatus();
     } else if (sig.type === "answer" && payload.sdp) {
       const entry = gc.peers.get(from.username);
-      if (entry) {
+      if (entry && entry.pc.signalingState === "have-local-offer") {
         await entry.pc.setRemoteDescription(payload.sdp).catch(() => {});
         for (const c of entry.pendingIce) await entry.pc.addIceCandidate(c).catch(() => {});
         entry.pendingIce = [];
       }
     } else if (sig.type === "ice" && payload.candidate) {
       const entry = gc.peers.get(from.username);
+      if (entry) { entry.remoteCand++; entry.lastRemoteIceAt = Date.now(); }
       if (entry?.pc.remoteDescription) await entry.pc.addIceCandidate(payload.candidate).catch(() => {});
       else if (entry) entry.pendingIce.push(payload.candidate);
     } else if (sig.type === "camera-state") {
