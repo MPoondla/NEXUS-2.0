@@ -322,3 +322,59 @@ body.clean-home .nx-brandlink img{width:34px;height:34px;object-fit:cover}
   body.clean-home .nexus-mark-submit:hover img,
   body.clean-home .nexus-mark-submit:active img{transform:none}
 }
+
+/* ---- AI bubble contrast, exact (Jan 2, 2027, @study screenshot) ----
+   Homepage/split AI (.bubble) + full-screen AI (.nxai-msg):
+   user bubble LIGHT = black text/links/code; AI bubble DARK = white.
+   Loaded after clean-home/styles/ai-app, so this wins everywhere. */
+.bubble.user,.nxai-msg.user .body{background:#eef0fa!important;
+  border:1px solid #d9def2!important;color:#000!important}
+.bubble.user *,.nxai-msg.user .body *{color:#000!important}
+.bubble.user a,.nxai-msg.user .body a{color:#1d4ed8!important;text-decoration:underline}
+.bubble.user code,.nxai-msg.user .body code{background:rgba(0,0,0,.08)!important;color:#000!important}
+.bubble.user pre,.nxai-msg.user .body pre{background:#141a3c!important;color:#fff!important}
+.bubble.user pre code,.nxai-msg.user .body pre code{background:transparent!important;color:#fff!important}
+.bubble.user .meta,.nxai-msg.user .body .meta{color:#333a55!important}
+.bubble.user::selection,.bubble.user *::selection,
+.nxai-msg.user .body::selection,.nxai-msg.user .body *::selection{background:#6d4bd8;color:#fff}
+.bubble.ai{background:#141a3c!important;border:1px solid rgba(255,255,255,.16)!important;color:#fff!important}
+.bubble.ai *{color:#fff!important}
+.bubble.ai a,.nxai-msg.ai .body a{color:#7dd3fc!important}
+.bubble.ai code,.nxai-msg.ai .body code{background:rgba(255,255,255,.14)!important;color:#fff!important}
+.bubble.ai pre,.nxai-msg.ai .body pre{background:#0a0f24!important;color:#f2f5ff!important}
+.bubble.ai pre code,.nxai-msg.ai .body pre code{background:transparent!important;color:#f2f5ff!important}
+.bubble.ai .meta,.nxai-msg.ai .body .meta{color:#aeb8dd!important}
+.bubble.ai .mega-pre,.bubble.ai .mega-pre code{color:#f2f5ff!important}
+.bubble.ai .mega-copy{background:rgba(255,255,255,.10)!important;color:#fff!important;
+  border:1px solid rgba(255,255,255,.28)!important}
+.nxai-msg.ai .body{color:#fff!important}
+.nxai-composer textarea{color:#fff!important;-webkit-text-fill-color:#fff!important;caret-color:#fff!important}
+
+/* ---- AI replies BLACK text (Jan 2, 2027, Murali correction) ----
+   Supersedes the dark-AI-bubble rule above, both surfaces:
+   AI reply (.bubble.ai / .nxai-msg.ai) = LIGHT bubble, BLACK text,
+   dark-blue links, black code, dark meta. User bubble stays light
+   with black text. Typing = WHITE text on dark navy composer/input,
+   so you can see what you have typed. */
+.bubble.ai,.nxai-msg.ai .body{background:#ffffff!important;
+  border:1px solid #d9def2!important;color:#000!important}
+.nxai-msg.ai .body{border-radius:20px 20px 20px 6px!important;padding:11px 16px!important}
+.bubble.ai *,.nxai-msg.ai .body *{color:#000!important}
+.bubble.ai a,.nxai-msg.ai .body a{color:#1d4ed8!important;text-decoration:underline}
+.bubble.ai code,.nxai-msg.ai .body code{background:rgba(0,0,0,.08)!important;color:#000!important}
+.bubble.ai pre,.nxai-msg.ai .body pre{background:#eef0fa!important;
+  border:1px solid #d9def2!important;color:#000!important}
+.bubble.ai pre code,.nxai-msg.ai .body pre code{background:transparent!important;color:#000!important}
+.bubble.ai .meta,.nxai-msg.ai .body .meta,.nxai-msg.ai .meta{color:#333a55!important}
+.bubble.ai .mega-pre,.bubble.ai .mega-pre code{background:#eef0fa!important;color:#000!important}
+.bubble.ai .mega-copy,.nxai-msg.ai .body .nxai-copy{background:#eef0fa!important;
+  color:#000!important;border:1px solid #d9def2!important}
+.nxai-msg.ai .body .nxai-retry{background:#eef0fa!important;
+  border:1px solid #b9c2e4!important;color:#000!important}
+.bubble.ai::selection,.bubble.ai *::selection,
+.nxai-msg.ai .body::selection,.nxai-msg.ai .body *::selection{background:#6d4bd8;color:#fff}
+.nxai-composer textarea,#aiInput,#splitAiIn{background:#1b2440!important;color:#fff!important;
+  -webkit-text-fill-color:#fff!important;caret-color:#fff!important}
+#aiInput,#splitAiIn{border:1px solid #3a4670!important}
+.nxai-composer textarea::placeholder,#aiInput::placeholder,#splitAiIn::placeholder{
+  color:#d7def5!important;-webkit-text-fill-color:#d7def5!important;opacity:1}

@@ -18,8 +18,8 @@
 <link rel="shortcut icon" href="/favicon.ico?v=20261230-favicon2">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2">
 <link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/ai">
-<link rel="stylesheet" href="/ai-app.css?v=20270102-responsive">
-<link rel="stylesheet" href="/responsive.css?v=20270102-responsive"><link rel="stylesheet" href="/nexus-identity.css?v=20270102-identity"><link rel="stylesheet" href="/search-bars.css?v=20270102-search-bars"></head>
+<link rel="stylesheet" href="/ai-app.css?v=20270102-ai-black-reply">
+<link rel="stylesheet" href="/responsive.css?v=20270102-responsive"><link rel="stylesheet" href="/nexus-identity.css?v=20270102-ai-black-reply"><link rel="stylesheet" href="/search-bars.css?v=20270102-search-bars"></head>
 <body>
 <div class="nxai" id="nxai">
   <!-- ---------- sidebar ---------- -->
@@ -119,7 +119,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           </button>
           <button type="button" class="nxai-at-btn" id="nxaiAtBtn" title="Connectors and skills" aria-label="Connectors and skills">@</button>
-          <textarea id="nxaiInput" rows="1" placeholder="Ask anything — type @ for connectors, skills and more"
+          <textarea id="nxaiInput" rows="1" placeholder="Ask anything — @ for skills"
             aria-label="Message Nexus AI" autocomplete="off"></textarea>
           <label class="nxai-model-wrap" title="Nexus AI model — Default, Nexus Agent, or sign in to pick any Gemini, OpenAI, Muse or Groq model your keys can access">
             <select id="nxaiModel" aria-label="Nexus AI model">
@@ -144,6 +144,8 @@
             <button type="button" id="nxaiModeChat" class="on" aria-pressed="true">Chat</button>
             <button type="button" id="nxaiModeTask" aria-pressed="false">Task</button>
           </div>
+          <span class="nxai-current-model" id="nxaiCurrentModel" role="status">AI: Default</span>
+          <button type="button" class="nxai-refresh-btn" id="nxaiModelsRefresh" title="Refresh models from your Render API keys" aria-label="Refresh model list">↻ Models</button>
           <span class="nxai-mode-hint" id="nxaiModeHint">Chat answers directly. Task plans steps, then does the work.</span>
         </div>
         <p class="nxai-disclaimer">Nexus AI can make mistakes — check important facts. Chats, notebooks and memory stay in this browser.</p>
@@ -245,7 +247,7 @@
 </div>
 <div class="nxai-toast" id="nxaiToast" hidden role="status"></div>
 <script src="/pwa.js?v=20261231-ai-pwa-install" defer></script>
-<script src="/ai-app.js?v=20270102-ai-buttons" defer></script>
+<script src="/ai-app.js?v=20270102-white-ai-models" defer></script>
 <script src="/holiday-theme.js?v=20270102-no-cursor" defer></script>
 </body>
 </html>
