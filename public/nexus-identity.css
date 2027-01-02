@@ -272,3 +272,51 @@ body[data-holiday] .g-tab.active::before{background:var(--nx-holiday-accent,var(
   .sx-top{gap:14px}
   .sx-try{width:100%;text-align:center}
 }
+
+/* ---- big Nexus logo inside the search pill (Jan 2, 2027) ----
+   Large N-orbit mark at the right end of the "Search the web" pill,
+   filling the pill height like a search-engine logo button.
+   Distinct Nexus logo only — no Bing/Google copy. */
+body.clean-home .hero .search-shell.nexus-web-search{
+  min-height:68px;padding-right:6px}
+body.clean-home .hero .search-shell.nexus-web-search input{min-width:0}
+body.clean-home .nexus-mark-submit{
+  display:grid!important;place-items:center;flex:0 0 auto;
+  width:60px;height:60px;min-width:60px;min-height:60px;padding:0;
+  border:0;border-radius:50%;background:transparent;cursor:pointer}
+body.clean-home .nexus-mark-submit img,
+body.clean-home .nexus-mark-submit .nexus-search-logo{
+  width:56px;height:56px;max-width:none;border-radius:28%;
+  object-fit:cover;display:block;
+  box-shadow:0 4px 16px rgba(79,70,229,.35);
+  transition:transform .15s ease}
+body.clean-home .nexus-mark-submit:hover img{transform:scale(1.05)}
+body.clean-home .nexus-mark-submit:active img{transform:scale(.96)}
+body.clean-home .nexus-mark-submit:focus-visible{
+  outline:2px solid var(--nx-violet);outline-offset:2px}
+body.clean-home .nx-brandlink img{width:34px;height:34px;object-fit:cover}
+@media (max-width:760px){
+  body.clean-home .hero .search-shell.nexus-web-search{
+    min-height:62px;padding-right:5px}
+  body.clean-home .nexus-mark-submit{
+    width:54px;height:54px;min-width:54px;min-height:54px}
+  body.clean-home .nexus-mark-submit img,
+  body.clean-home .nexus-mark-submit .nexus-search-logo{
+    width:50px;height:50px}
+}
+@media (max-width:430px){
+  body.clean-home .hero .search-shell.nexus-web-search{
+    min-height:58px;gap:2px;padding-right:4px}
+  body.clean-home .nexus-mark-submit{
+    width:50px;height:50px;min-width:50px;min-height:50px}
+  body.clean-home .nexus-mark-submit img,
+  body.clean-home .nexus-mark-submit .nexus-search-logo{
+    width:46px;height:46px}
+  body.clean-home .hero .search-shell.nexus-web-search .president-ai-mode{
+    padding:8px 10px;font-size:12.5px}
+}
+@media (prefers-reduced-motion:reduce){
+  body.clean-home .nexus-mark-submit img{transition:none}
+  body.clean-home .nexus-mark-submit:hover img,
+  body.clean-home .nexus-mark-submit:active img{transform:none}
+}
