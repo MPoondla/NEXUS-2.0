@@ -438,11 +438,13 @@ function msgOnline(userId) {
    by rtcIceServers() when present -- never hardcoded. */
 const FREE_STUN_SERVERS = [
   "stun:stun.l.google.com:19302",
+  "stun:stun1.l.google.com:19302",
   "stun:stun.cloudflare.com:3478",
   "stun:global.stun.twilio.com:3478",
+  "stun:stun.nextcloud.com:443",
 ];
 function rtcIceServers() {
-  const servers = [{ urls: [...FREE_STUN_SERVERS] }];
+  const servers = FREE_STUN_SERVERS.map((u) => ({ urls: [u] })); // separate entries gather in parallel
   const turnUrls = env("NEXUS_TURN_URLS").split(",").map((x) => x.trim())
     .filter((x) => /^turns?:/i.test(x)).slice(0, 4);
   if (turnUrls.length) {
@@ -881,6 +883,47 @@ function touchAccount(user) {
   const d = accountsStore(); const i = d.users.findIndex((x) => x.id === user.id);
   if (i >= 0) { d.users[i].lastSeenAt = user.lastSeenAt; saveAccounts(d); }
 }
+
+/* One inbox snapshot (DMs + groups/rooms + unread) returned WITH
+   sign-in / register / session check, so chats appear immediately in
+   the same response instead of waiting for a second request. */
+function messagesInboxSnapshot(actor, isGuest) {
+  const store = messagesStore(); const byId = allActorsById();
+  const groupRow = (g) => {
+    const gmsgs = store.messages.filter((m) => m.groupId === g.id);
+    const last = gmsgs[gmsgs.length - 1] || null;
+    const typingUsers = g.memberIds.filter((mid) => mid !== actor.id &&
+      (msgTyping.get(mid + ">group:" + g.id) || 0) > Date.now())
+      .map((mid) => byId.get(mid)?.displayName || byId.get(mid)?.username).filter(Boolean);
+    return { group: publicGroup(g, actor.id, byId),
+      lastMessage: last ? { id: last.id, fromMe: last.from === actor.id, system: !!last.system,
+        text: clip((!isGuest && last.from !== actor.id && !last.system && byId.get(last.from)
+          ? (byId.get(last.from).displayName || byId.get(last.from).username) + ": " : "") + last.text, 160),
+        at: last.at } : null,
+      unread: gmsgs.filter((m) => m.from !== actor.id && !m.system && !(m.readBy || {})[actor.id]).length,
+      typingUsers };
+  };
+  const groups = (store.groups || []).filter((g) => g.memberIds.includes(actor.id))
+    .map(groupRow).sort((a, b) => (b.lastMessage?.at || b.group.updatedAt || 0) - (a.lastMessage?.at || a.group.updatedAt || 0));
+  if (isGuest) return { conversations: [], groups, guest: true,
+    unreadTotal: groups.reduce((n, c) => n + c.unread, 0) };
+  const blockedByMe = new Set(store.blocks.filter((b) => b.from === actor.id).map((b) => b.to));
+  const conv = new Map();
+  for (const m of store.messages) {
+    if (m.groupId || (m.from !== actor.id && m.to !== actor.id)) continue;
+    const otherId = m.from === actor.id ? m.to : m.from;
+    if (!byId.has(otherId)) continue;
+    const cur = conv.get(otherId) || { user: publicAccount(byId.get(otherId), actor.id), lastMessage: null, unread: 0,
+      blocked: blockedByMe.has(otherId), typing: (msgTyping.get(otherId + ">" + actor.id) || 0) > Date.now() };
+    if (!cur.lastMessage || m.at > cur.lastMessage.at)
+      cur.lastMessage = { id: m.id, fromMe: m.from === actor.id, text: clip(m.text, 160), at: m.at, readAt: m.readAt || null };
+    if (m.to === actor.id && !m.readAt) cur.unread++;
+    conv.set(otherId, cur);
+  }
+  const list = [...conv.values()].sort((a, b) => (b.lastMessage?.at || 0) - (a.lastMessage?.at || 0));
+  return { conversations: list, groups,
+    unreadTotal: list.reduce((n, c) => n + c.unread, 0) + groups.reduce((n, c) => n + c.unread, 0) };
+}
 async function handleMessagesApi(req, res, u, p) {
   const me = accountOf(req);
   const guest = me ? null : guestOf(req);
@@ -897,6 +940,7 @@ async function handleMessagesApi(req, res, u, p) {
     return json(res, 200, { user: publicAccount(actor, actor?.id), guest: !!guest,
       redirect: actor ? "/messages" : null,
       progress: me ? (messagesStore().progressByUser[me.id] || null) : null,
+      inbox: actor ? messagesInboxSnapshot(actor, !!guest) : null,
       note: "Nexus Messages is inside Nexus only — not SMS. Progress autosaves on this device and to your account; free-host server storage can still reset on restart." });
   }
   if (p === "/api/messages/guest" && req.method === "POST") {
@@ -944,7 +988,7 @@ async function handleMessagesApi(req, res, u, p) {
       discoverable: body.discoverable !== false, createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString() };
     d.users.push(user); saveAccounts(d); setAccountCookie(req, res, user);
     audit("messages_register", username);
-    return json(res, 201, { ok: true, user: publicAccount(user, user.id), redirect: "/messages" });
+    return json(res, 201, { ok: true, user: publicAccount(user, user.id), redirect: "/messages", progress: null, inbox: messagesInboxSnapshot(user, false) });
   }
   if (p === "/api/messages/login" && req.method === "POST") {
     const body = await readJson(req, 10000).catch(() => ({}));
@@ -964,13 +1008,14 @@ async function handleMessagesApi(req, res, u, p) {
       Buffer.from(user.hash, "hex"));
     if (!ok) { rateLimited(req, "msg-login-fail", 10, 5 * 60000);
       await new Promise((r) => setTimeout(r, 700));
-      return json(res, 401, { code: "bad_credentials",
+      return json(res, 401, { code: user ? "bad_credentials" : "account_not_found",
         error: user ? "Wrong password for @" + username + ". Check caps lock and try again."
-                    : "No Nexus Messages account named @" + username + ". Check the username, or tap Create account. (Free-host storage can reset accounts on restart.)" }); }
+                    : "We could not find @" + username + " on the server. If this is your account, Nexus will restore it from this device, or you can create it again with the same username." }); }
     buckets.delete(failKey);
     setAccountCookie(req, res, user); touchAccount(user);
     return json(res, 200, { ok: true, user: publicAccount(user, user.id), redirect: "/messages",
-      progress: messagesStore().progressByUser[user.id] || null });
+      progress: messagesStore().progressByUser[user.id] || null,
+      inbox: messagesInboxSnapshot(user, false) });
   }
   if (p === "/api/messages/logout" && req.method === "POST") {
     if (actor) closeMsgWsClients(actor.id);
@@ -1046,50 +1091,7 @@ async function handleMessagesApi(req, res, u, p) {
     return json(res, 200, { users });
   }
   if (p === "/api/messages/conversations" && req.method === "GET") {
-    const store = messagesStore(); const byId = usersById();
-    if (!me) { // guest: only rooms they joined
-      const groups = (store.groups || []).filter((g) => g.memberIds.includes(actor.id)).map((g) => {
-        const gmsgs = store.messages.filter((m) => m.groupId === g.id);
-        const last = gmsgs[gmsgs.length - 1] || null;
-        return { group: publicGroup(g, actor.id, byId),
-          lastMessage: last ? { id: last.id, fromMe: last.from === actor.id, system: !!last.system,
-            text: clip(last.text, 160), at: last.at } : null,
-          unread: gmsgs.filter((m) => m.from !== actor.id && !m.system && !(m.readBy || {})[actor.id]).length,
-          typingUsers: [] };
-      });
-      return json(res, 200, { conversations: [], groups, guest: true,
-        unreadTotal: groups.reduce((n, c) => n + c.unread, 0) });
-    }
-    const blockedByMe = new Set(store.blocks.filter((b) => b.from === me.id).map((b) => b.to));
-    const conv = new Map();
-    for (const m of store.messages) {
-      if (m.from !== me.id && m.to !== me.id) continue;
-      const otherId = m.from === me.id ? m.to : m.from;
-      if (!byId.has(otherId)) continue;
-      const cur = conv.get(otherId) || { user: publicAccount(byId.get(otherId), me.id), lastMessage: null, unread: 0,
-        blocked: blockedByMe.has(otherId), typing: (msgTyping.get(otherId + ">" + me.id) || 0) > Date.now() };
-      if (!cur.lastMessage || m.at > cur.lastMessage.at)
-        cur.lastMessage = { id: m.id, fromMe: m.from === me.id, text: clip(m.text, 160), at: m.at, readAt: m.readAt || null };
-      if (m.to === me.id && !m.readAt) cur.unread++;
-      conv.set(otherId, cur);
-    }
-    const list = [...conv.values()].sort((a, b) => (b.lastMessage?.at || 0) - (a.lastMessage?.at || 0));
-    const groups = (store.groups || []).filter((g) => g.memberIds.includes(me.id)).map((g) => {
-      const gmsgs = store.messages.filter((m) => m.groupId === g.id);
-      const last = gmsgs[gmsgs.length - 1] || null;
-      const typingUsers = g.memberIds.filter((mid) => mid !== me.id &&
-        (msgTyping.get(mid + ">group:" + g.id) || 0) > Date.now())
-        .map((mid) => byId.get(mid)?.displayName || byId.get(mid)?.username).filter(Boolean);
-      return { group: publicGroup(g, me.id, byId),
-        lastMessage: last ? { id: last.id, fromMe: last.from === me.id, system: !!last.system,
-          text: clip((last.from !== me.id && !last.system && byId.get(last.from)
-            ? (byId.get(last.from).displayName || byId.get(last.from).username) + ": " : "") + last.text, 160),
-          at: last.at } : null,
-        unread: gmsgs.filter((m) => m.from !== me.id && !m.system && !(m.readBy || {})[me.id]).length,
-        typingUsers };
-    }).sort((a, b) => (b.lastMessage?.at || b.group.updatedAt || 0) - (a.lastMessage?.at || a.group.updatedAt || 0));
-    return json(res, 200, { conversations: list, groups,
-      unreadTotal: list.reduce((n, c) => n + c.unread, 0) + groups.reduce((n, c) => n + c.unread, 0) });
+    return json(res, 200, messagesInboxSnapshot(actor, !me));
   }
   if (p === "/api/messages/conversation" && req.method === "GET") {
     const other = findUser(u.searchParams.get("with") || "");
@@ -2243,7 +2245,7 @@ async function assertPublicUrl(raw) {
   const cached = dnsCache.get(host);
   if (cached && Date.now() - cached.at < 5 * 60 * 1000) return u;
   const records = await Promise.race([dns.lookup(host, { all: true }),
-    new Promise((_, rej) => setTimeout(() => rej(new Error("That site took too long to answer.")), 2500))]);
+    new Promise((_, rej) => setTimeout(() => rej(new Error("That site took too long to answer.")), 1500))]);
   if (!records.length || records.some((r) => isPrivateIp(r.address))) throw new Error("Blocked private address.");
   /* Cache ONLY after validation passes: caching first would let a host
      that resolved private once skip the check for the next 5 minutes. */
@@ -2491,7 +2493,8 @@ async function readerFor(rawUrl) {
       return data;
     }
     let page;
-    try { page = await fetchPublicPage(key, { timeout: 6000, limit: 800 * 1024 }); }
+    /* Meta/hero live early in the page; never wait on a full heavy page. */
+    try { page = await fetchPublicPage(key, { timeout: 3500, limit: 320 * 1024 }); }
     catch (err) {
       const friendly = new Error(NexusEmbed.friendlyError(err));
       if (cacheable) readerCache.set(key, { at: Date.now(), error: friendly });
@@ -2664,7 +2667,9 @@ async function geminiListModels(force = false) {
     geminiModelsCache = { at: Date.now(), models };
     return models;
   })();
-  try { return await geminiModelsInflight; } finally { geminiModelsInflight = null; }
+  try { return await geminiModelsInflight; }
+  catch (e) { if (geminiModelsCache.models?.length) return geminiModelsCache.models; throw e; }
+  finally { geminiModelsInflight = null; }
 }
 function geminiPick(models, capability, preferences) {
   const usable = models.filter((m) => m.capabilities.includes(capability));
@@ -2910,7 +2915,9 @@ async function openaiListModels(force = false) {
     openaiModelsCache = { at: Date.now(), models };
     return models;
   })();
-  try { return await openaiModelsInflight; } finally { openaiModelsInflight = null; }
+  try { return await openaiModelsInflight; }
+  catch (e) { if (openaiModelsCache.models?.length) return openaiModelsCache.models; throw e; }
+  finally { openaiModelsInflight = null; }
 }
 async function openaiResolveModel(requested, capability, task = "standard") {
   const models = await openaiListModels();
@@ -3095,7 +3102,9 @@ async function museListModels(force = false) {
     museModelsCache = { at: Date.now(), models };
     return models;
   })();
-  try { return await museModelsInflight; } finally { museModelsInflight = null; }
+  try { return await museModelsInflight; }
+  catch (e) { if (museModelsCache.models?.length) return museModelsCache.models; throw e; }
+  finally { museModelsInflight = null; }
 }
 async function museResolveModel(requested, task = "standard") {
   const models = await museListModels();
@@ -3226,8 +3235,52 @@ const museModelName = (model) => String(model || "").replace(/^muse:/, "") || un
    access, plus the configured Groq chat tiers. Non-chat models stay visible
    but disabled in the chat dropdown. Guests only get Default: the server
    also strips any model a guest tries to force in /api/ai. */
-function groqCatalogModels() {
+/* Groq models are discovered from GET /openai/v1/models for the configured
+   GROQ_API_KEY (key sent only as Bearer to Groq, never returned), so every
+   model the key can access appears. The configured fast/standard/smart
+   tiers are only a fallback if discovery itself fails. */
+let groqModelsCache = { at: 0, models: null };
+let groqModelsInflight = null;
+function groqCapability(idRaw) {
+  const id = String(idRaw || "").toLowerCase();
+  if (/whisper|transcribe/.test(id)) return ["transcription"];
+  if (/tts|playai|speech/.test(id)) return ["audio"];
+  if (/guard|moderation|safety/.test(id)) return ["safety"];
+  if (/vision|scout|maverick/.test(id)) return ["chat", "vision"];
+  return ["chat"];
+}
+async function groqListModels(force = false) {
   if (!env("GROQ_API_KEY")) return [];
+  if (!force && groqModelsCache.models && Date.now() - groqModelsCache.at < 10 * 60000) return groqModelsCache.models;
+  if (groqModelsInflight) return groqModelsInflight;
+  groqModelsInflight = (async () => {
+    let r;
+    try {
+      r = await fetch("https://api.groq.com/openai/v1/models", {
+        headers: { Authorization: `Bearer ${env("GROQ_API_KEY")}` },
+        signal: AbortSignal.timeout(20000),
+      });
+    } catch (e) { throw Object.assign(new Error("Groq model list could not be reached. Tap refresh to try again."), { status: 502 }); }
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(r.status === 401 || r.status === 403
+      ? "Groq rejected the request. Check that GROQ_API_KEY in Render Environment is valid."
+      : r.status === 429 ? "Groq rate limit reached while listing models. Tap refresh in a minute."
+      : `Groq model list is temporarily unavailable (HTTP ${r.status}).`), { status: r.status === 429 ? 429 : 502 });
+    const seen = new Set(), models = [];
+    for (const m of data.data || []) {
+      if (!m?.id || seen.has(m.id)) continue;
+      seen.add(m.id);
+      models.push({ id: m.id, displayName: m.id, ownedBy: m.owned_by || null,
+        created: m.created || null, capabilities: groqCapability(m.id) });
+    }
+    groqModelsCache = { at: Date.now(), models };
+    return models;
+  })();
+  try { return await groqModelsInflight; }
+  catch (e) { if (groqModelsCache.models?.length) return groqModelsCache.models; throw e; }
+  finally { groqModelsInflight = null; }
+}
+function groqTierModels() {
   const tiers = AI_MODELS();
   const byId = new Map();
   for (const [tier, model] of Object.entries(tiers)) {
@@ -3236,8 +3289,7 @@ function groqCatalogModels() {
     byId.get(model).push(tier);
   }
   return [...byId.entries()].map(([model, labels]) => ({
-    id: "groq:" + model, provider: "groq", model, displayName: model,
-    label: `${model} (${labels.join("/")})`, capabilities: ["chat"], chat: true,
+    id: model, displayName: model, capabilities: ["chat"], tierLabel: labels.join("/"),
   }));
 }
 function catalogModel(provider, m) {
@@ -3248,7 +3300,7 @@ function catalogModel(provider, m) {
   const base = displayName && displayName !== m.id ? `${displayName} — ${m.id}` : m.id;
   return {
     id: `${provider}:${m.id}`, provider, model: m.id, displayName,
-    label: chat ? base : `${base} (${capabilities.join(", ") || "not chat in Nexus"})`,
+    label: (chat ? base : `${base} (${capabilities.join(", ") || "not chat in Nexus"})`) + (m.tierLabel ? ` (${m.tierLabel})` : ""),
     capabilities, chat,
   };
 }
@@ -3263,42 +3315,49 @@ async function aiModelCatalog({ signedIn = false, admin = false, refresh = false
     models: [{ id: "", provider: "default", model: "", displayName: "Default",
       label: "Default — Nexus AI auto", capabilities: ["chat"], chat: true }],
   };
-  if (!signedIn) {
-    return { guest: true, signedIn: false, admin: false, canSelect: false, configured,
-      groups: [defaultGroup], counts: { total: 1, chat: 1 },
-      note: "Guests use Default. Sign in to choose a Gemini, OpenAI, Muse or Groq model." };
-  }
-  const [geminiResult, openaiResult, museResult] = await Promise.allSettled([
+  /* Discovery runs for guests too so the picker can honestly show every
+     model the owner's Render keys can access (counts + names, never keys).
+     Guests still cannot select a provider model: canSelect stays false and
+     /api/ai strips any model a guest tries to force. */
+  const [geminiResult, openaiResult, museResult, groqResult] = await Promise.allSettled([
     configured.gemini ? geminiListModels(refresh) : Promise.resolve([]),
     configured.openai ? openaiListModels(refresh) : Promise.resolve([]),
     configured.muse ? museListModels(refresh) : Promise.resolve([]),
+    configured.groq ? groqListModels(refresh) : Promise.resolve([]),
   ]);
-  const providerGroup = (id, label, result) => {
-    const models = result.status === "fulfilled"
-      ? sortCatalogModels(result.value.map((m) => catalogModel(id, m))) : [];
+  const providerGroup = (id, label, result, fallbackModels) => {
+    let raw = result.status === "fulfilled" ? result.value : [];
+    let error = !configured[id] ? `${label} is not configured — add its API key in Render Environment.`
+      : result.status === "rejected" ? result.reason.message : null;
+    if (result.status === "rejected" && fallbackModels?.length) {
+      raw = fallbackModels;
+      error = `${label} model list failed — showing configured tiers. Tap refresh.`;
+    }
+    const seen = new Set(), models = [];
+    for (const m of sortCatalogModels(raw.map((x) => catalogModel(id, x)))) {
+      if (seen.has(m.id)) continue;
+      seen.add(m.id); models.push(m);
+    }
     return {
-      id, label, configured: configured[id], models,
-      error: !configured[id] ? `${label} is not configured.`
-        : result.status === "rejected" ? result.reason.message : null,
+      id, label, configured: configured[id], models, error,
       count: models.length, chatCount: models.filter((m) => m.chat).length,
     };
   };
-  const groqModels = sortCatalogModels(groqCatalogModels());
   const groups = [
     defaultGroup,
     providerGroup("gemini", "Gemini", geminiResult),
     providerGroup("openai", "OpenAI", openaiResult),
     providerGroup("muse", "Muse", museResult),
-    { id: "groq", label: "Groq", configured: configured.groq, models: groqModels,
-      error: configured.groq ? null : "Groq is not configured.",
-      count: groqModels.length, chatCount: groqModels.length },
+    providerGroup("groq", "Groq", groqResult, configured.groq ? groqTierModels() : []),
   ];
-  return { guest: false, signedIn: true, admin: !!admin, canSelect: true, configured, groups,
+  return { guest: !signedIn, signedIn: !!signedIn, admin: !!admin, canSelect: !!signedIn, configured, groups,
     counts: {
       total: groups.reduce((n, g) => n + g.models.length, 0),
       chat: groups.reduce((n, g) => n + g.models.filter((m) => m.chat).length, 0),
     },
-    note: "One Nexus AI. Picking a model sends that exact model; Default lets Nexus choose." };
+    note: signedIn
+      ? "One Nexus AI. Every model listed came from your Render API keys. Picking a model sends that exact model; Default lets Nexus choose."
+      : "Guests use Default or guest-limited Nexus Agent. The models below come from the owner's Render API keys — sign in to pick one." };
 }
 function explicitModelError(requested) {
   const model = String(requested || "");
@@ -4590,7 +4649,7 @@ const server = http.createServer(async (req, res) => {
       headers(res, "application/opensearchdescription+xml; charset=utf-8", { cache: "no-cache", headers: { "Content-Length": Buffer.byteLength(xml) } });
       return res.end(req.method === "HEAD" ? undefined : xml);
     }
-    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/games-hub.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js", "/fox-assistant.js", "/fun-restored.js", "/fun-restored.css", "/clean-home.css", "/clean-home.js", "/widget-apps.css", "/widget-apps.js", "/app-windows.css", "/app-windows.js", "/earth.css", "/earth.js", "/ai-app.css", "/ai-app.js", "/messages.css", "/messages.js", "/pwa.js", "/holiday-theme.js", "/nexus-apps.js", "/nexus-apps.css", "/nexus-pro-productivity.js", "/nexus-pro-media.js", "/nexus-pro-business.js", "/nexus-agent-app.js", "/nexus-throttle.js", "/responsive.css", "/tryit.js", "/nexus-identity.css", "/search-bars.css"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
+    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/games-hub.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js", "/fox-assistant.js", "/fun-restored.js", "/fun-restored.css", "/clean-home.css", "/clean-home.js", "/widget-apps.css", "/widget-apps.js", "/app-windows.css", "/app-windows.js", "/earth.css", "/earth.js", "/ai-app.css", "/ai-app.js", "/messages.css", "/messages.js", "/pwa.js", "/holiday-theme.js", "/nexus-apps.js", "/nexus-apps.css", "/nexus-pro-productivity.js", "/nexus-pro-media.js", "/nexus-pro-business.js", "/nexus-agent-app.js", "/nexus-throttle.js", "/responsive.css", "/tryit.js", "/nexus-identity.css", "/search-bars.css", "/nexus-progress.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
     if (/^\/flagship(-[a-z]+)?\.(js|css)$/.test(p) || /^\/playground(-[a-z]+)?\.(js|css)$/.test(p)
         || /^\/(reality\/)?reality(-[a-z]+)?\.(js|css)$/.test(p) || /^\/store\.(js|css)$/.test(p)
         || p === "/quantum-flagship.js" || p === "/quantum-reality.js" || p === "/quantum-facility.js" || p === "/quantum-stocks.js" || p === "/quantum-search.js" || p === "/quantum-story.js" || p === "/tilt.js" || p === "/tilt.css")
