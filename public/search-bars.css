@@ -1,0 +1,154 @@
+/* Nexus search bars — overflow / clipping / touch / zoom audit (Jan 2, 2027).
+   Loaded AFTER nexus-identity.css on every page.
+   Root cause of the Watch screenshot: the identity layer painted the Watch
+   (and AI / Messages) search pill white while the typed text, placeholder
+   and search button stayed white — invisible text, an invisible button
+   segment past the clear ×, and a pill that ran edge to edge.
+   Rules here: every search bar shrinks (min-width:0), caps its width,
+   keeps text visible on its own background, 16px text (no iOS zoom),
+   44px touch targets, and wraps to its own full row on narrow screens. */
+
+/* ---------- global search-input hygiene ---------- */
+input[type="search"],input[type="text"],input[type="url"],input[type="email"],
+input:not([type]),select,textarea{box-sizing:border-box;max-width:100%}
+input[type="search"]{-webkit-appearance:none;appearance:none}
+input[type="search"]::-webkit-search-decoration{-webkit-appearance:none}
+input[type="search"]::-webkit-search-cancel-button{
+  -webkit-appearance:none;appearance:none;width:20px;height:20px;flex:0 0 auto;
+  margin:0 4px 0 10px;cursor:pointer;opacity:.65;border-radius:50%;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 5l10 10M15 5L5 15' stroke='%237c86a8' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") center/14px no-repeat}
+input[type="search"]::-webkit-search-cancel-button:hover{opacity:1}
+form[role="search"],.search-shell,.nx-watch-search,.nx-earth-search,
+.nxai-search,.nxmsg-search,.nx-launcher-search,.searchbox,.tm-search,
+.nx-mini-form,.nxm-form,.nx-route-field,.nxp-search{min-width:0;max-width:100%}
+
+/* ---------- Nexus Watch (the screenshot) ---------- */
+body.clean-home .nx-watch{width:min(1280px,calc(100% - 32px));max-width:100%;
+  box-sizing:border-box;margin-inline:auto}
+.nx-win-body .nx-watch{width:100%;padding-inline:0}
+.nx-watch-top{gap:14px}
+.nx-watch-brand{flex:0 1 auto;min-width:0}
+.nx-watch-upload{flex:0 0 auto;min-height:44px;display:inline-flex;align-items:center}
+.nx-watch-search{flex:1 1 0;min-width:0;max-width:680px;margin-inline:auto;
+  background:linear-gradient(#fff,#fff) padding-box,
+    linear-gradient(92deg,#4f46e5,#6d5df6 55%,#0e9594) border-box;
+  border:1.5px solid transparent;border-radius:999px;overflow:hidden}
+.nx-watch-search:focus-within{box-shadow:0 0 0 3px rgba(217,164,65,.45)}
+.nx-watch-search input{flex:1 1 0;min-width:0;width:100%;height:48px;
+  padding:0 4px 0 20px;color:#141a3c!important;font-size:16px}
+.nx-watch-search input::placeholder{color:#6b7194;opacity:1}
+.nx-watch-search button{flex:0 0 54px;width:54px;height:48px;min-height:48px;
+  border-radius:0 999px 999px 0;color:#fff;
+  background:linear-gradient(135deg,#6d5df6,#0e9594)}
+.nx-watch-search button:hover{background:linear-gradient(135deg,#4f46e5,#0b7a79)}
+.nx-watch-add input{flex:1 1 0;min-width:0;font-size:16px;min-height:48px}
+.nx-watch-add .btn{flex:0 0 auto;min-height:48px}
+@media(max-width:700px){
+  .nx-watch-top{gap:10px;padding:14px}
+  .nx-watch-search{order:3;flex:1 1 100%;max-width:none;margin-inline:0}
+  .nx-watch-brand{font-size:20px}
+  .nx-watch-upload{margin-left:auto;padding:10px 14px}
+}
+@media(max-width:430px){
+  .nx-watch-search input{padding-left:16px}
+  .nx-watch-search button{flex-basis:48px;width:48px}
+  .nx-watch-add{flex-wrap:wrap}
+  .nx-watch-add .btn{flex:1 1 100%}
+}
+
+/* ---------- homepage / results search pill ---------- */
+body.clean-home .hero .search-shell.nexus-web-search{
+  width:100%;max-width:min(760px,calc(100vw - 24px));box-sizing:border-box}
+body.clean-home .hero .search-shell.nexus-web-search input{
+  flex:1 1 0;min-width:0!important;font-size:16px}
+body.clean-home .hero .search-shell.nexus-web-search select{
+  flex:0 1 auto;min-width:0;max-width:96px;font-size:16px}
+body.clean-home .search-magnifier,
+body.clean-home .hero .search-shell .president-plus,
+body.clean-home .hero .search-shell .g-search-icon-btn{flex:0 0 auto}
+@media(pointer:coarse){
+  body.clean-home .hero .search-shell .president-plus,
+  body.clean-home .hero .search-shell .g-search-icon-btn{
+    width:44px;height:44px;min-width:44px;min-height:44px}
+}
+
+/* ---------- Earth / Maps ---------- */
+.nx-earth-brand,.nx-earth-seg{flex:0 1 auto;min-width:0}
+.nx-earth-search{flex:1 1 260px;min-width:0;max-width:640px;margin-inline:auto}
+.nx-earth-search input{flex:1 1 0;min-width:0;font-size:16px;height:46px}
+.nx-earth-search button{flex:0 0 auto;min-height:46px;padding:0 18px}
+@media(max-width:700px){
+  .nx-earth-search{order:3;flex:1 1 100%;max-width:none;margin-inline:0}
+  .nx-earth-seg{margin-left:auto}
+}
+.nx-route-field input{flex:1 1 0;min-width:0;font-size:16px}
+.nx-maps-side{min-width:0}
+
+/* ---------- Nexus AI ---------- */
+.nxai-search{width:100%;box-sizing:border-box;border-radius:999px;
+  background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.16);
+  box-shadow:none}
+.nxai-search svg{color:#aab0d4}
+.nxai-search input{flex:1 1 0;min-width:0;color:#fff;font-size:16px;
+  min-height:44px;padding:10px 0}
+.nxai-search input::placeholder{color:#aab0d4;opacity:1}
+.nxai-composer textarea{flex:1 1 140px;min-width:0;font-size:16px}
+.nxai-model-wrap select{max-width:min(190px,42vw);font-size:16px;
+  text-overflow:ellipsis}
+.nxai-image-form input,.nxai-sched-form input,.nxai-sched-form select,
+.nxai-notebook-head input{min-width:0;font-size:16px}
+
+/* ---------- Messages ---------- */
+.nxmsg-search{display:block;width:100%;background:none;border:0;box-shadow:none}
+.nxmsg-search input{width:100%;box-sizing:border-box;font-size:16px;
+  min-height:48px;padding:12px 16px}
+.nxmsg-panel input,.nxmsg-auth input:not([type="checkbox"]),
+.nxmsg-keypad-display{max-width:100%;box-sizing:border-box;font-size:16px;
+  min-height:44px}
+.nxmsg-composer textarea{font-size:16px;min-width:0}
+
+/* ---------- launcher + widget apps ---------- */
+.nx-launcher-search{width:100%;box-sizing:border-box}
+.nx-launcher-search input{width:100%;box-sizing:border-box;font-size:16px;
+  min-height:48px}
+.nx-mini-form input[type="search"],.nx-mini-form input:not([type]),
+.nx-mini-stack input,.nx-mini-stack textarea,.nx-mini-stack select{
+  flex:1 1 160px;min-width:0;font-size:16px;min-height:48px}
+.nx-mini-btn{flex:0 0 auto;min-height:48px}
+.nx-pro-form input{flex:1 1 140px;min-width:0;font-size:16px}
+.nxp-root .nxp-search{flex:1 1 180px;min-width:0}
+.nxp-root .nxp-search input{min-width:0;font-size:16px}
+.nxm-form input[type="search"],.nxm-form input:not([type]),
+.nxm-form select,.nxm-input,.nxm-select,.nxm-textarea{
+  flex:1 1 160px;min-width:0!important;font-size:16px}
+.nxb-input,.nxb-select,.nxb-area,.nxa-input{
+  width:100%;min-width:0;box-sizing:border-box;font-size:16px}
+.nxb-grow,.nxb-field{min-width:0}
+.quantum-search{width:min(420px,100%);min-width:0;box-sizing:border-box}
+
+/* ---------- Store / viewer / tools / thought map ---------- */
+.searchbox{flex:1 1 200px;min-width:0;max-width:560px}
+.searchbox input{flex:1 1 0;min-width:0;font-size:16px;min-height:44px}
+.searchbox .clear-btn{flex:0 0 44px;width:44px;height:44px}
+@media(max-width:820px){.searchbox{order:3;flex:1 1 100%;max-width:none}}
+#addrForm{min-width:0}
+#addr{flex:1 1 0;min-width:0;width:100%;box-sizing:border-box;
+  font-size:16px;min-height:44px}
+.row input,.row select{min-width:0;font-size:16px}
+.tm-search{width:min(640px,100%);box-sizing:border-box}
+.tm-search input{flex:1 1 0;min-width:0;font-size:16px;min-height:44px}
+.tm-search button{flex:0 0 auto;min-height:44px}
+@media(max-width:480px){.tm-search button{padding:10px 14px}}
+
+/* ---------- sign-in / stocks ---------- */
+.card{box-sizing:border-box;max-width:calc(100vw - 32px)}
+.card input{width:100%;box-sizing:border-box;font-size:16px;min-height:48px}
+.switcher{flex-wrap:wrap}
+.switcher button{min-height:44px}
+.quick .card{min-width:0;overflow-wrap:anywhere}
+
+/* ---------- touch targets on coarse pointers ---------- */
+@media(pointer:coarse){
+  input[type="search"],.nx-watch-search button,.nx-earth-search button,
+  .searchbox .clear-btn,.tm-search button{min-height:44px}
+}

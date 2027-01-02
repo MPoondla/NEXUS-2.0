@@ -58,8 +58,10 @@ body.president-dark .topbar,.sx-top,.promo-top{border-bottom-color:var(--nx-line
 .nx-rail-btn:hover{background:rgba(109,93,246,.28)!important}
 .nx-rail-logo{background:var(--nx-grad)!important}
 
-/* ---- search box: familiar pill, Nexus orbit border + gold satellite ---- */
-.search-shell,.nexus-web-search,.clean-search,.nx-watch-search,.nxai-search,.nxmsg-search{
+/* ---- search box: familiar pill, Nexus orbit border + gold satellite ----
+   Watch/AI/Messages bars are themed in search-bars.css (loaded after this
+   file): painting them white here hid their white text/button. */
+.search-shell,.nexus-web-search,.clean-search{
   border:1.5px solid transparent!important;border-radius:999px!important;
   background:linear-gradient(#fff,#fff) padding-box,var(--nx-grad) border-box!important;
   box-shadow:0 6px 24px rgba(79,70,229,.14)!important}
