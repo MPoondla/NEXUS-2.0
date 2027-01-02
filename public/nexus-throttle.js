@@ -2,9 +2,12 @@
    Loaded AFTER nexus-apps.js: wraps window.NexusMiniApps.build and only
    intercepts app id "throttle"; every other app delegates to the original.
    Original code, vehicles, names and art drawn in code — no third-party
-   game branding, assets or copy. Custom canvas pseudo-3D (perspective
-   projection) instead of a CDN 3D library, so it plays offline, in the
-   widget window, and never waits on a network fetch. Cash is in-game
+   game branding, assets or copy. Hybrid renderer: perspective canvas
+   scene (offline, no CDN wait) styled toward PBR — clearcoat specular,
+   procedural normal-style detail, environment sky reflections, sun-only
+   soft shadows, wet planar-reflection streaks — plus an original WebGL
+   post layer (volumetric fog, bloom glow, ACES grade, vignette) with
+   canvas fallback when WebGL is unavailable. Cash is in-game
    only: no purchases, no multiplayer. Progress persists in localStorage. */
 (function () {
   "use strict";
@@ -126,7 +129,7 @@
   /* Roughness-map style material values: paint semi-gloss, chrome sharp,
      rubber near-matte — shine is controlled, never toy-plastic. */
   var MATERIALS = {
-    paint:  { roughness: 0.34, specular: 0.55 },
+    paint:  { roughness: 0.34, specular: 0.55, clearcoat: 0.9, clearcoatRoughness: 0.08 },
     chrome: { roughness: 0.14, specular: 0.9 },
     rubber: { roughness: 0.94, specular: 0.04 },
     glass:  { roughness: 0.08, specular: 0.85, sss: 0.65 },
@@ -137,9 +140,9 @@
     return {
       cash: 500, owned: ["cub250", "hatch"], selected: "cub250",
       upgrades: { engine: 0, tires: 0, nitro: 0 }, colors: {},
-      settings: { sound: false, police: false, sunset: false, camera: "first-person", cameraChosen: false, route: "highway",
+      settings: { sound: false, penguin: true, police: false, sunset: false, camera: "first-person", cameraChosen: false, route: "highway",
         quality: "auto", reducedMotion: false,
-        fx: { shadows: true, particles: true, fog: true, motionBlur: true } },
+        fx: { shadows: true, particles: true, fog: true, motionBlur: true, post: true, bloom: true } },
       stats: { near: 0, distM: 0, wheelieSec: 0, escapes: 0, topKmh: 0, earned: 0, crashes: 0 },
       claimed: [], best: 0
     };
@@ -159,6 +162,7 @@
       if (raw.colors && typeof raw.colors === "object") base.colors = raw.colors;
       if (raw.settings) {
         base.settings.sound = !!raw.settings.sound;
+        base.settings.penguin = raw.settings.penguin !== false;
         base.settings.police = !!raw.settings.police;
         base.settings.sunset = !!raw.settings.sunset;
         base.settings.cameraChosen = raw.settings.cameraChosen === true;
@@ -168,7 +172,7 @@
         if (ROUTES.indexOf(raw.settings.route) >= 0) base.settings.route = raw.settings.route;
         if (QUALITIES.indexOf(raw.settings.quality) >= 0) base.settings.quality = raw.settings.quality;
         base.settings.reducedMotion = !!raw.settings.reducedMotion;
-        if (raw.settings.fx) ["shadows", "particles", "fog", "motionBlur"].forEach(function (k) {
+        if (raw.settings.fx) ["shadows", "particles", "fog", "motionBlur", "post", "bloom"].forEach(function (k) {
           if (typeof raw.settings.fx[k] === "boolean") base.settings.fx[k] = raw.settings.fx[k];
         });
       }
@@ -188,6 +192,7 @@
       ".nth-root{position:relative;width:100%;height:100%;min-height:500px;overflow:hidden;background:#0b1026;color:#fff;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;outline:none;user-select:none;-webkit-user-select:none;touch-action:none}",
       ".nth-root:focus-visible{box-shadow:inset 0 0 0 3px #ff4d6d}",
       ".nth-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}",
+      ".nth-gl{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:4}",
       ".nth-top{position:absolute;top:0;left:0;right:0;display:flex;gap:6px;align-items:flex-start;padding:8px;z-index:5;pointer-events:none}",
       ".nth-hud{background:rgba(8,10,28,.62);border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:7px 11px;font-size:13px;line-height:1.35;backdrop-filter:blur(4px)}",
       ".nth-hud b{font-size:15px}.nth-combo{color:#ffd166;font-weight:700}.nth-stars{color:#ffd166;letter-spacing:2px}",
@@ -255,6 +260,7 @@
     body.innerHTML =
       '<div class="nth-root" tabindex="0" role="application" aria-label="Nexus Throttle game with highway, city and Desert Dune routes. Click, then drive with W A S D or arrow keys.">' +
         '<canvas class="nth-canvas" aria-hidden="true"></canvas>' +
+        '<canvas class="nth-gl" data-nth="gl" aria-hidden="true"></canvas>' +
         '<div class="nth-top">' +
           '<div class="nth-hud" data-nth="hud"></div>' +
           '<div class="nth-bar">' +
@@ -267,6 +273,7 @@
             '<button type="button" class="nth-btn" data-act="sunset" data-nth="sunBtn">Sunset</button>' +
             '<button type="button" class="nth-btn" data-act="sound" data-nth="soundBtn">Sound</button>' +
             '<button type="button" class="nth-btn" data-act="graphics">✨ Graphics</button>' +
+            '<button type="button" class="nth-btn" data-act="slowmo" data-nth="slowBtn">Slow-mo L</button>' +
             '<button type="button" class="nth-btn" data-act="restart">Restart</button>' +
             '<button type="button" class="nth-btn" data-act="help">? Help</button>' +
             '<button type="button" class="nth-btn" data-act="fullscreen" aria-label="Fullscreen">⛶ Full</button>' +
@@ -305,7 +312,7 @@
       score: 0, combo: 0, comboTimer: 0, runCash: 0, runNear: 0, topKmhRun: 0,
       traffic: [], police: [], stars: 0, heat: 0, bust: 0, escapeTimer: 0,
       pursuit: false, pursuitCooldown: 0, pursuitClose: false, checkpointZ: 800, toastTimer: 0,
-      particles: [], ruts: [], fps: 60, qualityTier: 2, tierTimer: 0, frameDt: 0.016,
+      particles: [], debris: [], slowMo: false, penguinReact: "", penguinTimer: 0, susp: { roll: 0, pitch: 0, heave: 0, vr: 0, vp: 0, vh: 0 }, fps: 60, qualityTier: 2, tierTimer: 0, frameDt: 0.016,
       sandSink: 0, sandSlip: 0, sandDepth: 0, desertBlend: 0, desertAnnounced: false,
       time: 0, crashReason: "", fine: 0, save: save
     };
@@ -400,7 +407,7 @@
       S.score = 0; S.combo = 0; S.comboTimer = 0; S.runCash = 0; S.runNear = 0; S.topKmhRun = 0;
       S.police = []; S.stars = 0; S.heat = 0; S.bust = 0; S.escapeTimer = 0;
       S.pursuit = false; S.pursuitCooldown = 0; S.pursuitClose = false; S.checkpointZ = 800;
-      S.particles = []; S.ruts = []; S.sandSink = 0; S.sandSlip = 0;
+      S.particles = []; S.debris = []; S.ruts = []; S.sandSink = 0; S.sandSlip = 0;
       S.desertAnnounced = save.settings.route === "desert";
       resetTraffic();
     }
@@ -425,13 +432,47 @@
       S.mode = "crashed"; S.crashReason = reason; S.shake = 1;
       S.combo = 0; S.comboTimer = 0; save.stats.crashes++;
       S.speed = Math.min(S.speed, 4);
-      blip(90, 0.35, "sawtooth", 0.16); noiseBurst();
+      spawnDebris(); crashSound(); S.penguinReact = "dizzy"; S.penguinTimer = 2.4;
       persist(); showOverlay("crashed");
     }
     function recover() {
       S.x = laneX(1); S.speed = 9; S.invuln = 3; S.wheelie = 0; S.shake = 0;
       S.mode = "playing"; showOverlay(null); root.focus({ preventScroll: true });
       toast("Back on the road", "Ghost protection for 3 seconds");
+    }
+    function spawnDebris() {
+      var colors = [vehColor(veh()), "#111827", "#e2e8f0", "#f59e0b", "#334155"];
+      var n = [14, 26, 42][qualityTier()];
+      for (var i = 0; i < n; i++) S.debris.push({
+        x: S.x + (Math.random() - 0.5) * 1.6, dz: -1 + Math.random() * 2,
+        h: 0.4 + Math.random() * 1.1, vx: (Math.random() - 0.5) * 7,
+        vz: -2 - Math.random() * Math.max(4, S.speed * 0.35),
+        vh: 2 + Math.random() * 5, rot: Math.random() * 6.28,
+        spin: (Math.random() - 0.5) * 14, size: 0.08 + Math.random() * 0.22,
+        color: colors[i % colors.length], life: 2.6 });
+      for (var j = 0; j < n; j++) S.particles.push({ kind: j % 3 ? "smoke" : "spark",
+        x: S.x + (Math.random() - 0.5) * 2, dz: -1, vx: (Math.random() - 0.5) * 6,
+        vz: -3 - Math.random() * 6, h: 0.5 + Math.random(), vh: 1 + Math.random() * 4,
+        life: 0.5 + Math.random() * 1.4, size: 0.05 + Math.random() * 0.12 });
+    }
+    function stepDebris(dt) {
+      for (var i = S.debris.length - 1; i >= 0; i--) {
+        var d = S.debris[i]; d.life -= dt; d.vh -= 12 * dt;
+        d.x += d.vx * dt; d.dz += (d.vz - S.speed * 0.25) * dt;
+        d.h += d.vh * dt; d.rot += d.spin * dt;
+        if (d.h < 0.05) { d.h = 0.05; d.vh = Math.abs(d.vh) * 0.35; d.vx *= 0.7; d.spin *= 0.6; }
+        if (d.life <= 0) S.debris.splice(i, 1);
+      }
+    }
+    function togglePenguin() {
+      save.settings.penguin = !save.settings.penguin; persist();
+      toast(save.settings.penguin ? "🐧 Penguin buddy riding with you" : "Penguin buddy resting");
+      if (S.overlay === "graphics") showOverlay("graphics");
+      if (S.overlay === "garage") showOverlay("garage");
+    }
+    function toggleSlowMo() {
+      S.slowMo = !S.slowMo; syncButtons();
+      toast(S.slowMo ? "🐌 Slow-mo on" : "▶ Normal speed", "L toggles slow motion");
     }
     function busted() {
       S.mode = "busted";
@@ -525,7 +566,7 @@
       var q = QUESTS.filter(function (x) { return x.id === id; })[0];
       if (!q || save.claimed.indexOf(id) >= 0 || questProgress(q) < q.target) return false;
       save.claimed.push(id); addCash(q.reward, "Quest: " + q.name);
-      blip(1175, 0.2, "sine", 0.09);
+      chime("quest");
       return true;
     }
 
@@ -601,6 +642,7 @@
       }).join("");
       return '<div class="nth-panel"><h2>Garage</h2>' +
         '<p class="nth-sub">Cash: <span class="nth-cash">' + money(save.cash) + '</span> — earned from near misses, checkpoints, quests and escapes. In-game only, nothing to buy with real money. Riding: <b>' + esc(veh().name) + '</b></p>' +
+        '<div class="nth-row" style="margin-bottom:12px"><button type="button" class="nth-btn' + (save.settings.penguin ? " nth-on" : "") + '" data-act="penguin-toggle">🐧 Penguin buddy: ' + (save.settings.penguin ? "riding" : "resting") + '</button></div>' +
         '<h3>Vehicles</h3><div class="nth-grid">' + cards + '</div>' +
         '<h3>Upgrades (apply to every vehicle)</h3><div class="nth-grid">' + ups + '</div>' +
         '<h3>Paint — ' + esc(veh().name) + '</h3><div class="nth-row">' + swatches + '</div>' +
@@ -653,6 +695,8 @@
         '<span><kbd>O</kbd></span><span>Police chase on/off</span>' +
         '<span><kbd>H</kbd> / <kbd>E</kbd></span><span>Garage / phone (quests + GPS)</span>' +
         '<span><kbd>T</kbd> / <kbd>M</kbd></span><span>Day–sunset / engine sound</span>' +
+        '<span><kbd>L</kbd></span><span>Slow-mo</span>' +
+        '<span><kbd>M</kbd></span><span>Engine sound / mute (synthesized, RPM + wind + skid)</span>' +
         '<span><kbd>P</kbd></span><span>Pause</span></div>' +
         '<div class="nth-row" style="margin-top:16px"><button type="button" class="nth-btn nth-primary" data-act="close-overlay">Back</button></div></div>';
     }
@@ -665,7 +709,7 @@
       }
       return '<div class="nth-panel" style="max-width:560px"><h2>✨ Graphics</h2>' +
         '<p class="nth-sub">Wet cockpit + Desert Dune renderer: reflective wet asphalt, rain, spray, mirror reflections, procedural sand + dune displacement, wind-ripple normals, ' +
-        'roughness materials, sun-only soft shadows, late-afternoon light, window glow, ' +
+        'clearcoat/roughness materials, procedural normals, environment reflections, sun-only soft shadows, late-afternoon light, window glow, WebGL post (volumetric fog/bloom/ACES/vignette), suspension + crash debris, ' +
         'flying-sand particles, valley dust fog, motion blur and ACES tone mapping. ' +
         'Auto quality watches FPS (' + Math.round(S.fps) + ' now) and scales effects so phones stay smooth.</p>' +
         '<h3>Quality</h3><div class="nth-row">' +
@@ -678,7 +722,10 @@
         fxBtn("particles", "Rain / sand particles", fx.particles) +
         fxBtn("fog", "Mist / dust fog", fx.fog) +
         fxBtn("motionBlur", "Motion blur", fx.motionBlur) +
+        fxBtn("post", "WebGL post / ACES grade", fx.post) +
+        fxBtn("bloom", "Bloom glow", fx.bloom) +
         fxBtn("reducedMotion", "Reduced motion", save.settings.reducedMotion) +
+        '<button type="button" class="nth-btn' + (save.settings.penguin ? " nth-on" : "") + '" data-act="penguin-toggle" aria-pressed="' + !!save.settings.penguin + '">' + (save.settings.penguin ? "✓ " : "") + '🐧 Penguin buddy</button>' +
         '</div><h3>Route</h3><div class="nth-row">' +
         ROUTES.map(function (r) {
           return '<button type="button" class="nth-btn' + (save.settings.route === r ? " nth-on" : "") +
@@ -738,6 +785,7 @@
       el.sunBtn.classList.toggle("nth-on", save.settings.sunset);
       el.soundBtn.textContent = save.settings.sound ? "🔊 Sound on" : "🔇 Sound";
       el.soundBtn.classList.toggle("nth-on", save.settings.sound);
+      if (el.slowBtn) { el.slowBtn.textContent = S.slowMo ? "🐌 Slow-mo ON" : "Slow-mo L"; el.slowBtn.classList.toggle("nth-on", S.slowMo); }
       el.wheelieBtn.innerHTML = veh().type === "bike" ? "Wheelie<br>Ctrl+W" : "Drift<br>F";
     }
 
@@ -830,6 +878,17 @@
       S.x -= curveAt(S.z) * S.speed * dt * 0.010; /* road bends away under you */
       S.steerVis += (steer - S.steerVis) * Math.min(1, dt * 8);
       S.lean += ((steer * clamp(S.speed / 30, 0, 1)) - S.lean) * Math.min(1, dt * 6);
+      /* suspension springs: roll in turns, pitch under gas/brake, heave
+         over bumps and dune crests (damped, like a real chassis) */
+      var susp = S.susp, bump = S.desertBlend > 0.05
+        ? Math.sin(S.z * 0.55) * S.desertBlend * clamp(S.speed / 30, 0, 1)
+        : Math.sin(S.z * 1.7) * clamp(S.speed / 60, 0, 1) * 0.35;
+      susp.vr += ((steer * clamp(S.speed / 34, 0, 1) * 0.055 - susp.roll) * 90 - susp.vr * 9) * dt;
+      susp.roll += susp.vr * dt;
+      susp.vp += (((brake ? -0.045 : gas ? 0.038 : 0) - susp.pitch) * 70 - susp.vp * 8) * dt;
+      susp.pitch += susp.vp * dt;
+      susp.vh += ((bump * 0.05 - susp.heave) * 140 - susp.vh * 10) * dt;
+      susp.heave += susp.vh * dt;
 
       var half = roadHalf();
       var bound = half + 1.5 + S.desertBlend * 7; /* open dunes, no barrier */
@@ -856,13 +915,15 @@
       if (S.invuln > 0) S.invuln -= dt;
       if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 2.2);
       if (S.comboTimer > 0) { S.comboTimer -= dt; if (S.comboTimer <= 0) S.combo = 0; }
+      if (S.penguinTimer > 0) S.penguinTimer -= dt;
+      if (S.wheelie > 0.6 && S.penguinTimer <= 0) { S.penguinReact = "wheelie"; S.penguinTimer = 0.4; }
 
       /* GPS checkpoint */
       if (S.z >= S.checkpointZ) {
         addCash(150, "GPS checkpoint reached");
         S.score += 500;
         S.checkpointZ = S.z + 650 + Math.random() * 550;
-        blip(740, 0.16, "sine", 0.08);
+        chime("cash");
       }
 
       /* traffic */
@@ -898,7 +959,7 @@
             S.nitro = Math.min(1, S.nitro + 0.14);
             if (save.settings.police) S.heat += 0.35;
             addCash(reward.cash, "Near miss ×" + reward.mult.toFixed(1) + " combo " + S.combo);
-            blip(620 + S.combo * 45, 0.11, "triangle", 0.07);
+            whoosh(S.combo); S.penguinReact = "cheer"; S.penguinTimer = 1.1;
           } else if (speedDiff > 7) {
             S.score += 25;
           }
@@ -973,7 +1034,7 @@
           S.score += 1000 * S.stars;
           S.police = []; S.stars = 0; S.heat = 0; S.bust = 0;
           S.pursuit = false; S.pursuitClose = false; S.escapeTimer = 0; S.pursuitCooldown = 9;
-          blip(1046, 0.25, "sine", 0.09);
+          chime("quest");
           persist();
         }
       } else S.escapeTimer = Math.max(0, S.escapeTimer - dt * 1.6);
@@ -1021,7 +1082,7 @@
         q.life -= dt;
         q.x += (q.vx + (q.kind === "sand" ? 1.1 : 0.25)) * dt;
         q.dz += (q.vz - S.speed * (q.kind === "spray" ? 0.38 : 0.25)) * dt;
-        q.vh -= 9.8 * (q.kind === "spray" ? 0.72 : 0.55) * dt;
+        q.vh -= 9.8 * (q.kind === "spray" ? 0.72 : q.kind === "smoke" ? -0.08 : q.kind === "spark" ? 1.1 : 0.55) * dt;
         q.h = Math.max(0, q.h + q.vh * dt);
         if (q.life <= 0 || q.dz < -30) S.particles.splice(i, 1);
       }
@@ -1122,6 +1183,12 @@
         ctx.ellipse(rc.x, rc.y + 0.20 * rc.s, Math.max(4, w * 0.58 * rc.s),
           Math.max(2, 0.30 * rc.s), 0, 0, Math.PI * 2);
         ctx.fill();
+        /* planar-reflection style vertical light streak on wet asphalt */
+        var streak = ctx.createLinearGradient(0, rc.y, 0, rc.y + 1.15 * rc.s);
+        streak.addColorStop(0, "rgba(215,232,242," + (0.34 * opts.wet) + ")");
+        streak.addColorStop(1, "rgba(215,232,242,0)");
+        ctx.fillStyle = streak;
+        ctx.fillRect(rc.x - w * 0.34 * rc.s, rc.y, Math.max(3, w * 0.68 * rc.s), 1.15 * rc.s);
         ctx.globalAlpha = (opts.braking ? 0.58 : 0.28) * opts.wet;
         ctx.fillStyle = opts.police ? "#60a5fa" : "#ff2d55";
         ctx.beginPath();
@@ -1270,6 +1337,15 @@
         ctx.moveTo(rl.x + (rr.x - rl.x) * 0.62, rl.y - hgt * 0.86 * rl.s);
         ctx.lineTo(rl.x + (rr.x - rl.x) * 0.80, rl.y - hgt * 0.30 * rl.s);
         ctx.stroke(); ctx.restore();
+        /* clearcoat layer: sharp environment reflection band over paint */
+        ctx.save(); ctx.globalAlpha = MATERIALS.paint.clearcoat * 0.5;
+        var ccGrad = ctx.createLinearGradient(rl.x, 0, rr.x, 0);
+        ccGrad.addColorStop(0, "rgba(255,255,255,0)");
+        ccGrad.addColorStop(0.68, "rgba(220,238,255,.75)");
+        ccGrad.addColorStop(0.8, "rgba(255,255,255,0)");
+        ctx.fillStyle = ccGrad;
+        ctx.fillRect(rl.x, rl.y - hgt * 0.92 * rl.s, rr.x - rl.x, hgt * 0.72 * rl.s);
+        ctx.restore();
         ctx.strokeStyle = "rgba(0,0,0,.28)"; ctx.lineWidth = Math.max(1, 0.025 * rc.s);
         ctx.beginPath();
         ctx.moveTo(rl.x + 2, rl.y - hgt * 0.34 * rl.s);
@@ -1625,6 +1701,22 @@
               ctx.strokeStyle = "rgba(235,244,248,.20)"; ctx.lineWidth = 1; ctx.stroke();
             }
           }
+          /* procedural normal-map style asphalt grain + cracks */
+          if (qualityTier() > 0) {
+            for (var gn = 0; gn < 7; gn++) {
+              var gx2 = -half + hash(worldSeg * 41 + gn * 6.7) * 2 * half;
+              var gp2 = project(gx2, dzNear + hash(worldSeg * 43 + gn) * segLen, 0);
+              if (gp2) { ctx.fillStyle = gn % 2 ? "rgba(255,255,255,.10)" : "rgba(0,0,0,.22)";
+                ctx.fillRect(gp2.x, gp2.y, Math.max(1, 0.06 * gp2.s), 1.4); }
+            }
+            if (hash(worldSeg * 3.3) > 0.55) {
+              var cr1 = project(-half + hash(worldSeg) * half, dzNear + 2, 0);
+              var cr2 = project(-half + hash(worldSeg + 9) * half, dzFar - 2, 0);
+              if (cr1 && cr2) { ctx.strokeStyle = "rgba(5,8,12,.5)"; ctx.lineWidth = 1.2;
+                ctx.beginPath(); ctx.moveTo(cr1.x, cr1.y);
+                ctx.quadraticCurveTo((cr1.x + cr2.x) / 2 + 8, (cr1.y + cr2.y) / 2, cr2.x, cr2.y); ctx.stroke(); }
+            }
+          }
           ctx.restore();
         }
         /* edge lines + lane dashes, with wet paint reflections */
@@ -1809,6 +1901,8 @@
           if (S.invuln > 0) ctx.globalAlpha = 0.55 + Math.sin(S.time * 14) * 0.25;
           drawVehicle(S.x, 0, v.type, vehColor(v), v.width, v.type === "bike" ? 2.1 : 4.4,
             v.type === "bike" ? 1.35 : 1.42, { player: true, wet: wet, braking: input("brake") });
+          var pp = project(S.x + (v.type === "bike" ? 0.42 : 0.55), -0.7, 0.95);
+          if (pp) drawPenguin(pp.x, pp.y, Math.max(14, 0.42 * pp.s), -S.lean * 0.6);
           ctx.restore();
         }
       });
@@ -1852,12 +1946,22 @@
         ctx.fillStyle = haze; ctx.fillRect(0, horizonY - 30, W, (H - horizonY) * 0.5 + 30);
       }
       /* flying sand + wet tire spray */
-      stepParticles(S.frameDt || 0.016);
+      stepParticles(S.frameDt || 0.016); stepDebris(S.frameDt || 0.016);
+      S.debris.forEach(function (d) {
+        var dp = project(d.x, d.dz, groundH(d.x, d.dz) + d.h);
+        if (!dp) return;
+        ctx.save(); ctx.translate(dp.x, dp.y); ctx.rotate(d.rot);
+        ctx.fillStyle = d.color;
+        ctx.fillRect(-d.size * dp.s / 2, -d.size * dp.s / 4, Math.max(2, d.size * dp.s), Math.max(1.5, d.size * dp.s / 2));
+        ctx.restore();
+      });
       if (S.particles.length) {
         S.particles.forEach(function (q) {
           var pp = project(q.x, q.dz, groundH(q.x, q.dz) + q.h);
           if (!pp) return;
-          ctx.fillStyle = q.kind === "spray"
+          ctx.fillStyle = q.kind === "spark" ? "rgba(255,190,80," + clamp(q.life, 0, 0.95) + ")"
+            : q.kind === "smoke" ? "rgba(70,72,80," + clamp(q.life * 0.32, 0, 0.4) + ")"
+            : q.kind === "spray"
             ? "rgba(224,238,244," + clamp(q.life * 0.72, 0, 0.62) + ")"
             : "rgba(246,214,160," + clamp(q.life, 0, 0.85) + ")";
           var sz = Math.max(1, q.size * pp.s);
@@ -1910,7 +2014,11 @@
         ctx.fillStyle = grade; ctx.fillRect(0, 0, W, H);
         ctx.restore();
       }
+      if (!CAM.lookback && (save.settings.camera === "first-person" || save.settings.camera === "hood"))
+        drawPenguin(W * 0.815, H * 0.80, Math.min(W, H) * 0.085, -S.lean * 0.5);
       if (!CAM.lookback && save.settings.camera === "first-person" && v.type === "bike") drawPreviewHud();
+      else if (!CAM.lookback && qualityTier() > 0) drawDashboard();
+      drawPostFx(wet, blend, horizonY);
       if (S.mode === "crashed") { ctx.fillStyle = "rgba(220,38,38,.16)"; ctx.fillRect(0, 0, W, H); }
       if (CAM.lookback) {
         ctx.fillStyle = "rgba(8,10,28,.65)";
@@ -1989,6 +2097,130 @@
       ctx.restore();
     }
 
+    function drawPenguin(x, y, s, lean) {
+      /* Original cute penguin buddy: pillion/passenger, leans with the
+         vehicle, flippers up on near-miss/wheelie, dizzy stars on crash. */
+      if (!save.settings.penguin) return;
+      var react = S.penguinTimer > 0 ? S.penguinReact : "";
+      var bounce = save.settings.reducedMotion ? 0
+        : Math.abs(Math.sin(S.time * (react === "cheer" ? 14 : 6))) * s * (react === "cheer" ? 0.16 : 0.045);
+      ctx.save(); ctx.translate(x, y - bounce); ctx.rotate((lean || 0) * 0.55);
+      /* feet */
+      ctx.fillStyle = "#f59e0b";
+      [-0.34, 0.34].forEach(function (f) {
+        ctx.beginPath(); ctx.ellipse(f * s, 0.52 * s, 0.24 * s, 0.10 * s, f * 0.4, 0, Math.PI * 2); ctx.fill();
+      });
+      /* body + belly */
+      ctx.beginPath(); ctx.ellipse(0, 0, 0.52 * s, 0.62 * s, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#151a24"; ctx.fill();
+      ctx.beginPath(); ctx.ellipse(0, 0.14 * s, 0.36 * s, 0.44 * s, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#f8fafc"; ctx.fill();
+      /* flippers: up cheering/wheelie, gripping otherwise */
+      var up = react === "cheer" || react === "wheelie";
+      [-1, 1].forEach(function (side) {
+        ctx.save(); ctx.translate(side * 0.48 * s, -0.08 * s);
+        ctx.rotate(side * (up ? -2.25 : react === "dizzy" ? 0.9 : 0.45) + Math.sin(S.time * 10 + side) * (up ? 0.22 : 0.03));
+        ctx.beginPath(); ctx.ellipse(0, 0.30 * s, 0.15 * s, 0.38 * s, 0, 0, Math.PI * 2);
+        ctx.fillStyle = "#1e293b"; ctx.fill(); ctx.restore();
+      });
+      /* head, face, beak, scarf */
+      ctx.beginPath(); ctx.arc(0, -0.62 * s, 0.40 * s, 0, Math.PI * 2);
+      ctx.fillStyle = "#151a24"; ctx.fill();
+      ctx.beginPath(); ctx.ellipse(0, -0.56 * s, 0.29 * s, 0.27 * s, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff"; ctx.fill();
+      ctx.fillStyle = "#ff4d6d";
+      ctx.fillRect(-0.34 * s, -0.34 * s, 0.68 * s, 0.14 * s);
+      ctx.fillRect(0.16 * s, -0.24 * s, 0.14 * s, 0.34 * s);
+      if (react === "dizzy") {
+        ctx.strokeStyle = "#111827"; ctx.lineWidth = Math.max(1.6, 0.045 * s); ctx.lineCap = "round";
+        [-0.14, 0.14].forEach(function (ex) {
+          ctx.beginPath();
+          ctx.moveTo((ex - 0.07) * s, -0.70 * s); ctx.lineTo((ex + 0.07) * s, -0.56 * s);
+          ctx.moveTo((ex + 0.07) * s, -0.70 * s); ctx.lineTo((ex - 0.07) * s, -0.56 * s); ctx.stroke();
+        });
+        ctx.fillStyle = "#ffd166"; ctx.font = "700 " + Math.round(0.34 * s) + "px system-ui";
+        ctx.textAlign = "center";
+        for (var st = 0; st < 3; st++) {
+          var sa = S.time * 4 + st * 2.1;
+          ctx.fillText("★", Math.cos(sa) * 0.48 * s, -1.08 * s + Math.sin(sa) * 0.10 * s);
+        }
+      } else {
+        [-0.14, 0.14].forEach(function (ex) {
+          ctx.beginPath(); ctx.arc(ex * s, -0.63 * s, 0.055 * s, 0, Math.PI * 2);
+          ctx.fillStyle = "#111827"; ctx.fill();
+          ctx.beginPath(); ctx.arc((ex + 0.02) * s, -0.65 * s, 0.018 * s, 0, Math.PI * 2);
+          ctx.fillStyle = "#fff"; ctx.fill();
+        });
+      }
+      ctx.beginPath();
+      ctx.moveTo(-0.11 * s, -0.50 * s); ctx.lineTo(0.11 * s, -0.50 * s); ctx.lineTo(0, -0.36 * s);
+      ctx.closePath(); ctx.fillStyle = "#f59e0b"; ctx.fill();
+      /* tiny helmet */
+      ctx.beginPath(); ctx.arc(0, -0.68 * s, 0.42 * s, Math.PI * 1.02, Math.PI * 1.98);
+      ctx.strokeStyle = "#22d3ee"; ctx.lineWidth = Math.max(2.5, 0.10 * s); ctx.stroke();
+      ctx.restore();
+    }
+    function drawDashboard() {
+      /* instrument cluster: speedometer, tachometer and GPS strip */
+      var kmh = S.speed * 3.6, gear = kmh < 2 ? 0 : clamp(1 + Math.floor(kmh / 42), 1, 6);
+      var rpmFrac = gear ? 0.28 + ((kmh % 42) / 42) * 0.62 + (input("gas") ? 0.08 : 0) : 0.1;
+      var dw = Math.min(380, W * 0.46), dh = dw * 0.34, dx = (W - dw) / 2, dy = H - dh - 12;
+      if (W < 560) { dw = W * 0.62; dh = dw * 0.34; dx = (W - dw) / 2; dy = H - dh - 96; }
+      ctx.save();
+      ctx.fillStyle = "rgba(10,12,20,.78)";
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(dx, dy, dw, dh, 18); else ctx.rect(dx, dy, dw, dh);
+      ctx.fill(); ctx.strokeStyle = "rgba(255,255,255,.22)"; ctx.stroke();
+      function dial(cx, cy, r, frac, label, value) {
+        ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI * 0.75, Math.PI * 2.25);
+        ctx.strokeStyle = "rgba(255,255,255,.25)"; ctx.lineWidth = Math.max(3, r * 0.09); ctx.stroke();
+        ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI * 0.75, Math.PI * (0.75 + 1.5 * clamp(frac, 0, 1)));
+        ctx.strokeStyle = frac > 0.82 ? "#ff4d6d" : "#22d3ee"; ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+        ctx.font = "850 " + Math.round(r * 0.52) + "px system-ui";
+        ctx.fillText(value, cx, cy + r * 0.18);
+        ctx.font = "700 " + Math.round(r * 0.24) + "px system-ui"; ctx.fillStyle = "rgba(255,255,255,.75)";
+        ctx.fillText(label, cx, cy + r * 0.52);
+      }
+      dial(dx + dw * 0.24, dy + dh * 0.52, dh * 0.36, kmh / 300, "KM/H", String(Math.round(kmh)));
+      dial(dx + dw * 0.76, dy + dh * 0.52, dh * 0.36, rpmFrac, "RPM · " + (gear || "N"), String(Math.round(rpmFrac * 14)));
+      ctx.fillStyle = "#ffd166"; ctx.textAlign = "center";
+      ctx.font = "800 " + Math.max(10, Math.round(dh * 0.15)) + "px system-ui";
+      ctx.fillText("◆ GPS " + Math.max(0, Math.round(S.checkpointZ - S.z)) + " m", dx + dw / 2, dy + dh * 0.24);
+      ctx.restore();
+    }
+    function drawPostFx(wet, blend, horizonY) {
+      /* Canvas post fallback/complement to WebGL layer: bloom glow at
+         horizon/lamps, volumetric fog bands, ACES-ish grade, vignette. */
+      if (!save.settings.fx.post) return;
+      var tier = qualityTier();
+      if (save.settings.fx.bloom && tier > 0) {
+        var sunX = W * 0.78, sunY = horizonY * (blend > 0.35 ? 0.62 : 0.4);
+        var bloom = ctx.createRadialGradient(sunX, sunY, 2, sunX, sunY, W * 0.34);
+        bloom.addColorStop(0, blend > 0.1 ? "rgba(255,214,150,.34)" : "rgba(255,244,200,.20)");
+        bloom.addColorStop(1, "rgba(255,214,150,0)");
+        ctx.fillStyle = bloom; ctx.fillRect(0, 0, W, horizonY + 40);
+      }
+      if (save.settings.fx.fog && tier > 0) {
+        for (var i = 0; i < tier + 1; i++) {
+          var fy = horizonY + (H - horizonY) * (0.08 + i * 0.13);
+          var fg = ctx.createLinearGradient(0, fy - 26, 0, fy + 42);
+          var col = blend > 0.3 ? "244,205,150" : "218,230,236";
+          fg.addColorStop(0, "rgba(" + col + ",0)");
+          fg.addColorStop(0.5, "rgba(" + col + "," + (0.10 + wet * 0.06) + ")");
+          fg.addColorStop(1, "rgba(" + col + ",0)");
+          ctx.fillStyle = fg; ctx.fillRect(0, fy - 26, W, 68);
+        }
+      }
+      var vig = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.44, W / 2, H / 2, Math.max(W, H) * 0.74);
+      vig.addColorStop(0, "rgba(0,0,0,0)"); vig.addColorStop(1, "rgba(8,10,18,.30)");
+      ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
+      if (S.slowMo) {
+        ctx.fillStyle = "rgba(56,130,246,.10)"; ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = "#bfdbfe"; ctx.textAlign = "center";
+        ctx.font = "850 15px system-ui"; ctx.fillText("🐌 SLOW-MO", W / 2, 34);
+      }
+    }
     function drawCockpit(v, wet) {
       var color = vehColor(v), fp = save.settings.camera === "first-person";
       wet = wet == null ? routeWetness(save.settings.route, S.z, save.settings.sunset) : wet;
@@ -2024,8 +2256,8 @@
         ctx.translate(-cx, -H + H * 0.10);
       }
       ctx.translate(cx, H * 0.82);
-      ctx.rotate(-S.lean * 0.035);
-      ctx.translate(-cx, -H * 0.82 + vib);
+      ctx.rotate(-S.lean * 0.035 - S.susp.roll * 0.55);
+      ctx.translate(-cx, -H * 0.82 + vib + S.susp.heave * H * 0.55 + S.susp.pitch * H * 0.35);
 
       function rr(x, y, w, h, r) {
         r = Math.min(r, w / 2, h / 2);
@@ -2483,60 +2715,200 @@
         '<br>' + S.runNear + ' near misses · ' + (S.z / 1000).toFixed(2) + ' km' + stars;
     }
 
-    /* ---------- engine sound (optional, WebAudio) ---------- */
-    var audio = null;
+    /* ---------- engine sound (synthesized WebAudio, original) ----------
+       RPM/gear/throttle/brake engine + wind + skid + crash/whoosh/chime.
+       Created/resumed only after a user gesture; mute persisted in save. */
+    var audio = null, lastGear = 0;
     function ensureAudio() {
-      if (!save.settings.sound || audio) { if (audio && audio.ctx.resume) audio.ctx.resume(); return; }
+      if (!save.settings.sound) return;
+      if (audio) { if (audio.ctx.resume) audio.ctx.resume(); return; }
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       try {
         var actx = new AC();
-        var osc = actx.createOscillator(); osc.type = "sawtooth"; osc.frequency.value = 55;
-        var osc2 = actx.createOscillator(); osc2.type = "square"; osc2.frequency.value = 28;
-        var filter = actx.createBiquadFilter(); filter.type = "lowpass"; filter.frequency.value = 520;
-        var gain = actx.createGain(); gain.gain.value = 0.0;
-        osc.connect(filter); osc2.connect(filter); filter.connect(gain); gain.connect(actx.destination);
-        osc.start(); osc2.start();
-        audio = { ctx: actx, osc: osc, osc2: osc2, filter: filter, gain: gain };
+        var master = actx.createGain(); master.gain.value = 0.85;
+        var comp = actx.createDynamicsCompressor();
+        comp.threshold.value = -18; comp.ratio.value = 8;
+        master.connect(comp); comp.connect(actx.destination);
+        var filter = actx.createBiquadFilter(); filter.type = "lowpass"; filter.frequency.value = 520; filter.Q.value = 2.2;
+        var gain = actx.createGain(); gain.gain.value = 0;
+        filter.connect(gain); gain.connect(master);
+        function osc(type, freq, g) {
+          var o = actx.createOscillator(); o.type = type; o.frequency.value = freq;
+          var og = actx.createGain(); og.gain.value = g;
+          o.connect(og); og.connect(filter); o.start(); return o;
+        }
+        var osc1 = osc("sawtooth", 55, 0.55), osc2 = osc("square", 28, 0.4), osc3 = osc("triangle", 110, 0.22);
+        /* shared noise buffer: wind (lowpass) + skid (bandpass) */
+        var len = actx.sampleRate, buf = actx.createBuffer(1, len, actx.sampleRate), data = buf.getChannelData(0);
+        for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        function noiseLoop(type, freq, q) {
+          var src = actx.createBufferSource(); src.buffer = buf; src.loop = true;
+          var f = actx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q || 0.7;
+          var g = actx.createGain(); g.gain.value = 0;
+          src.connect(f); f.connect(g); g.connect(master); src.start();
+          return { src: src, filter: f, gain: g };
+        }
+        var wind = noiseLoop("lowpass", 420, 0.5), skid = noiseLoop("bandpass", 1650, 5);
+        audio = { ctx: actx, master: master, osc: osc1, osc2: osc2, osc3: osc3,
+          filter: filter, gain: gain, wind: wind, skid: skid, buf: buf, rpm: 900 };
       } catch (e) { audio = null; }
+    }
+    function engineRpm() {
+      var kmh = S.speed * 3.6, bike = veh().type === "bike";
+      var gear = kmh < 2 ? 0 : clamp(1 + Math.floor(kmh / 42), 1, 6);
+      var idle = bike ? 1400 : 900, redline = bike ? 13500 : 7600;
+      var frac = gear ? ((kmh % 42) / 42) : 0;
+      var rpm = gear ? idle + (redline - idle) * (0.22 + frac * 0.72) : idle;
+      if (input("gas") && S.mode === "playing") rpm += (redline - rpm) * 0.10;
+      if (input("brake")) rpm *= 0.82;                 /* engine braking */
+      if (S.nitroOn) rpm = Math.min(redline, rpm * 1.12);
+      if (S.wheelie > 0.5) rpm = Math.min(redline, rpm * 1.06);
+      return { rpm: rpm, gear: gear, redline: redline };
     }
     function updateEngineSound() {
       if (!audio) return;
-      var on = save.settings.sound && S.mode === "playing";
-      var f = 52 + S.speed * 3.4 + (input("gas") ? 16 : 0) + (S.nitroOn ? 30 : 0);
+      var t = audio.ctx.currentTime, on = save.settings.sound && S.mode === "playing";
+      var e = engineRpm();
+      audio.rpm += (e.rpm - audio.rpm) * 0.18;
+      var f = 34 + (audio.rpm / e.redline) * 235;
       try {
-        audio.osc.frequency.setTargetAtTime(f, audio.ctx.currentTime, 0.05);
-        audio.osc2.frequency.setTargetAtTime(f / 2, audio.ctx.currentTime, 0.05);
-        audio.filter.frequency.setTargetAtTime(420 + S.speed * 22, audio.ctx.currentTime, 0.08);
-        audio.gain.gain.setTargetAtTime(on ? 0.045 + S.speed * 0.0006 : 0, audio.ctx.currentTime, 0.09);
-      } catch (e) {}
+        audio.osc.frequency.setTargetAtTime(f, t, 0.045);
+        audio.osc2.frequency.setTargetAtTime(f / 2, t, 0.045);
+        audio.osc3.frequency.setTargetAtTime(f * 2.02, t, 0.045);
+        audio.filter.frequency.setTargetAtTime(320 + (audio.rpm / e.redline) * 2400 + (input("gas") ? 500 : 0), t, 0.07);
+        audio.gain.gain.setTargetAtTime(on ? 0.05 + (audio.rpm / e.redline) * 0.075 + (input("gas") ? 0.02 : 0) : 0, t, 0.08);
+        var windAmt = on ? Math.pow(clamp(S.speed / 72, 0, 1), 2) * 0.16 : 0;
+        audio.wind.gain.gain.setTargetAtTime(windAmt, t, 0.12);
+        audio.wind.filter.frequency.setTargetAtTime(320 + S.speed * 16, t, 0.12);
+        var skidding = on && S.speed > 7 && (input("brake") && S.speed > 16 ||
+          Math.abs(S.lean) > 0.72 && S.speed > 24 || S.sandSlip > 0.35);
+        audio.skid.gain.gain.setTargetAtTime(skidding ? 0.055 : 0, t, 0.05);
+        if (on && e.gear !== lastGear && lastGear !== 0 && e.gear !== 0) blip(190, 0.05, "square", 0.035);
+        lastGear = e.gear;
+      } catch (err) {}
     }
-    function blip(freq, dur, type, vol) {
+    function tone(freq, dur, type, vol, slideTo, delay) {
       if (!save.settings.sound) return;
-      ensureAudio();
-      if (!audio) return;
+      ensureAudio(); if (!audio) return;
       try {
+        var t = audio.ctx.currentTime + (delay || 0);
         var o = audio.ctx.createOscillator(), g = audio.ctx.createGain();
-        o.type = type || "sine"; o.frequency.value = freq;
-        g.gain.setValueAtTime(vol || 0.06, audio.ctx.currentTime);
-        g.gain.exponentialRampToValueAtTime(0.0001, audio.ctx.currentTime + dur);
-        o.connect(g); g.connect(audio.ctx.destination);
-        o.start(); o.stop(audio.ctx.currentTime + dur);
+        o.type = type || "sine"; o.frequency.setValueAtTime(freq, t);
+        if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), t + dur);
+        g.gain.setValueAtTime(vol || 0.06, t);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(g); g.connect(audio.master); o.start(t); o.stop(t + dur + 0.02);
       } catch (e) {}
     }
-    function noiseBurst() {
+    function blip(freq, dur, type, vol) { tone(freq, dur, type, vol); }
+    function noiseHit(dur, vol, type, freq, slideTo) {
       if (!save.settings.sound) return;
-      ensureAudio();
-      if (!audio) return;
+      ensureAudio(); if (!audio) return;
       try {
-        var len = Math.floor(audio.ctx.sampleRate * 0.28);
-        var buf = audio.ctx.createBuffer(1, len, audio.ctx.sampleRate);
-        var data = buf.getChannelData(0);
-        for (var i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
-        var src = audio.ctx.createBufferSource(); src.buffer = buf;
-        var g = audio.ctx.createGain(); g.gain.value = 0.14;
-        src.connect(g); g.connect(audio.ctx.destination); src.start();
+        var t = audio.ctx.currentTime, src = audio.ctx.createBufferSource();
+        src.buffer = audio.buf;
+        var f = audio.ctx.createBiquadFilter(); f.type = type || "lowpass"; f.frequency.setValueAtTime(freq || 900, t);
+        if (slideTo) f.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+        var g = audio.ctx.createGain();
+        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        src.connect(f); f.connect(g); g.connect(audio.master);
+        src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.02);
       } catch (e) {}
+    }
+    function whoosh(combo) {
+      noiseHit(0.34, 0.14, "bandpass", 700 + combo * 90, 2600 + combo * 160);
+      tone(620 + combo * 45, 0.11, "triangle", 0.045);
+    }
+    function chime(kind) {
+      if (kind === "quest") { tone(880, 0.16, "sine", 0.07); tone(1175, 0.22, "sine", 0.07, null, 0.09); tone(1568, 0.3, "sine", 0.06, null, 0.18); }
+      else { tone(988, 0.13, "sine", 0.06); tone(1319, 0.2, "sine", 0.055, null, 0.07); }
+    }
+    function crashSound() {
+      noiseHit(0.55, 0.34, "lowpass", 1400, 90);
+      tone(120, 0.5, "sawtooth", 0.16, 34);
+      tone(720, 0.28, "square", 0.05, 90, 0.03);
+    }
+    function noiseBurst() { crashSound(); }
+
+
+    /* ---------- WebGL post layer (original shader, canvas fallback) ----------
+       Transparent overlay: volumetric fog noise, bloom-style glow, ACES
+       grade tint and vignette. If WebGL is unavailable the 2D post in
+       drawPostFx still runs, so the widget never breaks. */
+    var glPost = null;
+    function initGlPost() {
+      var c = el.gl; if (!c) return null;
+      var gl = null;
+      try { gl = c.getContext("webgl", { alpha: true, antialias: false, depth: false }) ||
+                 c.getContext("experimental-webgl", { alpha: true }); } catch (e) {}
+      if (!gl) return null;
+      function shader(type, src) {
+        var sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+        return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null;
+      }
+      var vs = shader(gl.VERTEX_SHADER,
+        "attribute vec2 p;varying vec2 v;void main(){v=p*0.5+0.5;gl_Position=vec4(p,0.,1.);}");
+      var fs = shader(gl.FRAGMENT_SHADER, [
+        "precision mediump float;varying vec2 v;",
+        "uniform float t,speed,wet,desert,sunset,bloomAmt,fogAmt;",
+        "float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}",
+        "float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);",
+        "return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}",
+        "vec3 aces(vec3 x){return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.,1.);}",
+        "void main(){",
+        " float horizon=0.60;",
+        " float fogBand=exp(-abs(v.y-horizon)*7.0);",
+        " float n=noise(vec2(v.x*5.0-t*0.07,v.y*9.0))*0.6+noise(vec2(v.x*13.0+t*0.11,v.y*22.0))*0.4;",
+        " vec3 fogCol=mix(vec3(0.82,0.88,0.92),vec3(0.98,0.80,0.58),desert);",
+        " fogCol=mix(fogCol,vec3(0.98,0.62,0.42),sunset*0.55);",
+        " float fogA=fogAmt*fogBand*(0.10+0.20*n)*(0.45+wet*0.55+desert*0.5);",
+        " vec2 sunP=vec2(0.78,0.62);",
+        " float glow=pow(max(0.,1.-distance(v,sunP)*1.9),3.0)*bloomAmt;",
+        " vec3 glowCol=mix(vec3(1.,0.94,0.78),vec3(1.,0.72,0.42),max(desert,sunset));",
+        " float vig=smoothstep(0.42,0.92,distance(v,vec2(0.5,0.46)));",
+        " float streak=noise(vec2(v.x*90.0,v.y*4.0-t*(1.0+speed*0.05)))*speed*0.035;",
+        " vec3 col=aces(fogCol*1.15)*fogA+glowCol*glow*0.30;",
+        " float a=clamp(fogA+glow*0.30+vig*0.30+streak,0.,0.62);",
+        " col+=vec3(0.02,0.03,0.06)*vig;",
+        " gl_FragColor=vec4(col,a);}"
+      ].join("\n"));
+      if (!vs || !fs) return null;
+      var prog = gl.createProgram();
+      gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+      gl.useProgram(prog);
+      var buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+      var loc = gl.getAttribLocation(prog, "p");
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      var uni = {};
+      ["t","speed","wet","desert","sunset","bloomAmt","fogAmt"].forEach(function (n) {
+        uni[n] = gl.getUniformLocation(prog, n);
+      });
+      return { gl: gl, uni: uni, canvas: c };
+    }
+    function drawGlPost() {
+      if (!glPost) glPost = initGlPost();
+      var c = el.gl; if (!c) return;
+      var on = save.settings.fx.post && qualityTier() > 0;
+      c.style.display = on && glPost ? "" : "none";
+      if (!on || !glPost) return;
+      var gl = glPost.gl, u = glPost.uni;
+      var scale = [0.5, 0.65, 0.85][qualityTier()];
+      var gw = Math.max(2, Math.round(W * scale)), gh = Math.max(2, Math.round(H * scale));
+      if (c.width !== gw || c.height !== gh) { c.width = gw; c.height = gh; gl.viewport(0, 0, gw, gh); }
+      gl.uniform1f(u.t, S.time);
+      gl.uniform1f(u.speed, save.settings.reducedMotion ? 0 : clamp(S.speed / 70, 0, 1));
+      gl.uniform1f(u.wet, routeWetness(save.settings.route, S.z, save.settings.sunset));
+      gl.uniform1f(u.desert, S.desertBlend);
+      gl.uniform1f(u.sunset, save.settings.sunset ? 1 : 0);
+      gl.uniform1f(u.bloomAmt, save.settings.fx.bloom ? 1 : 0);
+      gl.uniform1f(u.fogAmt, save.settings.fx.fog ? 1 : 0);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
 
     /* ---------- input ---------- */
@@ -2546,7 +2918,7 @@
       " ": "nitro", shift: "tuck", c: "lookback", f: "wheelie"
     };
     var GAME_KEYS = ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright",
-                     " ", "shift", "c", "f", "v", "o", "h", "e", "p", "t", "m", "g", "enter"];
+                     " ", "shift", "c", "f", "v", "o", "h", "e", "p", "t", "m", "g", "l", "enter"];
     function onKey(down) {
       return function (e) {
         if (destroyed || activeInstance !== api || !root.isConnected) return;
@@ -2572,6 +2944,7 @@
         else if (key === "e") { S.overlay === "phone" ? closeOverlay() : openOverlay("phone"); }
         else if (key === "t") { save.settings.sunset = !save.settings.sunset; persist(); syncButtons(); toast(save.settings.sunset ? "🌇 Sunset" : "☀ Daytime"); }
         else if (key === "m") toggleSound();
+        else if (key === "l") toggleSlowMo();
         else if (key === "g") { S.overlay === "graphics" ? closeOverlay() : openOverlay("graphics"); }
         else if (key === "p") { S.mode === "playing" ? pauseGame() : (S.mode === "paused" && closeOverlay()); }
         else if (key === "enter" && (S.mode === "crashed" || S.mode === "busted")) recover();
@@ -2582,7 +2955,7 @@
     document.addEventListener("keydown", keyDown);
     document.addEventListener("keyup", keyUp);
     root.addEventListener("pointerdown", function () {
-      activeInstance = api;
+      activeInstance = api; ensureAudio();
       if (document.activeElement !== root) root.focus({ preventScroll: true });
     });
     root.addEventListener("focus", function () { activeInstance = api; });
@@ -2591,7 +2964,7 @@
       save.settings.sound = !save.settings.sound;
       persist(); syncButtons();
       if (save.settings.sound) { ensureAudio(); blip(660, 0.12, "sine", 0.07); toast("🔊 Engine sound on"); }
-      else { updateEngineSound(); toast("🔇 Engine sound off"); }
+      else { updateEngineSound(); toast("🔇 Muted"); }
     }
 
     /* touch / mouse hold buttons */
@@ -2633,6 +3006,8 @@
       else if (act === "camera") { cycleCamera(); if (S.overlay === "phone") showOverlay("phone"); }
       else if (act === "sunset") { save.settings.sunset = !save.settings.sunset; persist(); syncButtons(); toast(save.settings.sunset ? "🌇 Sunset" : "☀ Daytime"); }
       else if (act === "sound") toggleSound();
+      else if (act === "slowmo") toggleSlowMo();
+      else if (act === "penguin-toggle") togglePenguin();
       else if (act === "route") cycleRoute();
       else if (act === "route-set") setRoute(id);
       else if (act === "graphics") openOverlay("graphics");
@@ -2726,9 +3101,13 @@
         }
       }
       if (!document.hidden) {
-        step(dt);
+        var simDt = S.slowMo && S.mode === "playing" ? dt * 0.32 : dt;
+        S.frameDt = simDt;
+        step(simDt);
         render();
+        drawGlPost();
         updateHud(dt);
+        updateEngineSound();
       }
       rafId = raf(loop);
     }
@@ -2741,7 +3120,8 @@
       cycleCamera: cycleCamera, buyVehicle: buyVehicle, buyUpgrade: buyUpgrade,
       claimQuest: claimQuest, step: step, openGarage: function () { openOverlay("garage"); },
       setRoute: setRoute, cycleRoute: cycleRoute, setQuality: setQuality,
-      toggleFx: toggleFx, qualityTier: qualityTier,
+      toggleFx: toggleFx, qualityTier: qualityTier, toggleSlowMo: toggleSlowMo,
+      toggleSound: toggleSound, togglePenguin: togglePenguin, engineRpm: engineRpm, hasGlPost: function () { return !!glPost; },
       openGraphics: function () { openOverlay("graphics"); },
       openPhone: function () { openOverlay("phone"); },
       destroy: cleanup
