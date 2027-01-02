@@ -422,10 +422,32 @@ function queueCallSignal(userId, item) {
   const list = (callSignals.get(userId) || []).filter((x) => now - x.at < 120000);
   list.push(item); callSignals.set(userId, list.slice(-80));
 }
+/* Website presence for the Messages "Users" list: a signed-in Messages
+   account counts as "on Nexus now" while any Nexus page heartbeats
+   (public/nexus-presence.js, injected into every page), or while its
+   Messages WebSocket/SSE is connected. Only userId -> last-active ms is
+   kept, in memory; no page, title, location or browsing data is stored
+   or shown. TTL is env-tunable for tests; production default 90s with a
+   ~25s heartbeat, so leaving/closing disappears within ~90 seconds. */
+const sitePresence = new Map(); // userId -> last heartbeat ms
+const PRESENCE_TTL_MS = (() => { const n = Number(env("NEXUS_PRESENCE_TTL_MS"));
+  return Number.isFinite(n) && n >= 1000 ? Math.min(n, 600000) : 90000; })();
+function markSitePresence(userId) { if (userId) sitePresence.set(userId, Date.now()); }
+function sitePresent(userId) {
+  const at = sitePresence.get(userId);
+  if (!at) return false;
+  if (Date.now() - at > PRESENCE_TTL_MS) { sitePresence.delete(userId); return false; }
+  return true;
+}
+function pruneSitePresence() {
+  const cutoff = Date.now() - PRESENCE_TTL_MS;
+  for (const [uid, at] of sitePresence) if (at < cutoff) sitePresence.delete(uid);
+}
 function msgOnline(userId) {
   const sse = msgSubscribers.get(userId), ws = msgWsClients.get(userId);
-  return !!((sse && sse.size) || (ws && ws.size));
+  return !!((sse && sse.size) || (ws && ws.size) || sitePresent(userId));
 }
+const onNexusNow = (userId) => msgOnline(userId);
 /* Free STUN servers help browsers discover their public (reflexive)
    address so WebRTC can get past standard home routers. STUN is not a
    relay: media still flows peer-to-peer. An optional TURN relay can be
@@ -466,8 +488,9 @@ function findAccount(ref) {
 function publicAccount(u, viewerId) {
   if (!u) return null;
   return { id: u.id, username: u.username, displayName: u.displayName || u.username,
-    guest: !!u.guest, online: msgOnline(u.id), lastSeenAt: u.lastSeenAt || null,
-    ...(viewerId === u.id ? { discoverable: u.discoverable !== false, createdAt: u.createdAt } : {}) };
+    guest: !!u.guest, online: msgOnline(u.id), onNexusNow: onNexusNow(u.id), lastSeenAt: u.lastSeenAt || null,
+    ...(viewerId === u.id ? { discoverable: u.discoverable !== false,
+      viewWebUsers: u.viewWebUsers !== false, createdAt: u.createdAt } : {}) };
 }
 
 /* ---- Messages progress autosave (server copy) ----
@@ -514,6 +537,7 @@ function sanitizeProgress(input) {
   const st = (src.settings && typeof src.settings === "object") ? src.settings : {};
   if (typeof st.sound === "boolean") out.settings.sound = st.sound;
   if (typeof st.typingPreview === "boolean") out.settings.typingPreview = st.typingPreview;
+  if (typeof st.viewWebUsers === "boolean") out.settings.viewWebUsers = st.viewWebUsers;
   const inp = (src.inputs && typeof src.inputs === "object") ? src.inputs : {};
   for (const k of ["search", "messageSearch", "keypad", "groupName", "groupMembers", "joinCode"])
     if (typeof inp[k] === "string" && inp[k]) out.inputs[k] = clip(inp[k], 300);
@@ -934,7 +958,7 @@ async function handleMessagesApi(req, res, u, p) {
     /* Sliding 90-day session: every visit renews the cookie, so an active
        user stays signed in across browser restarts and redeploys (the
        signing secret is stable when a Render secret variable is set). */
-    if (me) setAccountCookie(req, res, me);
+    if (me) { setAccountCookie(req, res, me); markSitePresence(me.id); }
     else if (guest) setCookie(req, res, "nexus2_guest",
       sign({ gid: guest.id, exp: Date.now() + 90 * 864e5 }, accountSecret()), 90 * 86400);
     return json(res, 200, { user: publicAccount(actor, actor?.id), guest: !!guest,
@@ -985,8 +1009,9 @@ async function handleMessagesApi(req, res, u, p) {
     if (d.users.some((x) => x.username === username)) return json(res, 409, { error: "That username is taken. Try another, or sign in with it.", code: "username_taken" });
     const salt = crypto.randomBytes(16).toString("hex");
     const user = { id: id(), username, displayName, salt, hash: hashAccountPassword(password, salt),
-      discoverable: body.discoverable !== false, createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString() };
-    d.users.push(user); saveAccounts(d); setAccountCookie(req, res, user);
+      discoverable: body.discoverable !== false, viewWebUsers: body.viewWebUsers !== false,
+      createdAt: new Date().toISOString(), lastSeenAt: new Date().toISOString() };
+    d.users.push(user); saveAccounts(d); setAccountCookie(req, res, user); markSitePresence(user.id);
     audit("messages_register", username);
     return json(res, 201, { ok: true, user: publicAccount(user, user.id), redirect: "/messages", progress: null, inbox: messagesInboxSnapshot(user, false) });
   }
@@ -1012,13 +1037,13 @@ async function handleMessagesApi(req, res, u, p) {
         error: user ? "Wrong password for @" + username + ". Check caps lock and try again."
                     : "We could not find @" + username + " on the server. If this is your account, Nexus will restore it from this device, or you can create it again with the same username." }); }
     buckets.delete(failKey);
-    setAccountCookie(req, res, user); touchAccount(user);
+    setAccountCookie(req, res, user); touchAccount(user); markSitePresence(user.id);
     return json(res, 200, { ok: true, user: publicAccount(user, user.id), redirect: "/messages",
       progress: messagesStore().progressByUser[user.id] || null,
       inbox: messagesInboxSnapshot(user, false) });
   }
   if (p === "/api/messages/logout" && req.method === "POST") {
-    if (actor) closeMsgWsClients(actor.id);
+    if (actor) { closeMsgWsClients(actor.id); sitePresence.delete(actor.id); }
     setCookie(req, res, "nexus2_account", "", 0);
     setCookie(req, res, "nexus2_guest", "", 0);
     return json(res, 200, { ok: true });
@@ -1046,6 +1071,7 @@ async function handleMessagesApi(req, res, u, p) {
     const body = await readJson(req, 10000);
     const d = accountsStore(); const user = d.users.find((x) => x.id === me.id);
     if (typeof body.discoverable === "boolean") user.discoverable = body.discoverable;
+    if (typeof body.viewWebUsers === "boolean") user.viewWebUsers = body.viewWebUsers;
     if (body.displayName) user.displayName = clip(String(body.displayName).replace(/[<>]/g, "").trim(), 40) || user.displayName;
     saveAccounts(d);
     return json(res, 200, { ok: true, user: publicAccount(user, user.id) });
@@ -1078,14 +1104,50 @@ async function handleMessagesApi(req, res, u, p) {
       groups: myGroups.map((g) => publicGroup(g, me.id, byId)), messages: msgs,
       note: "Backup of your Nexus Messages progress/conversations. It does not contain your password." });
   }
+  if (p === "/api/messages/presence" && req.method === "POST") {
+    /* Lightweight "I am on the Nexus website" heartbeat. Signed-in
+       Messages accounts only (guests never reach here: needMe gate
+       above). The body is ignored on purpose — no page/title/location
+       is accepted, stored, or shown to anyone. A user's own visibility
+       follows Findable + blocks, not their View-web-users viewing
+       preference, so turning the toggle off hides others from you
+       without making you invisible. */
+    if (rateLimited(req, "msg-presence", 240, 60000)) return json(res, 429, { error: "Slow down a little." });
+    await readJson(req, 2000).catch(() => ({}));
+    markSitePresence(me.id);
+    return json(res, 200, { ok: true, ttlMs: PRESENCE_TTL_MS, heartbeatMs: 25000 });
+  }
+  if (p === "/api/messages/web-users" && req.method === "GET") {
+    /* "View web users" list = people on the Nexus website right now.
+       Off = no web users are returned at all. On = only accounts that
+       are currently present (heartbeat / Messages socket), chose
+       Findable, minus self and blocks (either direction). Offline
+       findable accounts are NOT listed. Guests never get the list. */
+    if (rateLimited(req, "msg-web-users", 120, 60000)) return json(res, 429, { error: "Slow down a little." });
+    if (me.viewWebUsers === false) return json(res, 200, { users: [], viewWebUsers: false });
+    pruneSitePresence();
+    const store = messagesStore();
+    const blocked = new Set(store.blocks
+      .filter((b) => b.from === me.id || b.to === me.id)
+      .map((b) => b.from === me.id ? b.to : b.from));
+    const users = accountsStore().users
+      .filter((x) => x.id !== me.id && x.discoverable !== false && !blocked.has(x.id) && onNexusNow(x.id))
+      .map((x) => publicAccount(x, me.id))
+      .sort((a, b) => String(a.displayName).localeCompare(String(b.displayName)))
+      .slice(0, 50);
+    return json(res, 200, { users, viewWebUsers: true, presence: true, ttlMs: PRESENCE_TTL_MS });
+  }
   if (p === "/api/messages/search" && req.method === "GET") {
     if (rateLimited(req, "msg-search", 60, 60000)) return json(res, 429, { error: "Slow down a little." });
+    if (me.viewWebUsers === false) return json(res, 200, { users: [], viewWebUsers: false });
     const q = normUsername(u.searchParams.get("q") || "");
     if (q.length < 2) return json(res, 200, { users: [] });
     const store = messagesStore();
-    const blockedByMe = new Set(store.blocks.filter((b) => b.from === me.id).map((b) => b.to));
+    const blocked = new Set(store.blocks
+      .filter((b) => b.from === me.id || b.to === me.id)
+      .map((b) => b.from === me.id ? b.to : b.from));
     const users = accountsStore().users
-      .filter((x) => x.id !== me.id && x.discoverable !== false && !blockedByMe.has(x.id) &&
+      .filter((x) => x.id !== me.id && x.discoverable !== false && !blocked.has(x.id) &&
         (x.username.includes(q) || String(x.displayName || "").toLowerCase().includes(q)))
       .slice(0, 20).map((x) => publicAccount(x, me.id));
     return json(res, 200, { users });
@@ -2595,20 +2657,47 @@ async function groqChat(messages, { modelOverride, maxTokens = 900 } = {}) {
    also accepted). The key is sent only in x-goog-api-key to Google, never
    logged, returned, or stored. Models are discovered from the API for the
    configured key, so newly available models appear without a code change. */
-const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
+/* Base is env-overridable only so tests can point at a local mock;
+   production default is Google's Gemini API. */
+const GEMINI_BASE = (env("GEMINI_BASE_URL") || "https://generativelanguage.googleapis.com/v1beta").replace(/\/+$/, "");
 const geminiKey = () => env("GEMINI_API_KEY") || env("GOOGLE_GENERATIVE_AI_API_KEY");
 const geminiConfigured = () => !!geminiKey();
 let geminiModelsCache = { at: 0, models: null };
 let geminiModelsInflight = null;
-function geminiError(status, upstreamMessage) {
+function geminiError(status, upstreamMessage, opts = {}) {
   const clean = clip(String(upstreamMessage || "").replace(/key=[^&\s]+/gi, "key=[redacted]"), 300);
-  const msg = status === 400 || status === 401 || status === 403
-    ? "Gemini rejected the request. Check that GEMINI_API_KEY in Render Environment is valid and has access to this model."
-    : status === 404 ? "That Gemini model is not available for this API key."
-    : status === 429 ? "Gemini rate limit or quota reached. Try again later or use another Nexus AI model."
-    : `Gemini is temporarily unavailable (HTTP ${status || 502}).`;
-  return Object.assign(new Error(msg), { status: status === 429 ? 429 : 502, geminiStatus: status || 502, upstream: clean });
+  const low = clean.toLowerCase();
+  /* Only blame the key when Google actually says the key is bad. A model
+     Google will not run for this key (retired preview, no access, wrong
+     API surface) is a model problem, not a key problem — other Gemini
+     models working proves the key is fine. */
+  const keyInvalid = status === 401 ||
+    /api key not valid|api_key_invalid|invalid api key|api key expired|key expired/.test(low);
+  const modelUnavailable = !keyInvalid && (status === 404 ||
+    /not found|not supported for|no longer available|not available to|does not have access|access denied|permission denied[^.]*model|model[^.]*permission/.test(low) ||
+    (opts.agentModel && [400, 403, 404].includes(status)));
+  const code = keyInvalid ? "key_invalid"
+    : modelUnavailable ? "model_unavailable"
+    : status === 429 ? "quota" : "provider_error";
+  const msg = keyInvalid
+    ? "Gemini rejected the API key. Check that GEMINI_API_KEY in Render Environment is valid."
+    : modelUnavailable
+      ? (opts.agentModel
+        ? `Google would not run that preview model (${opts.agentModel}) for this key.`
+        : "That Gemini model is not available for chat with this API key.")
+      : status === 429 ? "Gemini rate limit or quota reached. Try again later or use another Nexus AI model."
+      : status === 400 ? "Gemini rejected the request parameters for this model."
+      : status === 403 ? "Gemini refused the request for this model."
+      : `Gemini is temporarily unavailable (HTTP ${status || 502}).`;
+  return Object.assign(new Error(msg), { status: status === 429 ? 429 : 502,
+    geminiStatus: status || 502, upstream: clean, code });
 }
+/* Antigravity (and Deep Research) are Google managed agents, not plain
+   generateContent chat models: they run through the Interactions API
+   with agent=<id> + environment="remote". Sending them to
+   :generateContent is what got rejected. They stay selectable in the
+   picker exactly as discovered; only the request path differs. */
+const isGeminiManagedAgent = (id) => /^(antigravity|deep-research)(-|$)/.test(String(id || "").toLowerCase());
 async function geminiFetch(pathname, { method = "GET", body, timeout = 45000, signal } = {}) {
   if (!geminiConfigured()) throw Object.assign(new Error("Gemini is not configured. Add GEMINI_API_KEY in Render Environment."), { status: 503 });
   let r;
@@ -2625,13 +2714,15 @@ async function geminiFetch(pathname, { method = "GET", body, timeout = 45000, si
 async function geminiJson(pathname, opts = {}) {
   const r = await geminiFetch(pathname, opts);
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw geminiError(r.status, data.error?.message || data.message || "");
+  if (!r.ok) throw geminiError(r.status, data.error?.message || data.message || "",
+    { agentModel: opts.agentModel });
   return data;
 }
 const geminiModelId = (name) => String(name || "").replace(/^models\//, "").trim();
 function geminiCapability(model) {
   const id = geminiModelId(model.name || model.id).toLowerCase();
   const methods = model.supportedGenerationMethods || model.methods || [];
+  if (isGeminiManagedAgent(id)) return ["chat", "agent"];
   const caps = [];
   if (methods.includes("generateContent") || methods.includes("streamGenerateContent")) caps.push("chat");
   if (methods.includes("embedContent") || methods.includes("batchEmbedContents")) caps.push("embeddings");
@@ -2659,6 +2750,7 @@ async function geminiListModels(force = false) {
           id, name: m.name, displayName: m.displayName || id, description: m.description || "",
           inputTokenLimit: m.inputTokenLimit || null, outputTokenLimit: m.outputTokenLimit || null,
           methods: m.supportedGenerationMethods || [], capabilities: geminiCapability(m),
+          agent: isGeminiManagedAgent(id),
         });
       }
       pageToken = data.nextPageToken || "";
@@ -2704,7 +2796,7 @@ async function geminiResolveModel(requested, capability, task = "standard") {
     : capability === "audio" ? [/flash.*tts/, /tts/, /speech/]
     : [/veo.*fast/, /veo/, /video/];
   // Chat must not accidentally pick image/TTS-only generateContent models.
-  const pool = capability === "chat" ? models.filter((m) => !m.capabilities.includes("image") && !m.capabilities.includes("audio") && !m.capabilities.includes("video")) : models;
+  const pool = capability === "chat" ? models.filter((m) => !isGeminiManagedAgent(m.id) && !m.capabilities.includes("image") && !m.capabilities.includes("audio") && !m.capabilities.includes("video")) : models;
   const picked = geminiPick(pool, capability, prefs);
   if (!picked) throw Object.assign(new Error(`No Gemini ${capability} model is available for this API key.`), { status: 404 });
   return picked;
@@ -2720,8 +2812,45 @@ function geminiContents(messages) {
 function geminiText(data) {
   return (data.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("");
 }
+function geminiAgentInput(messages) {
+  const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+  const turns = messages.filter((m) => m.role !== "system" && String(m.content || "").trim())
+    .map((m) => (m.role === "assistant" ? "Assistant: " : "User: ") + String(m.content).trim());
+  return [system ? "Instructions:\n" + system : "",
+    turns.length > 1 ? "Conversation so far:\n" + turns.slice(0, -1).join("\n\n") : "",
+    turns.length ? turns[turns.length - 1].replace(/^User: /, "") : "Hello",
+    "Answer the last user message directly and completely in your final output."]
+    .filter(Boolean).join("\n\n");
+}
+function geminiAgentText(data) {
+  if (typeof data?.output_text === "string" && data.output_text.trim()) return data.output_text;
+  const steps = Array.isArray(data?.steps) ? data.steps : [];
+  const collect = (step) => (Array.isArray(step?.content) ? step.content : [])
+    .filter((c) => c && (c.type === "text" || typeof c.text === "string"))
+    .map((c) => c.text || "").join("");
+  const outputs = steps.filter((st) => st?.type === "model_output").map(collect).filter((t) => t.trim());
+  if (outputs.length) return outputs.join("\n");
+  const anyText = steps.map(collect).filter((t) => t.trim());
+  return anyText.length ? anyText[anyText.length - 1] : "";
+}
+async function geminiAgentChat(messages, modelId, signal) {
+  /* Correct shape for managed agents: POST /v1beta/interactions with
+     agent=<id>, input=<task>, environment="remote". No temperature /
+     max_output_tokens / thinking fields — the agent API rejects them. */
+  const data = await geminiJson("/interactions", {
+    method: "POST", timeout: 180000, signal, agentModel: modelId,
+    body: { agent: modelId, input: geminiAgentInput(messages), environment: "remote" },
+  });
+  if (data?.status && !["completed", "succeeded", "done"].includes(String(data.status).toLowerCase()))
+    throw geminiError(502, data.error?.message || ("interaction status " + data.status), { agentModel: modelId });
+  const text = geminiAgentText(data);
+  if (!text.trim()) throw geminiError(502, "empty agent response", { agentModel: modelId });
+  return { text, model: "gemini:" + modelId, provider: "gemini",
+    usage: data.usage || data.usageMetadata || null, finishReason: data.status || "completed" };
+}
 async function geminiChatFull(messages, { model, task = "standard", maxTokens = 900 } = {}) {
   const modelId = await geminiResolveModel(model, "chat", task);
+  if (isGeminiManagedAgent(modelId)) return geminiAgentChat(messages, modelId);
   const { system, contents } = geminiContents(messages);
   const data = await geminiJson(`/models/${encodeURIComponent(modelId)}:generateContent`, {
     method: "POST", timeout: 90000,
@@ -2737,6 +2866,15 @@ async function geminiChatFull(messages, { model, task = "standard", maxTokens = 
 }
 async function geminiStream(messages, { model, task = "standard", maxTokens = 900, onToken, onModel, signal } = {}) {
   const modelId = await geminiResolveModel(model, "chat", task);
+  if (isGeminiManagedAgent(modelId)) {
+    /* Managed agents answer as one completed interaction; emit it in
+       chunks once it succeeds so a denial still falls back cleanly
+       before any token reaches the client. */
+    const out = await geminiAgentChat(messages, modelId, signal);
+    if (onModel) onModel("gemini:" + modelId, task);
+    for (let i = 0; i < out.text.length; i += 160) onToken(out.text.slice(i, i + 160));
+    return { model: "gemini:" + modelId, provider: "gemini", task };
+  }
   const { system, contents } = geminiContents(messages);
   const r = await geminiFetch(`/models/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse`, {
     method: "POST", timeout: 120000, signal,
@@ -2746,7 +2884,7 @@ async function geminiStream(messages, { model, task = "standard", maxTokens = 90
       generationConfig: { temperature: 0.6, maxOutputTokens: Math.max(64, Math.min(8192, Number(maxTokens) || 900)) },
     },
   });
-  if (!r.ok || !r.body) { const d = await r.json().catch(() => ({})); throw geminiError(r.status, d.error?.message || ""); }
+  if (!r.ok || !r.body) { const d = await r.json().catch(() => ({})); throw geminiError(r.status, d.error?.message || "", { agentModel: isGeminiManagedAgent(modelId) ? modelId : undefined }); }
   if (onModel) onModel("gemini:" + modelId, task);
   const dec = new TextDecoder(); let buf = "", sent = 0;
   const handle = (line) => {
@@ -3300,8 +3438,10 @@ function catalogModel(provider, m) {
   const base = displayName && displayName !== m.id ? `${displayName} — ${m.id}` : m.id;
   return {
     id: `${provider}:${m.id}`, provider, model: m.id, displayName,
-    label: (chat ? base : `${base} (${capabilities.join(", ") || "not chat in Nexus"})`) + (m.tierLabel ? ` (${m.tierLabel})` : ""),
-    capabilities, chat,
+    label: (chat ? base + (m.agent ? " (managed agent)" : "")
+      : `${base} (${capabilities.join(", ") || "not chat in Nexus"})`) + (m.tierLabel ? ` (${m.tierLabel})` : ""),
+    capabilities, chat, agent: !!m.agent,
+    disabledReason: chat ? null : "From your key, but not a chat model in Nexus",
   };
 }
 const sortCatalogModels = (models) => models.sort((a, b) =>
@@ -3433,13 +3573,26 @@ async function aiRoutedOnce(messages, opts = {}) {
   }
   throw lastErr || aiNotConfigured();
 }
+function aiFallbackNotice(model, e) {
+  const raw = String(model || "");
+  const provider = raw.split(":")[0];
+  const label = { gemini: "Gemini", openai: "OpenAI", muse: "Muse", groq: "Groq" }[provider] || "AI";
+  if (/antigravity/i.test(raw) && e?.code === "model_unavailable")
+    return `Google would not run that preview model (${raw.replace(/^gemini:/, "")}) for this key, so Nexus AI used Default. It stays in the picker.`;
+  if (e?.code === "model_unavailable" || e?.status === 404)
+    return `That ${label} model isn't available for chat, so Nexus AI used Default.`;
+  if (e?.code === "quota" || e?.status === 429)
+    return "That model hit its limit, so Nexus AI used Default.";
+  return "That model could not answer, so Nexus AI used Default.";
+}
 async function aiRouted(messages, opts = {}) {
   try { return await aiRoutedOnce(messages, opts); }
   catch (e) {
     if (!opts.model || opts._fallbackUsed) throw e;
     console.error("Explicit AI model fallback:", opts.model, e.message);
     const out = await aiRoutedOnce(messages, { ...opts, model: undefined, tools: undefined, _fallbackUsed: true });
-    return { ...out, fallbackFrom: opts.model, fallbackReason: e.message };
+    return { ...out, fallbackFrom: opts.model, fallbackReason: e.message,
+      fallbackCode: e.code || null, fallbackNotice: aiFallbackNotice(opts.model, e) };
   }
 }
 async function aiOnce(messages, opts = {}) {
@@ -3627,9 +3780,10 @@ async function streamRouted(messages, opts = {}) {
   } catch (e) {
     if (!opts.model || opts._fallbackUsed || sent > 0 || opts.signal?.aborted) throw e;
     console.error("Explicit AI stream fallback:", opts.model, e.message);
-    if (opts.onNotice) opts.onNotice(`${opts.model} could not answer (${e.message}) Nexus AI switched to Default.`);
+    if (opts.onNotice) opts.onNotice(aiFallbackNotice(opts.model, e));
     const out = await streamRoutedOnce(messages, { ...opts, model: undefined, tools: undefined, _fallbackUsed: true });
-    return { ...out, fallbackFrom: opts.model, fallbackReason: e.message };
+    return { ...out, fallbackFrom: opts.model, fallbackReason: e.message,
+      fallbackCode: e.code || null, fallbackNotice: aiFallbackNotice(opts.model, e) };
   }
 }
 async function transcribeAudio({ audio, mime = "audio/webm" } = {}) {
@@ -3703,7 +3857,7 @@ async function aiStream(req, res, messages, opts = {}) {
       onNotice: (notice) => send({ notice }),
       onToken: (c) => send({ content: c }),
     });
-    send({ done: true, model: out.model, provider: out.provider || null, task: out.task, ...(out.fallbackFrom ? { fallbackFrom: out.fallbackFrom } : {}), ...(out.toolCalls?.length ? { tool_calls: out.toolCalls } : {}), elapsedMs: Date.now() - started });
+    send({ done: true, model: out.model, provider: out.provider || null, task: out.task, ...(out.fallbackFrom ? { fallbackFrom: out.fallbackFrom, fallbackCode: out.fallbackCode || null, fallbackNotice: out.fallbackNotice || null } : {}), ...(out.toolCalls?.length ? { tool_calls: out.toolCalls } : {}), elapsedMs: Date.now() - started });
   } catch (e) { if (!signal.aborted) { console.error("AI stream", e.message); send({ error: [400, 404, 429, 503].includes(e.status) ? e.message : "The AI response was interrupted. Please try again." }); } }
   if (!res.destroyed && !res.writableEnded) res.end();
 }
@@ -4507,7 +4661,10 @@ function serveFile(res, file, req) {
           html = html.replace(/<body([^>]*)>/i, "<body$1>" + banner);
         }
       } catch {}
-      body = Buffer.from(html.includes("__nexusLinkGuard") ? html : html.replace(/<\/body>/i, LINK_GUARD + "</body>"));
+      const presenceTag = html.includes("nexus-presence.js") ? "" :
+        '<script src="/nexus-presence.js?v=20270102-presence" defer></script>';
+      body = Buffer.from(html.replace(/<\/body>/i,
+        (html.includes("__nexusLinkGuard") ? "" : LINK_GUARD) + presenceTag + "</body>"));
     }
     const etag = '"' + crypto.createHash("sha256").update(body).digest("base64url").slice(0, 24) + '"';
     const frameAncestors = path.basename(file) === "index.html" ? "*" : "'self'";
@@ -4649,7 +4806,7 @@ const server = http.createServer(async (req, res) => {
       headers(res, "application/opensearchdescription+xml; charset=utf-8", { cache: "no-cache", headers: { "Content-Length": Buffer.byteLength(xml) } });
       return res.end(req.method === "HEAD" ? undefined : xml);
     }
-    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/games-hub.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js", "/fox-assistant.js", "/fun-restored.js", "/fun-restored.css", "/clean-home.css", "/clean-home.js", "/widget-apps.css", "/widget-apps.js", "/app-windows.css", "/app-windows.js", "/earth.css", "/earth.js", "/ai-app.css", "/ai-app.js", "/messages.css", "/messages.js", "/pwa.js", "/holiday-theme.js", "/nexus-apps.js", "/nexus-apps.css", "/nexus-pro-productivity.js", "/nexus-pro-media.js", "/nexus-pro-business.js", "/nexus-agent-app.js", "/nexus-throttle.js", "/responsive.css", "/tryit.js", "/nexus-identity.css", "/search-bars.css", "/nexus-progress.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
+    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/games-hub.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js", "/fox-assistant.js", "/fun-restored.js", "/fun-restored.css", "/clean-home.css", "/clean-home.js", "/widget-apps.css", "/widget-apps.js", "/app-windows.css", "/app-windows.js", "/earth.css", "/earth.js", "/ai-app.css", "/ai-app.js", "/messages.css", "/messages.js", "/pwa.js", "/holiday-theme.js", "/nexus-apps.js", "/nexus-apps.css", "/nexus-pro-productivity.js", "/nexus-pro-media.js", "/nexus-pro-business.js", "/nexus-agent-app.js", "/nexus-throttle.js", "/responsive.css", "/tryit.js", "/nexus-identity.css", "/search-bars.css", "/nexus-progress.js", "/nexus-presence.js"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
     if (/^\/flagship(-[a-z]+)?\.(js|css)$/.test(p) || /^\/playground(-[a-z]+)?\.(js|css)$/.test(p)
         || /^\/(reality\/)?reality(-[a-z]+)?\.(js|css)$/.test(p) || /^\/store\.(js|css)$/.test(p)
         || p === "/quantum-flagship.js" || p === "/quantum-reality.js" || p === "/quantum-facility.js" || p === "/quantum-stocks.js" || p === "/quantum-search.js" || p === "/quantum-story.js" || p === "/tilt.js" || p === "/tilt.css")
