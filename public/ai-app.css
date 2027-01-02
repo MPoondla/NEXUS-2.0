@@ -242,3 +242,6 @@ svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-l
 @media (prefers-reduced-motion:reduce){
   .nxai-side{transition:none}
 }
+
+.nxai-agent-bar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 auto 10px;max-width:820px;padding:10px 14px;border-radius:16px;border:1px solid rgba(109,75,216,.35);background:linear-gradient(120deg,rgba(109,75,216,.14),rgba(56,198,216,.12));font-size:14px}
+.nxai-agent-bar a{min-height:44px;display:inline-flex;align-items:center;padding:6px 14px;border-radius:999px;background:linear-gradient(120deg,#6d4bd8,#2f7df6);color:#fff;font-weight:700;text-decoration:none}

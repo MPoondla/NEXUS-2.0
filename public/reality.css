@@ -1,14 +1,14 @@
 /* 🦋🏙️ Nexus Reality — dark everywhere, Google-dark base (matches flagship) */
-:root{--rx-bg:#17181a;--rx-card:#202124;--rx-card2:#26272b;--rx-text:#e8eaed;--rx-muted:#bcc3cc;--rx-border:#3c4043;--rx-accent:#78b2ff;--rx-accent2:#c084fc;--rx-good:#34d399;--rx-bad:#fecaca;--rx-gold:#fcd34d;--rx-cyan:#22d3ee}
+:root{--rx-bg:#17181a;--rx-card:#10182e;--rx-card2:#26272b;--rx-text:#eef2ff;--rx-muted:#bcc3cc;--rx-border:#33415e;--rx-accent:#78b2ff;--rx-accent2:#c084fc;--rx-good:#34d399;--rx-bad:#fecaca;--rx-gold:#fcd34d;--rx-cyan:#22d3ee}
 *{box-sizing:border-box}
 body.rx-body{background:var(--rx-bg);color:var(--rx-text);font-family:Arial,Helvetica,sans-serif;margin:0}
 .rx-wrap{max-width:1080px;margin:0 auto;padding:20px 16px 80px}
 .rx-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 0}
 .rx-top a{color:var(--rx-accent);text-decoration:none}
 .rx-logo{font-size:34px;font-weight:700;letter-spacing:.5px;margin-left:auto}
-.rx-logo .b{color:#8ab4f8}.rx-logo .r{color:#f28b82}.rx-logo .y{color:#fdd663}.rx-logo .g{color:#81c995}
+.rx-logo .b{color:#a5b4fc}.rx-logo .r{color:#f472b6}.rx-logo .y{color:#f2c14e}.rx-logo .g{color:#2dd4bf}
 .rx-logo-sub{font-size:16px;color:var(--rx-muted)}
-.rx-hero{background:linear-gradient(160deg,#1d2433,#202124 55%,#241d33);border:1px solid var(--rx-border);border-radius:20px;padding:26px 22px;margin-bottom:26px}
+.rx-hero{background:linear-gradient(160deg,#1d2433,#10182e 55%,#241d33);border:1px solid var(--rx-border);border-radius:20px;padding:26px 22px;margin-bottom:26px}
 .rx-hero h1{margin:6px 0 10px;font-size:30px;line-height:1.2}
 .rx-hero p{color:#c9ced6;line-height:1.6;margin:0 0 12px}
 .rx-honest{color:var(--rx-muted)!important;font-size:14px}
@@ -20,7 +20,7 @@ body.rx-body{background:var(--rx-bg);color:var(--rx-text);font-family:Arial,Helv
 .rx-section h2{margin:4px 0 6px;font-size:26px}
 .rx-desc{color:var(--rx-muted);line-height:1.55;margin:6px 0 16px}
 .rx-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-.rx-input{flex:1;min-width:220px;background:#303134;border:1px solid var(--rx-border);border-radius:999px;color:var(--rx-text);padding:12px 18px;font-size:16px;outline:none}
+.rx-input{flex:1;min-width:220px;background:#1b2440;border:1px solid var(--rx-border);border-radius:999px;color:var(--rx-text);padding:12px 18px;font-size:16px;outline:none}
 .rx-input:focus{border-color:var(--rx-accent)}
 .rx-btn{background:var(--rx-accent);color:#10233f;border:0;border-radius:999px;padding:11px 20px;font-size:15px;font-weight:700;cursor:pointer}
 .rx-btn:hover{filter:brightness(1.1)}
@@ -49,7 +49,7 @@ body.rx-body{background:var(--rx-bg);color:var(--rx-text);font-family:Arial,Helv
 .rx-verdict{font-size:16px;line-height:1.55;margin-top:8px}
 .rx-metric{margin-top:12px;font-size:13px}
 .rx-metric .rx-metric-head{display:flex;justify-content:space-between;color:var(--rx-muted);margin-bottom:4px}
-.rx-bar{height:12px;border-radius:999px;background:#303134;overflow:hidden}
+.rx-bar{height:12px;border-radius:999px;background:#1b2440;overflow:hidden}
 .rx-bar>i{display:block;height:100%;border-radius:999px;transition:width .25s ease;background:var(--rx-accent)}
 .rx-chart{width:100%;height:220px;display:block;background:#101114;border:1px solid var(--rx-border);border-radius:14px;margin-top:14px}
 .rx-dominoes{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
@@ -86,7 +86,7 @@ body.rx-body{background:var(--rx-bg);color:var(--rx-text);font-family:Arial,Helv
 .rx-trail{margin-top:10px;color:var(--rx-muted);font-size:13px;line-height:1.6}
 .rx-trail button{background:none;border:0;color:var(--rx-accent);cursor:pointer;font-size:13px;padding:0}
 .rx-controls-hint{color:var(--rx-muted);font-size:13px;margin-top:10px;line-height:1.6}
-kbd{background:#303134;border:1px solid var(--rx-border);border-bottom-width:2px;border-radius:6px;padding:1px 6px;font-family:inherit;font-size:12px}
+kbd{background:#1b2440;border:1px solid var(--rx-border);border-bottom-width:2px;border-radius:6px;padding:1px 6px;font-family:inherit;font-size:12px}
 
 @media(max-width:760px){
   .rx-bf-grid{grid-template-columns:1fr}

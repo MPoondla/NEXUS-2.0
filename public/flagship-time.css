@@ -53,8 +53,8 @@
 .ft-arena.ft-clash .ft-side-against{transform:translateX(-7px)}
 .ft-avatar{font-size:44px;line-height:1;text-align:center}
 .ft-side-name{text-align:center;font-weight:800;letter-spacing:1.5px;margin:6px 0 10px}
-.ft-side-for .ft-side-name{color:#8ab4f8}
-.ft-side-against .ft-side-name{color:#f28b82}
+.ft-side-for .ft-side-name{color:#a5b4fc}
+.ft-side-against .ft-side-name{color:#f472b6}
 .ft-score-num{text-align:center;color:var(--fs-muted);font-size:13px;margin-top:6px;font-variant-numeric:tabular-nums}
 .ft-fill-for{background:#4f8ff7}
 .ft-fill-against{background:#f87171}
@@ -72,7 +72,7 @@
 .ft-vote{text-align:center;margin-top:18px;background:#101114;border:1px solid var(--fs-gold);border-radius:16px;padding:16px}
 .ft-vote p{margin:0 0 12px;font-weight:700}
 .ft-vote .fs-row{justify-content:center}
-.ft-verdict{text-align:center;margin-top:18px;border:1px solid var(--fs-gold);background:linear-gradient(180deg,#2a2410,#202124);border-radius:18px;padding:22px 16px}
+.ft-verdict{text-align:center;margin-top:18px;border:1px solid var(--fs-gold);background:linear-gradient(180deg,#2a2410,#10182e);border-radius:18px;padding:22px 16px}
 .ft-verdict .ft-crown{font-size:48px;line-height:1.1}
 .ft-verdict h3{margin:6px 0;font-size:24px}
 .ft-verdict p{color:var(--fs-muted);margin:0 0 14px;line-height:1.55}

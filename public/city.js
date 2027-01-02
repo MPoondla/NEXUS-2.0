@@ -21,8 +21,8 @@
     closePanel();
     overlay = document.createElement("div"); overlay.className = "city-overlay";
     overlay.innerHTML = `<div class="city-card" role="dialog" aria-label="${esc(title)}">
-      <div class="city-head"><h3>${esc(title)}</h3><span><button class="btn ghost" data-city-hub type="button">Utilities</button>
-      <button class="btn ghost" data-city-close type="button" aria-label="Close"></button></span></div>
+      <div class="city-head"><h3>${esc(title)}</h3><span><button class="btn ghost" data-city-hub type="button">🏙️ City tools</button>
+      <button class="btn ghost" data-city-close type="button" aria-label="Close">✕</button></span></div>
       <div class="city-body">${html || ""}</div></div>`;
     document.body.appendChild(overlay);
     $c("[data-city-close]", overlay).onclick = closePanel;
@@ -81,7 +81,7 @@
       $c("#cList", b).innerHTML = (items.length ? `<p class="city-note">${items.filter((i) => i.done).length}/${items.length} done</p>` : "") +
         items.map((it, i) => `<label class="city-check"><input type="checkbox" data-i="${i}" ${it.done ? "checked" : ""}>
         <span style="${it.done ? "text-decoration:line-through;opacity:.6" : ""}">${esc(it.text)}</span>
-        <button class="btn ghost" data-del="${i}" type="button"></button></label>`).join("") || "Nothing yet — add your first item."; };
+        <button class="btn ghost" data-del="${i}" type="button" aria-label="Delete item">✕</button></label>`).join("") || "Nothing yet — add your first item."; };
     const add = () => { const t = $c("#cAdd", b).value.trim(); if (!t) return; const items = store(key, []);
       items.unshift({ text: t, done: false }); setStore(key, items.slice(0, 300)); $c("#cAdd", b).value = ""; render(); };
     $c("#cAddBtn", b).onclick = add;
@@ -101,7 +101,7 @@
     const render = () => { const items = store(key, []).slice().sort((a, z) => days(a.date) - days(z.date));
       $c("#cList", b).innerHTML = items.map((it) => { const d = days(it.date);
         return `<div class="city-check"><span><b>${esc(it.name)}</b> · ${esc(it.date)} · ${d === 0 ? "today!" : d > 0 ? "in " + d + " day(s)" : Math.abs(d) + " day(s) ago"}</span>
-        <button class="btn ghost" data-del="${esc(it.name + "|" + it.date)}" type="button"></button></div>`; }).join("") || "Nothing yet — add a name and date."; };
+        <button class="btn ghost" data-del="${esc(it.name + "|" + it.date)}" type="button" aria-label="Delete">✕</button></div>`; }).join("") || "Nothing yet — add a name and date."; };
     $c("#cAddBtn", b).onclick = () => { const name = $c("#cName", b).value.trim(), date = $c("#cDate", b).value; if (!name || !date) return;
       const items = store(key, []); items.push({ name, date }); setStore(key, items.slice(0, 300)); $c("#cName", b).value = ""; render(); };
     $c("#cList", b).addEventListener("click", (e) => { if (e.target.dataset.del === undefined) return;
@@ -1098,7 +1098,7 @@
   window.NexusCity = { count: TOOLS.length, labels, open: openHub, tools: TOOLS };
 
   if (window.Mega && typeof Mega.registerCommand === "function") {
-    Mega.registerCommand("Utilities", openHub);
+    Mega.registerCommand("City tools", openHub);
     TOOLS.forEach((t) => Mega.registerCommand(t.label, t.fn));
   }
   document.addEventListener("keydown", (e) => {
@@ -1113,13 +1113,13 @@
     if (document.getElementById("cityBtn")) return;
     const toolbar = $c(".nx-toolbar");
     if (toolbar) { const btn = document.createElement("button");
-      btn.type = "button"; btn.className = "g-btn"; btn.id = "cityBtn"; btn.textContent = "Utilities";
-      btn.title = "Utilities (Ctrl+Shift+C)"; btn.onclick = openHub;
+      btn.type = "button"; btn.className = "g-btn"; btn.id = "cityBtn"; btn.textContent = "🏙️ City tools";
+      btn.title = "City tools (Ctrl+Shift+C)"; btn.onclick = openHub;
       toolbar.appendChild(btn); return; }
     if (++tries < 12) { setTimeout(injectButton, 500); return; }
     const fab = document.createElement("button");
-    fab.type = "button"; fab.className = "city-fab"; fab.id = "cityBtn"; fab.textContent = "Utilities";
-    fab.title = "Utilities (Ctrl+Shift+C)"; fab.onclick = openHub;
+    fab.type = "button"; fab.className = "city-fab"; fab.id = "cityBtn"; fab.textContent = "🏙️ City tools";
+    fab.title = "City tools (Ctrl+Shift+C)"; fab.onclick = openHub;
     document.body.appendChild(fab);
   })();
 })();

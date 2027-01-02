@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#202124">
+<meta name="theme-color" content="#10182e">
 <title>🔑 Nexus API — free keys that work anywhere</title>
 <meta name="description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever.">
 
 <link rel="stylesheet" href="/edge.css">
 <link rel="stylesheet" href="/chameleon.css">
-<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png?v=20261230-favicon2"><link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png?v=20261230-favicon2"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-favicon2"><link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png?v=20261230-favicon2"><link rel="shortcut icon" href="/favicon.ico?v=20261230-favicon2"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2"><link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/developers"><meta property="og:type" content="website"><meta property="og:site_name" content="Nexus"><meta property="og:title" content="Nexus API — free keys that work anywhere"><meta property="og:description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever."><meta property="og:url" content="https://nexus-2-0-xwhb.onrender.com/developers"><meta property="og:image" content="https://nexus-2-0-xwhb.onrender.com/og-image.png?v=20261230-favicon2"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="Nexus API — free keys that work anywhere"><meta name="twitter:description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever."><meta name="twitter:image" content="https://nexus-2-0-xwhb.onrender.com/og-image.png?v=20261230-favicon2"><link rel="manifest" href="/manifest.webmanifest?v=20261230-favicon2"><link rel="stylesheet" href="/fun-restored.css"></head>
+<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png?v=20261230-favicon2"><link rel="icon" type="image/png" sizes="144x144" href="/favicon-144.png?v=20261230-favicon2"><link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-favicon2"><link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png?v=20261230-favicon2"><link rel="shortcut icon" href="/favicon.ico?v=20261230-favicon2"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2"><link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/developers"><meta property="og:type" content="website"><meta property="og:site_name" content="Nexus"><meta property="og:title" content="Nexus API — free keys that work anywhere"><meta property="og:description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever."><meta property="og:url" content="https://nexus-2-0-xwhb.onrender.com/developers"><meta property="og:image" content="https://nexus-2-0-xwhb.onrender.com/og-image.png?v=20261230-favicon2"><meta name="twitter:card" content="summary"><meta name="twitter:title" content="Nexus API — free keys that work anywhere"><meta name="twitter:description" content="Nexus API — real, unlimited free API keys that work anywhere. No pay, ever."><meta name="twitter:image" content="https://nexus-2-0-xwhb.onrender.com/og-image.png?v=20261230-favicon2"><link rel="manifest" href="/manifest.webmanifest?v=20261230-favicon2"><link rel="stylesheet" href="/fun-restored.css"><link rel="stylesheet" href="/nexus-identity.css?v=20270102-identity"></head>
 <body class="edge-page">
 <header class="edge-top">
-  <a class="edge-logo" href="/" aria-label="Nexus home"><span class="b">N</span><span class="r">E</span><span class="y">X</span><span class="b">U</span><span class="g">S</span></a>
+  <a class="edge-logo" href="/" aria-label="Nexus home"><img src="/favicon-192.png?v=20270102-identity" alt="" width="30" height="30"><span class="nx-word">Nexus</span></a>
   <nav class="edge-nav" aria-label="Nexus sections">
     <a href="/">Search</a><a href="/#ai">Nexus AI</a><a href="/agent">Agent</a>
     <a href="/memory">Memory</a><a href="/developers" class="on">API</a><a href="/tools">Tools</a>
@@ -77,11 +77,13 @@
   </section>
 
   <section class="edge-card">
-    <h2>Gemini + OpenAI models</h2>
-    <p class="edge-muted">Add <code>GEMINI_API_KEY</code> and/or <code>OPENAI_API_KEY</code> in <b>Render → Environment</b> (never paste keys into Nexus or GitHub). <code>GOOGLE_GENERATIVE_AI_API_KEY</code> also works as a Gemini fallback name. Nexus discovers the models available to each key automatically; public Nexus AI stays one assistant with no model picker.</p>
-    <p class="edge-muted" id="geminiStatus">Gemini configured: checking…</p><p class="edge-muted" id="openaiStatus">OpenAI configured: checking…</p>
-    <div class="edge-row"><button id="loadGeminiModels" class="edge-btn ghost" type="button">List Gemini models (admin)</button><button id="loadOpenaiModels" class="edge-btn ghost" type="button">List OpenAI models (admin)</button><span class="edge-muted">Unlock admin above first.</span></div>
-    <div id="geminiModels" style="margin-top:10px"></div>
+    <h2>Gemini + OpenAI + Muse models</h2>
+    <p class="edge-muted">Add <code>GEMINI_API_KEY</code>, <code>OPENAI_API_KEY</code> and/or Meta Muse <code>MODEL_API_KEY</code> in <b>Render → Environment</b> (never paste keys into Nexus or GitHub). <code>GOOGLE_GENERATIVE_AI_API_KEY</code> also works as a Gemini fallback name, and <code>MUSE_API_KEY</code> as a Muse alias. Nexus discovers the models available to each key automatically; signed-in users pick from the grouped Default dropdown.</p>
+    <p class="edge-muted" id="geminiStatus">Gemini configured: checking…</p><p class="edge-muted" id="openaiStatus">OpenAI configured: checking…</p><p class="edge-muted" id="museStatus">Muse configured: checking…</p>
+    <div class="edge-row"><button id="loadGeminiModels" class="edge-btn ghost" type="button">List Gemini models (admin)</button><button id="loadOpenaiModels" class="edge-btn ghost" type="button">List OpenAI models (admin)</button><button id="loadMuseModels" class="edge-btn ghost" type="button">List Muse models (admin)</button><span class="edge-muted" id="modelAdminNote">Unlock admin above first.</span></div>
+    <div id="geminiModels" style="margin-top:10px" aria-label="Gemini models"></div>
+    <div id="openaiModels" style="margin-top:10px" aria-label="OpenAI models"></div>
+    <div id="museModels" style="margin-top:10px" aria-label="Muse models"></div>
   </section>
 
   <section class="edge-card">
@@ -89,8 +91,8 @@
     <table class="edge-table">
       <thead><tr><th>Endpoint</th><th>What it does</th></tr></thead>
       <tbody>
-        <tr><td><code>POST /api/v1/chat</code></td><td>Chat with the multi-model router. Options: <code>message</code> or <code>messages</code>, <code>model</code> (auto/fast/standard/smart or <code>gemini:MODEL_ID</code> / <code>openai:MODEL_ID</code> from the models list), <code>live_search</code> (true = live web results + cited sources), <code>stream</code> (true = Server-Sent Events), <code>max_tokens</code>.</td></tr>
-        <tr><td><code>GET /api/v1/models</code></td><td>List Nexus router models plus every Gemini/OpenAI model available to the server keys, with capabilities.</td></tr>
+        <tr><td><code>POST /api/v1/chat</code></td><td>Chat with the multi-model router. Options: <code>message</code> or <code>messages</code>, <code>model</code> (auto/fast/standard/smart or <code>gemini:MODEL_ID</code> / <code>openai:MODEL_ID</code> / <code>muse:MODEL_ID</code> from the models list), <code>live_search</code> (true = live web results + cited sources), <code>stream</code> (true = Server-Sent Events), <code>max_tokens</code>.</td></tr>
+        <tr><td><code>GET /api/v1/models</code></td><td>List Nexus router models plus every Gemini/OpenAI/Muse model available to the server keys, with capabilities.</td></tr>
         <tr><td><code>POST /api/v1/embeddings</code></td><td>Gemini/OpenAI embeddings. Send <code>input</code> (text or array), optional <code>model: "gemini:MODEL_ID"</code>.</td></tr>
         <tr><td><code>POST /api/v1/images</code></td><td>Gemini/OpenAI image generation/editing. Send <code>prompt</code>, optional <code>image</code>/<code>images</code> data URLs.</td></tr>
         <tr><td><code>POST /api/v1/audio/speech</code></td><td>Gemini/OpenAI text-to-speech. Send <code>input</code>, optional <code>voice</code>; returns WAV data.</td></tr>
@@ -258,24 +260,59 @@ for (;;) {
   /* admin free-tier assignment */
   const adminMsg = document.querySelector("#adminMsg"), adminKeys = document.querySelector("#adminKeys");
   async function loadAdmin() {
-    const d = await api("/api/admin/keys", null, "GET");
+    const d = await api("/api/admin/keys");
     adminKeys.innerHTML = d.keys.length ? d.keys.map((k) =>
       `<div class="edge-mem-item"><span class="txt"><b>${esc(k.name)}</b> <code>${esc(k.prefix)}</code> — Unlimited, ${k.usageToday} today</span>` +
       `<span class="edge-muted">Unlimited</span></div>`).join("")
       : `<p class="edge-muted">No keys yet.</p>`;
   }
+  function setConfigured(sel, label, setup, variable) {
+    const el = document.querySelector(sel);
+    if (!el) return;
+    /* Unknown (field absent / check failed) is not the same as "no". */
+    el.textContent = !setup || typeof setup.configured !== "boolean"
+      ? label + " configured: could not check — refresh to retry."
+      : setup.configured
+        ? label + " configured: yes — variable " + variable + " is set in Render."
+        : label + " configured: no — add " + variable + " in Render Environment, save, wait for redeploy.";
+  }
+  function applyGuestState(guest, admin) {
+    const modelBtns = ["#loadGeminiModels", "#loadOpenaiModels", "#loadMuseModels"];
+    for (const sel of modelBtns) { const b = document.querySelector(sel); if (b) b.disabled = !admin; }
+    const note = document.querySelector("#modelAdminNote");
+    if (note) note.textContent = admin ? "Admin unlocked — list models for each provider."
+      : guest ? "Sign in, then unlock admin above to list models."
+      : "Unlock admin above first.";
+    if (guest) {
+      /* Guests never call /api/keys (it 401s): show the honest locked
+         state and disable key/admin actions until sign-in. */
+      for (const sel of ["#createKey", "#restockKeys", "#adminUnlock"]) {
+        const b = document.querySelector(sel); if (b) b.disabled = true;
+      }
+      const pw = document.querySelector("#adminPw"); if (pw) pw.disabled = true;
+      const tb = document.querySelector("#keysTable tbody");
+      if (tb) tb.innerHTML = '<tr><td colspan="8" class="edge-muted">Sign in to generate and manage your free API keys.</td></tr>';
+      msg.innerHTML = 'Guest mode: <a href="/signin?returnTo=%2Fdevelopers">sign in</a> to generate free API keys. Model setup status below is live.';
+    }
+  }
   async function refreshAdminStatus() {
     try {
-      const d = await api("/api/admin/status", null, "GET");
+      const d = await api("/api/admin/status");
       const ind = document.querySelector("#adminConfigured");
-      const gs = document.querySelector("#geminiStatus");
-      if (gs) gs.textContent = d.geminiSetup?.configured ? "Gemini configured: yes — variable GEMINI_API_KEY is set in Render." : "Gemini configured: no — add GEMINI_API_KEY in Render Environment, save, wait for redeploy.";
-      const os = document.querySelector("#openaiStatus");
-      if (os) os.textContent = d.openaiSetup?.configured ? "OpenAI configured: yes — variable OPENAI_API_KEY is set in Render." : "OpenAI configured: no — add OPENAI_API_KEY in Render Environment, save, wait for redeploy.";
-      if (ind) ind.textContent = d.adminConfigured ? "Admin configured on server: yes " + (d.admin ? " · You are unlocked." : " · Locked — unlock with the exact NEXUS_ADMIN_PASSWORD from Render Environment.") : "Admin configured on server: NO — set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.";
+      setConfigured("#geminiStatus", "Gemini", d.geminiSetup, "GEMINI_API_KEY");
+      setConfigured("#openaiStatus", "OpenAI", d.openaiSetup, "OPENAI_API_KEY");
+      setConfigured("#museStatus", "Muse", d.museSetup, "MODEL_API_KEY");
+      if (ind) ind.textContent = d.adminConfigured ? "Admin configured on server: yes " + (d.admin ? " · You are unlocked." : d.guest ? " · Sign in first, then unlock admin." : " · Locked — unlock with the exact NEXUS_ADMIN_PASSWORD from Render Environment.") : "Admin configured on server: NO — set NEXUS_ADMIN_PASSWORD (12+ characters) in Render Environment, save, wait for redeploy.";
+      applyGuestState(!!d.guest, !!d.admin);
       if (d.admin) loadAdmin();
       return d;
-    } catch (e) { adminMsg.textContent = "Could not check admin status: " + e.message; }
+    } catch (e) {
+      adminMsg.textContent = "Could not check admin status: " + e.message;
+      setConfigured("#geminiStatus", "Gemini", null, "GEMINI_API_KEY");
+      setConfigured("#openaiStatus", "OpenAI", null, "OPENAI_API_KEY");
+      setConfigured("#museStatus", "Muse", null, "MODEL_API_KEY");
+      return null;
+    }
   }
   document.querySelector("#adminUnlockForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -289,26 +326,42 @@ for (;;) {
   });
   document.querySelector("#loadGeminiModels").onclick = async () => {
     const box = document.querySelector("#geminiModels");
-    box.innerHTML = '<p class="edge-muted">Loading models from Gemini…</p>';
+    box.innerHTML = '<h3>Gemini models</h3><p class="edge-muted">Loading models from Gemini…</p>';
     try {
-      const d = await api("/api/admin/gemini/models?refresh=1", null, "GET");
-      box.innerHTML = d.models.length ? d.models.map((m) =>
+      const d = await api("/api/admin/gemini/models?refresh=1");
+      box.innerHTML = "<h3>Gemini models</h3>" + (d.models.length ? d.models.map((m) =>
         `<div class="edge-mem-item"><span class="txt"><b>${esc(m.displayName)}</b> <code>gemini:${esc(m.id)}</code><br><span class="edge-muted">${esc((m.capabilities || []).join(", ") || "no routed capability")} · ${esc((m.methods || []).join(", "))}</span></span></div>`).join("")
-        : '<p class="edge-muted">No Gemini models returned for this key.</p>';
-    } catch (e) { box.innerHTML = '<p class="edge-muted">' + esc(e.message) + '</p>'; }
+        : '<p class="edge-muted">No Gemini models returned for this key.</p>');
+    } catch (e) { box.innerHTML = '<h3>Gemini models</h3><p class="edge-muted">' + esc(e.message) + '</p>'; }
   };
   document.querySelector("#loadOpenaiModels").onclick = async () => {
-    const box = document.querySelector("#geminiModels");
-    box.innerHTML = '<p class="edge-muted">Loading models from OpenAI…</p>';
+    const box = document.querySelector("#openaiModels");
+    box.innerHTML = '<h3>OpenAI models</h3><p class="edge-muted">Loading models from OpenAI…</p>';
     try {
-      const d = await api("/api/admin/openai/models?refresh=1", null, "GET");
-      box.innerHTML = d.models.length ? d.models.map((m) =>
+      const d = await api("/api/admin/openai/models?refresh=1");
+      box.innerHTML = "<h3>OpenAI models</h3>" + (d.models.length ? d.models.map((m) =>
         `<div class="edge-mem-item"><span class="txt"><b>${esc(m.displayName)}</b> <code>openai:${esc(m.id)}</code><br><span class="edge-muted">${esc((m.capabilities || []).join(", ") || "no routed capability")}</span></span></div>`).join("")
-        : '<p class="edge-muted">No OpenAI models returned for this key.</p>';
-    } catch (e) { box.innerHTML = '<p class="edge-muted">' + esc(e.message) + '</p>'; }
+        : '<p class="edge-muted">No OpenAI models returned for this key.</p>');
+    } catch (e) { box.innerHTML = '<h3>OpenAI models</h3><p class="edge-muted">' + esc(e.message) + '</p>'; }
   };
-  refreshAdminStatus();
-  loadKeys();
+  document.querySelector("#loadMuseModels").onclick = async () => {
+    const box = document.querySelector("#museModels");
+    box.innerHTML = '<h3>Muse models</h3><p class="edge-muted">Loading models from Muse…</p>';
+    try {
+      const d = await api("/api/admin/muse/models?refresh=1");
+      box.innerHTML = "<h3>Muse models</h3>" + (d.models.length ? d.models.map((m) =>
+        `<div class="edge-mem-item"><span class="txt"><b>${esc(m.displayName)}</b> <code>muse:${esc(m.id)}</code><br><span class="edge-muted">${esc((m.capabilities || []).join(", ") || "no routed capability")}</span></span></div>`).join("")
+        : '<p class="edge-muted">No Muse models returned for this key.</p>');
+    } catch (e) { box.innerHTML = `<h3>Muse models</h3><p class="edge-muted">${esc(e.message)}</p>`; }
+  };
+  (async () => {
+    const status = await refreshAdminStatus();
+    if (status && !status.guest) loadKeys();
+    else if (!status) {
+      const tb = document.querySelector("#keysTable tbody");
+      if (tb) tb.innerHTML = '<tr><td colspan="8" class="edge-muted">Could not check sign-in status — refresh to retry.</td></tr>';
+    }
+  })();
 })();
 </script>
 <script src="/chameleon.js"></script>

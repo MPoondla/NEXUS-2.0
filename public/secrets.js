@@ -102,21 +102,7 @@
       });
     } catch (e) { toast("🔇 Sound blocked by the browser."); }
   }
-  var cursorTrail = null;
-  function setCursor(emoji) {
-    if (cursorTrail) { document.removeEventListener("mousemove", cursorTrail); cursorTrail = null; }
-    if (!emoji) { toast("🖱️ Cursor trail off."); return; }
-    var last = 0;
-    cursorTrail = function (e) {
-      var now = Date.now(); if (now - last < 70) return; last = now;
-      var s = document.createElement("span"); s.className = "secret-trail"; s.textContent = emoji;
-      s.style.left = e.clientX + "px"; s.style.top = e.clientY + "px";
-      document.body.appendChild(s);
-      setTimeout(function () { s.remove(); }, 900);
-    };
-    document.addEventListener("mousemove", cursorTrail);
-    toast(emoji + " Cursor trail on — move your mouse! Type the code again in the Vault to switch it off.");
-  }
+  function setCursor() { toast("🖱️ Cursor trail removed — Nexus keeps a clean cursor."); }
   function setTheme(name, label) {
     var cur = document.body.className.split(/\s+/).filter(function (c) { return c.indexOf("secret-theme-") !== 0; });
     var cls = "secret-theme-" + name;

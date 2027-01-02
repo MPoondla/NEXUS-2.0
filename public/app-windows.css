@@ -104,9 +104,9 @@ body.nx-win-open{overflow:hidden}
 .nx-map-ctl button{width:44px;height:44px;border-radius:14px;border:1px solid #e6e2f7;background:#fff;cursor:pointer;
   font-size:19px;font-weight:800;color:#2c1e63;box-shadow:0 8px 20px rgba(27,30,58,.22)}
 .nx-map-ctl button:hover{background:#f0eefc}
-.nx-map-attr{position:absolute;right:8px;bottom:6px;z-index:5;font-size:11px;color:#3c4043;
+.nx-map-attr{position:absolute;right:8px;bottom:6px;z-index:5;font-size:11px;color:#33415e;
   background:rgba(255,255,255,.82);padding:2px 7px;border-radius:7px}
-.nx-map-attr a{color:#1a73e8}
+.nx-map-attr a{color:#4f46e5}
 .nx-car-hud{position:absolute;left:14px;bottom:14px;z-index:5;display:none;align-items:center;gap:12px;
   background:rgba(13,33,55,.92);color:#eafff6;border-radius:18px;padding:12px 16px;box-shadow:0 16px 36px rgba(0,0,0,.35)}
 .nx-car-hud.show{display:flex}
@@ -153,3 +153,21 @@ body.nx-win-open{overflow:hidden}
   .nx-dock button{width:46px;height:46px;font-size:20px}
 }
 @media(prefers-reduced-motion:reduce){.nx-win{animation:none}}
+
+/* Widget-pro shared (News/Weather/Calendar/Search) */
+.nx-pro-chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}
+.nx-pro-chip{min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid #ddd6f5;background:#fff;color:#2b2450;font-weight:650;cursor:pointer}
+.nx-pro-chip.on{background:linear-gradient(120deg,#6d4bd8,#2f7df6);color:#fff;border-color:transparent}
+.nx-pro-h{margin:18px 0 8px;font-size:16px}
+.nx-pro-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.nx-pro-actions button{min-height:44px;padding:6px 14px;border-radius:999px;border:1px solid #ddd6f5;background:#f6f3ff;color:#4c2fb3;font-weight:650;cursor:pointer}
+.nx-pro-scroll{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}
+.nx-pro-hour{min-width:96px;text-align:center}
+.nx-pro-form{display:flex;gap:8px;flex-wrap:wrap}
+.nx-pro-form input{min-height:44px;padding:10px 12px;border:1px solid #ddd6f5;border-radius:12px;font-size:16px;flex:1;min-width:140px}
+.nx-cal-day{position:relative;background:#fff;border:1px solid #e6e2f7;border-radius:12px;min-height:58px;padding:8px;font-weight:650;cursor:pointer;text-align:left;font-size:15px}
+.nx-cal-day.today{background:#6d4bd8;color:#fff;border-color:#6d4bd8}
+.nx-cal-day.sel{outline:3px solid #38c6d8;outline-offset:1px}
+.nx-cal-dot{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);width:7px;height:7px;border-radius:50%;background:#ff4d6d}
+.nx-cal-day.today .nx-cal-dot{background:#ffe9a8}
+button.nx-news-card{width:100%;text-align:left;cursor:pointer;font:inherit}

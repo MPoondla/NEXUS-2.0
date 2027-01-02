@@ -18,8 +18,8 @@
 <link rel="shortcut icon" href="/favicon.ico?v=20261230-favicon2">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2">
 <link rel="canonical" href="https://nexus-2-0-xwhb.onrender.com/ai">
-<link rel="stylesheet" href="/ai-app.css?v=20261231-images-open">
-</head>
+<link rel="stylesheet" href="/ai-app.css?v=20270102-responsive">
+<link rel="stylesheet" href="/responsive.css?v=20270102-responsive"><link rel="stylesheet" href="/nexus-identity.css?v=20270102-identity"></head>
 <body>
 <div class="nxai" id="nxai">
   <!-- ---------- sidebar ---------- -->
@@ -118,11 +118,15 @@
           <button type="button" class="nxai-comp-btn" id="nxaiPlusBtn" title="Add files, memory, prompts…" aria-label="Add to chat" aria-haspopup="true" aria-expanded="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           </button>
+          <button type="button" class="nxai-at-btn" id="nxaiAtBtn" title="Connectors and skills" aria-label="Connectors and skills">@</button>
           <textarea id="nxaiInput" rows="1" placeholder="Ask anything — type @ for connectors, skills and more"
             aria-label="Message Nexus AI" autocomplete="off"></textarea>
-          <label class="nxai-model-wrap" title="Nexus AI model — sign in to pick any Gemini, OpenAI, Muse or Groq model your keys can access">
+          <label class="nxai-model-wrap" title="Nexus AI model — Default, Nexus Agent, or sign in to pick any Gemini, OpenAI, Muse or Groq model your keys can access">
             <select id="nxaiModel" aria-label="Nexus AI model">
               <option value="">Default</option>
+              <optgroup label="Nexus Agent — agent mode">
+                <option value="nexus-agent">Nexus Agent — plan · steps · tools · files</option>
+              </optgroup>
             </select>
           </label>
           <button type="button" class="nxai-comp-btn" id="nxaiMicBtn" title="Voice input" aria-label="Voice input">
@@ -241,7 +245,7 @@
 </div>
 <div class="nxai-toast" id="nxaiToast" hidden role="status"></div>
 <script src="/pwa.js?v=20261231-ai-pwa-install" defer></script>
-<script src="/ai-app.js?v=20261231-ai-works" defer></script>
-<script src="/cursor-fx.js?v=20261231-holiday-cursor" defer></script>
+<script src="/ai-app.js?v=20270102-ai-buttons" defer></script>
+<script src="/holiday-theme.js?v=20270102-no-cursor" defer></script>
 </body>
 </html>

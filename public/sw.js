@@ -1,13 +1,16 @@
 /* Nexus service worker — NETWORK-FIRST always.
    Fresh code wins online; cache is the offline app shell + safe data fallback.
    Private/admin/auth responses are never cached. Bump VERSION to clear old. */
-const VERSION = "nexus-20261231-full-launcher-camera-earth";
+const VERSION = "nexus-20270102-desert-dune";
 const CACHE = VERSION;
 const SHELL = ["/", "/ai", "/messages", "/download", "/offline", "/stocks", "/search",
   "/styles.css", "/clean-home.css", "/clean-home.js", "/widget-apps.css",
   "/widget-apps.js", "/app-windows.css", "/app-windows.js", "/earth.css",
   "/earth.js", "/app.js",
-  "/ai-app.css", "/ai-app.js", "/messages.css", "/messages.js", "/pwa.js", "/cursor-fx.js",
+  "/ai-app.css", "/ai-app.js", "/messages.css", "/messages.js", "/pwa.js", "/holiday-theme.js",
+  "/responsive.css", "/nexus-identity.css", "/tryit.js", "/why",
+  "/nexus-apps.js", "/nexus-apps.css", "/nexus-pro-productivity.js",
+  "/nexus-pro-media.js", "/nexus-pro-business.js", "/nexus-agent-app.js", "/nexus-throttle.js",
   "/manifest.webmanifest", "/favicon.png", "/favicon-144.png",
   "/favicon-192.png", "/favicon-512.png", "/favicon-maskable-512.png",
   "/apple-touch-icon.png", "/og-image.png", "/promo-poster.jpg"];

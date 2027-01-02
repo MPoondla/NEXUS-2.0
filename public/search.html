@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#202124">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10182e">
 <title>How Nexus Search works — Nexus</title>
 <meta name="description" content="How Nexus Search works: our approach, crawling and indexing, ranking, spam filtering, features and history. Free search with Nexus AI, no account needed.">
 <link rel="stylesheet" href="/styles.css">
@@ -24,57 +24,56 @@
 <meta name="twitter:description" content="Explore the world of Nexus Search: approach, ranking, features and history.">
 <meta name="twitter:image" content="https://nexus-2-0-xwhb.onrender.com/og-image.png?v=20261230-favicon2">
 <style>
-  body{background:#202124;color:#e8eaed}
+  body{background:#10182e;color:#eef2ff}
   .sx-wrap{max-width:1080px;margin:0 auto;padding:0 24px 72px}
-  .sx-top{display:flex;align-items:center;gap:28px;padding:18px 0;border-bottom:1px solid #3c4043;flex-wrap:wrap}
-  .sx-logo{font-size:23px;font-weight:500;letter-spacing:-.02em;color:#e8eaed;text-decoration:none}
-  .gl-blue{color:#8ab4f8}.gl-red{color:#f28b82}.gl-yellow{color:#fdd663}.gl-green{color:#81c995}
+  .sx-top{display:flex;align-items:center;gap:28px;padding:18px 0;border-bottom:1px solid #33415e;flex-wrap:wrap}
+  .sx-logo{font-size:23px;font-weight:500;letter-spacing:-.02em;color:#eef2ff;text-decoration:none}
   .sx-nav{display:flex;gap:4px;flex-wrap:wrap}
-  .sx-nav a{color:#bdc1c6;text-decoration:none;font-size:14px;padding:8px 12px;border-radius:999px}
-  .sx-nav a:hover{color:#fff;background:#303134}
-  .sx-nav a[aria-current="page"]{color:#8ab4f8;background:rgba(138,180,248,.12)}
-  .sx-try{margin-left:auto;padding:9px 20px;border-radius:999px;background:#8ab4f8;color:#202124;font-weight:600;font-size:14px;text-decoration:none}
-  .sx-try:hover{background:#aecbfa}
+  .sx-nav a{color:#b9c4e4;text-decoration:none;font-size:14px;padding:8px 12px;border-radius:999px}
+  .sx-nav a:hover{color:#fff;background:#1b2440}
+  .sx-nav a[aria-current="page"]{color:#a5b4fc;background:rgba(138,180,248,.12)}
+  .sx-try{margin-left:auto;padding:9px 20px;border-radius:999px;background:#a5b4fc;color:#10182e;font-weight:600;font-size:14px;text-decoration:none}
+  .sx-try:hover{background:#c7d2fe}
   .sx-hero{display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center;padding:64px 0 48px}
   .sx-hero h1{font-size:clamp(36px,5.4vw,56px);font-weight:500;line-height:1.12;letter-spacing:-.02em;margin:0 0 18px}
-  .sx-hero p{color:#bdc1c6;font-size:17px;line-height:1.65;margin:0 0 26px;max-width:520px}
+  .sx-hero p{color:#b9c4e4;font-size:17px;line-height:1.65;margin:0 0 26px;max-width:520px}
   .sx-hero-art{width:100%;height:auto;display:block}
-  .sx-btn{display:inline-block;padding:12px 26px;border-radius:999px;background:#8ab4f8;color:#202124;font-weight:600;text-decoration:none;font-size:15px}
-  .sx-btn:hover{background:#aecbfa}
-  .sx-btn.ghost{background:transparent;color:#8ab4f8;border:1px solid #5f6368;margin-left:10px}
+  .sx-btn{display:inline-block;padding:12px 26px;border-radius:999px;background:#a5b4fc;color:#10182e;font-weight:600;text-decoration:none;font-size:15px}
+  .sx-btn:hover{background:#c7d2fe}
+  .sx-btn.ghost{background:transparent;color:#a5b4fc;border:1px solid #64748b;margin-left:10px}
   .sx-btn.ghost:hover{background:rgba(138,180,248,.1)}
   section.sx{padding:44px 0 8px;scroll-margin-top:24px}
   section.sx h2{font-size:30px;font-weight:500;letter-spacing:-.01em;margin:0 0 12px}
-  section.sx .lede{color:#bdc1c6;font-size:16px;line-height:1.65;max-width:720px;margin:0 0 28px}
+  section.sx .lede{color:#b9c4e4;font-size:16px;line-height:1.65;max-width:720px;margin:0 0 28px}
   .sx-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
-  .sx-card{display:block;padding:24px;border:1px solid #44464a;border-radius:20px;background:#2b2c2f;color:#e8eaed;text-decoration:none}
-  .sx-card:hover{background:#303134;border-color:#5f6368}
-  .sx-card:focus-visible,.sx-nav a:focus-visible,.sx-btn:focus-visible,.sx-try:focus-visible{outline:2px solid #8ab4f8;outline-offset:2px}
-  .sx-card .tag{font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:#8ab4f8}
+  .sx-card{display:block;padding:24px;border:1px solid #44464a;border-radius:20px;background:#2b2c2f;color:#eef2ff;text-decoration:none}
+  .sx-card:hover{background:#1b2440;border-color:#64748b}
+  .sx-card:focus-visible,.sx-nav a:focus-visible,.sx-btn:focus-visible,.sx-try:focus-visible{outline:2px solid #a5b4fc;outline-offset:2px}
+  .sx-card .tag{font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:#a5b4fc}
   .sx-card h3{font-size:19px;font-weight:600;margin:10px 0 8px;line-height:1.35}
-  .sx-card p{color:#9aa0a6;font-size:14px;line-height:1.6;margin:0}
-  .sx-card .more{display:inline-block;margin-top:16px;color:#8ab4f8;font-size:14px;font-weight:600}
+  .sx-card p{color:#93a3c8;font-size:14px;line-height:1.6;margin:0}
+  .sx-card .more{display:inline-block;margin-top:16px;color:#a5b4fc;font-size:14px;font-weight:600}
   .sx-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;counter-reset:step}
   .sx-step{padding:24px;border:1px solid #44464a;border-radius:20px;background:#2b2c2f}
-  .sx-step::before{counter-increment:step;content:counter(step);display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:rgba(138,180,248,.15);color:#8ab4f8;font-weight:700;margin-bottom:14px}
+  .sx-step::before{counter-increment:step;content:counter(step);display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:rgba(138,180,248,.15);color:#a5b4fc;font-weight:700;margin-bottom:14px}
   .sx-step h3{font-size:16px;font-weight:600;margin:0 0 8px}
-  .sx-step p{color:#9aa0a6;font-size:14px;line-height:1.6;margin:0}
-  .sx-note{margin-top:20px;padding:18px 22px;border-left:3px solid #fdd663;background:#2b2c2f;border-radius:0 16px 16px 0;color:#bdc1c6;font-size:14.5px;line-height:1.65}
+  .sx-step p{color:#93a3c8;font-size:14px;line-height:1.6;margin:0}
+  .sx-note{margin-top:20px;padding:18px 22px;border-left:3px solid #f2c14e;background:#2b2c2f;border-radius:0 16px 16px 0;color:#b9c4e4;font-size:14.5px;line-height:1.65}
   .sx-timeline{border-left:2px solid #44464a;margin-left:8px;padding-left:28px;display:grid;gap:26px}
   .sx-timeline div{position:relative}
-  .sx-timeline div::before{content:"";position:absolute;left:-35px;top:5px;width:12px;height:12px;border-radius:50%;background:#8ab4f8}
+  .sx-timeline div::before{content:"";position:absolute;left:-35px;top:5px;width:12px;height:12px;border-radius:50%;background:#a5b4fc}
   .sx-timeline b{display:block;font-size:15px;margin-bottom:4px}
-  .sx-timeline span{color:#9aa0a6;font-size:14px;line-height:1.6}
-  .sx-foot{margin-top:64px;padding-top:22px;border-top:1px solid #3c4043;color:#9aa0a6;font-size:13.5px;display:flex;gap:20px;flex-wrap:wrap}
-  .sx-foot a{color:#9aa0a6;text-decoration:none}
-  .sx-foot a:hover{color:#e8eaed;text-decoration:underline}
+  .sx-timeline span{color:#93a3c8;font-size:14px;line-height:1.6}
+  .sx-foot{margin-top:64px;padding-top:22px;border-top:1px solid #33415e;color:#93a3c8;font-size:13.5px;display:flex;gap:20px;flex-wrap:wrap}
+  .sx-foot a{color:#93a3c8;text-decoration:none}
+  .sx-foot a:hover{color:#eef2ff;text-decoration:underline}
   @media(max-width:820px){.sx-hero{grid-template-columns:1fr;padding:40px 0 32px}.sx-try{margin-left:0}}
 </style>
-<link rel="manifest" href="/manifest.webmanifest?v=20261230-favicon2"><link rel="stylesheet" href="/fun-restored.css"></head>
+<link rel="manifest" href="/manifest.webmanifest?v=20261230-favicon2"><link rel="stylesheet" href="/fun-restored.css"><link rel="stylesheet" href="/responsive.css?v=20270102-responsive"><link rel="stylesheet" href="/nexus-identity.css?v=20270102-identity"></head>
 <body>
 <div class="sx-wrap">
   <header class="sx-top">
-    <a class="sx-logo" href="/" aria-label="Nexus home"><span class="gl-blue">N</span><span class="gl-red">E</span><span class="gl-yellow">X</span><span class="gl-blue">U</span><span class="gl-green">S</span></a>
+    <a class="sx-logo" href="/" aria-label="Nexus home"><img src="/favicon-192.png?v=20270102-identity" alt="" width="30" height="30"><span class="nx-word">Nexus</span></a>
     <nav class="sx-nav" aria-label="About Nexus Search">
       <a href="#overview" aria-current="page">Overview</a>
       <a href="#approach">Our approach</a>
@@ -94,23 +93,23 @@
         <a class="sx-btn ghost" href="#how">See how it works</a>
       </div>
       <svg class="sx-hero-art" viewBox="0 0 460 340" role="img" aria-label="Illustration of a search lens connecting pages across the web">
-        <circle cx="230" cy="170" r="128" fill="none" stroke="#3c4043" stroke-width="1.5" stroke-dasharray="4 7"/>
+        <circle cx="230" cy="170" r="128" fill="none" stroke="#33415e" stroke-width="1.5" stroke-dasharray="4 7"/>
         <circle cx="230" cy="170" r="84" fill="none" stroke="#44464a" stroke-width="1.5"/>
-        <g stroke="#5f6368" stroke-width="1.5">
+        <g stroke="#64748b" stroke-width="1.5">
           <path d="M230 170 108 84M230 170 352 78M230 170 96 252M230 170 360 258M230 170 230 44M230 170 146 170M230 170 318 170"/>
         </g>
         <g>
-          <circle cx="108" cy="84" r="17" fill="#2b2c2f" stroke="#8ab4f8" stroke-width="2"/>
-          <circle cx="352" cy="78" r="14" fill="#2b2c2f" stroke="#f28b82" stroke-width="2"/>
-          <circle cx="96" cy="252" r="14" fill="#2b2c2f" stroke="#81c995" stroke-width="2"/>
-          <circle cx="360" cy="258" r="17" fill="#2b2c2f" stroke="#fdd663" stroke-width="2"/>
+          <circle cx="108" cy="84" r="17" fill="#2b2c2f" stroke="#a5b4fc" stroke-width="2"/>
+          <circle cx="352" cy="78" r="14" fill="#2b2c2f" stroke="#f472b6" stroke-width="2"/>
+          <circle cx="96" cy="252" r="14" fill="#2b2c2f" stroke="#2dd4bf" stroke-width="2"/>
+          <circle cx="360" cy="258" r="17" fill="#2b2c2f" stroke="#f2c14e" stroke-width="2"/>
           <circle cx="230" cy="44" r="11" fill="#2b2c2f" stroke="#c4b5fd" stroke-width="2"/>
-          <circle cx="146" cy="170" r="9" fill="#8ab4f8"/>
-          <circle cx="318" cy="170" r="9" fill="#81c995"/>
+          <circle cx="146" cy="170" r="9" fill="#a5b4fc"/>
+          <circle cx="318" cy="170" r="9" fill="#2dd4bf"/>
         </g>
-        <circle cx="218" cy="158" r="46" fill="rgba(138,180,248,.10)" stroke="#8ab4f8" stroke-width="5"/>
-        <path d="m252 192 44 44" stroke="#8ab4f8" stroke-width="11" stroke-linecap="round"/>
-        <g fill="#e8eaed">
+        <circle cx="218" cy="158" r="46" fill="rgba(138,180,248,.10)" stroke="#a5b4fc" stroke-width="5"/>
+        <path d="m252 192 44 44" stroke="#a5b4fc" stroke-width="11" stroke-linecap="round"/>
+        <g fill="#eef2ff">
           <rect x="100" y="78" width="16" height="3" rx="1.5"/><rect x="100" y="85" width="11" height="3" rx="1.5"/>
           <rect x="352" y="252" width="16" height="3" rx="1.5"/><rect x="352" y="259" width="11" height="3" rx="1.5"/>
         </g>
@@ -122,7 +121,7 @@
         <a class="sx-card" href="/#ai">
           <span class="tag">Featured</span>
           <h3>Ask Nexus AI, get answers with sources</h3>
-          <p>AI Mode reads live results and answers in plain language, with the pages it used shown as source chips you can open and check.</p>
+          <p>Nexus AI reads live results and answers in plain language, with the pages it used shown as source chips you can open and check.</p>
           <span class="more">Try Nexus AI</span>
         </a>
         <a class="sx-card" href="/thoughtmap">
@@ -199,20 +198,26 @@
 
     <section class="sx" id="history">
       <h2>Our history</h2>
-      <p class="lede">Nexus started as one person's project on a home PC and grew, update by update, into a public search engine.</p>
+      <p class="lede">Nexus did not start as a company or a copy of a bigger search engine. It started as one person building the search page they wanted to use — then kept going, feature by working feature.</p>
       <div class="sx-timeline">
-        <div><b>December 2026 — Nexus 2.0 launches</b><span>A dark, Google-style homepage with search, Nexus AI, media, tools and an animated facility, deployed so it stays live with the PC off.</span></div>
-        <div><b>December 2026 — Quantum catalogue</b><span>Thousands of searchable tools land in packs — hand-written features first, then distinct tools built on shared engines, counted honestly.</span></div>
-        <div><b>December 2026 — Guest mode and launch</b><span>Anyone can use Nexus without a password. Owner tools stay locked behind a separate admin unlock.</span></div>
-        <div><b>December 2026 — Its own index</b><span>Nexus gains a robots-aware crawler, a bundled seed index, ranking and spam filtering, plus sitemaps so other search engines can find it.</span></div>
+        <div><b>The beginning — one person, one search page</b><span>Nexus began as a personal project: a fast search page with useful tools built in, running first on a home PC. The rule from day one was simple — if a button is on the page, it has to actually work.</span></div>
+        <div><b>Nexus 1 — the Public Archive</b><span>The first public Nexus became the Public Archive: a password-gated home for the original search, tools and experiments. It still exists as its own site with its own identity, separate from Nexus 2.0.</span></div>
+        <div><b>December 2026 — Nexus 2.0</b><span>Nexus 2.0 was built fresh and put online so it stays live with the PC off: a clean search homepage, blue same-tab results with Preview in Nexus, Nexus AI answering with sources, and guest mode — no password to enter, while owner tools stay behind a separate admin unlock.</span></div>
+        <div><b>December 2026 — the catalogue, counted honestly</b><span>The searchable catalogue reached 25,006 entries. The first 1,031 are hand-written; the rest are distinct searchable tools generated from structured data on shared engines — not separately hand-built, and Nexus says so wherever the number appears.</span></div>
+        <div><b>December 2026 — Nexus AI grows up</b><span>Nexus AI became a full-screen app with saved chats, images, voice and a model picker for signed-in users across Gemini, OpenAI, Muse and Groq, with guests on a free default. If a chosen model fails, Nexus falls back instead of leaving a blank answer.</span></div>
+        <div><b>December 2026 — Messages and real calls</b><span>Nexus gained its own texting network: username accounts with no creation limit, group chats, guest rooms, media, reactions — and real voice and video calls in the browser, tuned to stay fast and clear over long distances. Signing in lands straight in your inbox, and progress saves automatically.</span></div>
+        <div><b>December 2026 — Earth, Maps, Watch and widgets</b><span>A 3D Earth with night lights and live GPS, satellite Maps with voice turns and rerouting, Nexus Watch for video, stocks with live charts, and 53 widget apps behind the 9 dots — each one once, no duplicates, favorites you can rearrange.</span></div>
+        <div><b>December 2026 — being findable</b><span>Nexus got its own small robots-aware index (412 seed documents, growing to a 5,000 cap), sitemaps, and the indexing work needed for other search engines to list it by name and logo. Small and honest about it — thousands of pages, not trillions.</span></div>
+        <div><b>January 2027 — every device, its own identity</b><span>Nexus was rebuilt to work properly on phone, tablet and desktop — AI buttons, Preview, Try it, all of it — and given a design identity of its own: navy, violet, teal and gold orbits around the Nexus mark. Familiar like a search engine, copied from none of them.</span></div>
       </div>
-      <p class="sx-note">🎉 And it keeps growing — doodles, secrets, Quantum packs and all.</p>
+      <p class="sx-note">No fake reviews, no invented milestones. Nexus is still one person's build, tested on a real phone and PC, and it keeps growing in the open.</p>
     </section>
   </main>
 
   <footer class="sx-foot">
     <a href="/">Nexus Search</a>
     <a href="/why">Why Nexus</a>
+    <a href="#history">Our history</a>
     <span>Free search. No account needed.</span>
   </footer>
 </div>

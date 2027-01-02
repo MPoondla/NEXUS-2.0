@@ -1,3 +1,4 @@
+# Nexus — homepage is indexable. /signin is crawlable only so search engines can read its noindex tag.
 User-agent: *
 Allow: /
 Disallow: /api/
@@ -5,7 +6,7 @@ Disallow: /view
 Disallow: /tools
 Disallow: /agent
 Disallow: /memory
-Disallow: /signin
+Allow: /signin
 Disallow: /vault-7f3k
 Disallow: /moonbase-42
 Disallow: /golden-door-9
@@ -20,7 +21,7 @@ Disallow: /view
 Disallow: /tools
 Disallow: /agent
 Disallow: /memory
-Disallow: /signin
+Allow: /signin
 Disallow: /vault-7f3k
 Disallow: /moonbase-42
 Disallow: /golden-door-9
@@ -35,7 +36,7 @@ Disallow: /view
 Disallow: /tools
 Disallow: /agent
 Disallow: /memory
-Disallow: /signin
+Allow: /signin
 Disallow: /vault-7f3k
 Disallow: /moonbase-42
 Disallow: /golden-door-9
@@ -50,7 +51,7 @@ Disallow: /view
 Disallow: /tools
 Disallow: /agent
 Disallow: /memory
-Disallow: /signin
+Allow: /signin
 Disallow: /vault-7f3k
 Disallow: /moonbase-42
 Disallow: /golden-door-9
@@ -65,7 +66,7 @@ Disallow: /view
 Disallow: /tools
 Disallow: /agent
 Disallow: /memory
-Disallow: /signin
+Allow: /signin
 Disallow: /vault-7f3k
 Disallow: /moonbase-42
 Disallow: /golden-door-9
@@ -80,7 +81,7 @@ Disallow: /view
 Disallow: /tools
 Disallow: /agent
 Disallow: /memory
-Disallow: /signin
+Allow: /signin
 Disallow: /vault-7f3k
 Disallow: /moonbase-42
 Disallow: /golden-door-9

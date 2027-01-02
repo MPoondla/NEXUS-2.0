@@ -1,5 +1,5 @@
 /* 🛍️ Nexus Store — Google-Store-style storefront, dark everywhere */
-:root{--bg:#17181a;--card:#202124;--card2:#26272b;--input:#303134;--text:#e8eaed;--muted:#9aa0a6;--border:#3c4043;--accent:#8ab4f8;--accent2:#c084fc;--good:#81c995;--gold:#fdd663;--red:#f28b82;--radius:20px}
+:root{--bg:#17181a;--card:#10182e;--card2:#26272b;--input:#1b2440;--text:#eef2ff;--muted:#93a3c8;--border:#33415e;--accent:#a5b4fc;--accent2:#c084fc;--good:#2dd4bf;--gold:#f2c14e;--red:#f472b6;--radius:20px}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,Helvetica,sans-serif;line-height:1.5}
 a{color:var(--accent)}
@@ -12,7 +12,7 @@ button{font:inherit;color:inherit}
 /* Header */
 .topbar{position:sticky;top:0;z-index:40;display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 20px;background:rgba(23,24,26,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--border)}
 .logo{font-size:28px;font-weight:700;text-decoration:none;letter-spacing:.5px;white-space:nowrap}
-.logo .b{color:#8ab4f8}.logo .r{color:#f28b82}.logo .y{color:#fdd663}.logo .g{color:#81c995}
+.logo .b{color:#a5b4fc}.logo .r{color:#f472b6}.logo .y{color:#f2c14e}.logo .g{color:#2dd4bf}
 .logo-store{color:var(--text);font-weight:400;margin-left:8px}
 .searchbox{flex:1;min-width:200px;max-width:560px;display:flex;align-items:center;gap:8px;background:var(--input);border:1px solid var(--border);border-radius:999px;padding:0 8px 0 16px}
 .searchbox:focus-within{border-color:var(--accent)}
@@ -146,7 +146,7 @@ button{font:inherit;color:inherit}
 .getall-note h3{margin:0 0 6px;color:var(--good)}
 .getall-note p{margin:0;color:var(--muted);font-size:14px}
 
-.toast{position:fixed;z-index:70;left:50%;bottom:26px;transform:translateX(-50%);background:#e8eaed;color:#17181a;font-weight:700;border-radius:999px;padding:13px 24px;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:calc(100vw - 32px);text-align:center}
+.toast{position:fixed;z-index:70;left:50%;bottom:26px;transform:translateX(-50%);background:#eef2ff;color:#17181a;font-weight:700;border-radius:999px;padding:13px 24px;box-shadow:0 8px 30px rgba(0,0,0,.5);max-width:calc(100vw - 32px);text-align:center}
 .toast[hidden]{display:none}
 
 @media (max-width:820px){

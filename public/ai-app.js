@@ -44,7 +44,9 @@
 
   const PERSONAS = ["default", "coder", "summarizer", "tutor", "hacker"];
   let persona = PERSONAS.includes(prefs.persona) ? prefs.persona : "default";
-  const validModel = (v) => /^(gemini|openai|muse|groq):.+/.test(String(v || "")) ? String(v) : "";
+  const AGENT_MODEL = "nexus-agent";
+  const validModel = (v) => v === AGENT_MODEL || /^(gemini|openai|muse|groq):.+/.test(String(v || "")) ? String(v) : "";
+  const agentMode = () => els.model.value === AGENT_MODEL;
   let savedModel = validModel(prefs.model);
   const clampRate = (v) => Math.min(1.2, Math.max(0.6, Number(v) || 0.85));
   let ttsRate = clampRate(prefs.ttsRate);
@@ -209,7 +211,7 @@
 
   /* ---------------- streaming chat ---------------- */
   async function streamChat(messages, signal, onToken, instructions) {
-    const selectedModel = validModel(els.model.value);
+    const selectedModel = agentMode() ? "" : validModel(els.model.value);
     const live = $("#nxaiLive").checked || streamChat.forceLive;
     const res = await fetch("/api/ai", {
       method: "POST", headers: { "Content-Type": "application/json" }, signal,
@@ -218,7 +220,7 @@
         ...(selectedModel ? { model: selectedModel } : {}),
         live_search: !!live,
         memory: memoryFacts(), instructions: instructions || "",
-        intelligence: mode === "task" ? "super" : ($("#nxaiIntel").value || "auto") }),
+        intelligence: (mode === "task" || agentMode()) ? "super" : ($("#nxaiIntel").value || "auto") }),
     });
     if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `AI failed (HTTP ${res.status}).`); }
     const reader = res.body.getReader(), dec = new TextDecoder();
@@ -295,6 +297,7 @@
 
     const sent = history.map((m) => ({ ...m }));
     const instructions = [
+      agentMode() ? "Nexus Agent mode: act as an agent. Start with a short numbered plan, work through the steps in order, use attached files/@skills context, show file/code changes as clear diffs or full snippets the user can apply in the Nexus Agent workspace, ask approval before destructive changes, and end with a checklist (done / needs approval / left for user). Never claim you controlled the user's PC or accounts." : "",
       mode === "task" ? "Task mode: first give a short numbered plan, then do the work step by step, and end with a checklist of what was done and anything left for the user." : "",
       ...skillNotes,
     ].filter(Boolean).join("\n");
@@ -356,13 +359,25 @@
       if (!res.ok) throw new Error(data.error || "Model list failed");
       const groups = Array.isArray(data.groups) ? data.groups : [];
       els.model.innerHTML = "";
+      const agentGroup = document.createElement("optgroup");
+      agentGroup.label = "Nexus Agent — agent mode";
+      const agentOpt = document.createElement("option");
+      agentOpt.value = AGENT_MODEL;
+      agentOpt.textContent = data.canSelect
+        ? "Nexus Agent — plan · steps · tools · files"
+        : "Nexus Agent — guest limited (plan · steps)";
+      agentOpt.title = "Agent mode on your configured backend models — not a separate model. Full projects/files/tasks live in the Nexus Agent widget.";
+      agentGroup.appendChild(agentOpt);
+      let agentInserted = false;
       for (const group of groups) {
         const models = Array.isArray(group.models) ? group.models : [];
         if (group.id === "default") {
           const opt = document.createElement("option");
           opt.value = ""; opt.textContent = "Default";
           opt.title = models[0]?.label || "Default — Nexus AI auto";
-          els.model.appendChild(opt); continue;
+          els.model.appendChild(opt);
+          if (!agentInserted) { els.model.appendChild(agentGroup); agentInserted = true; }
+          continue;
         }
         const og = document.createElement("optgroup");
         const chatCount = models.filter((m) => m.chat).length;
@@ -376,30 +391,50 @@
         }
         for (const m of models) {
           const opt = document.createElement("option");
-          opt.value = m.id; opt.textContent = m.label || m.id; opt.disabled = !m.chat;
+          opt.value = m.id; opt.textContent = m.label || m.id; opt.disabled = !m.chat || !data.canSelect;
           if (!m.chat) opt.title = "Visible from your key, but not a chat model in Nexus";
           og.appendChild(opt);
         }
         els.model.appendChild(og);
       }
+      if (!agentInserted) els.model.insertBefore(agentGroup, els.model.firstChild ? els.model.firstChild.nextSibling : null);
       if (!els.model.options.length) els.model.innerHTML = '<option value="">Default</option>';
       const available = [...els.model.options].some((o) => o.value === savedModel && !o.disabled);
       els.model.value = available ? savedModel : "";
-      els.model.disabled = !data.canSelect;
+      els.model.disabled = false;
+      els.model.title = data.canSelect
+        ? "Pick Nexus Agent, or any Gemini, OpenAI, Muse or Groq model your keys can access"
+        : "Guests: Default or guest-limited Nexus Agent — sign in to pick a provider model";
       const counts = Object.fromEntries(groups.filter((g) => g.id !== "default")
         .map((g) => [g.id, `${g.label} ${(g.models || []).filter((m) => m.chat).length}/${(g.models || []).length}`]));
       els.modelStatus.textContent = data.canSelect
-        ? [counts.gemini, counts.openai, counts.muse, counts.groq].filter(Boolean).join(" · ")
-        : "Guest: Default only";
+        ? ["Nexus Agent", counts.gemini, counts.openai, counts.muse, counts.groq].filter(Boolean).join(" · ")
+        : "Guest: Default · Nexus Agent (limited)";
       savePrefs();
     } catch (e) {
-      els.model.innerHTML = '<option value="">Default</option>';
-      els.modelStatus.textContent = "Models unavailable — Default";
+      els.model.innerHTML = '<option value="">Default</option>' +
+        '<optgroup label="Nexus Agent — agent mode"><option value="' + AGENT_MODEL + '">Nexus Agent — plan · steps · tools · files</option></optgroup>';
+      if (savedModel === AGENT_MODEL) els.model.value = AGENT_MODEL;
+      els.modelStatus.textContent = "Models unavailable — Default · Nexus Agent";
     }
+    syncAgentBar();
+  }
+  function syncAgentBar() {
+    let bar = document.getElementById("nxaiAgentBar");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "nxaiAgentBar"; bar.className = "nxai-agent-bar"; bar.hidden = true;
+      bar.innerHTML = '<span><strong>Nexus Agent</strong> — plan, steps, tools and files on your configured models.</span>' +
+        '<a href="/#app-nexusagent">Open Agent workspace</a>';
+      els.form.parentNode.insertBefore(bar, els.form);
+    }
+    bar.hidden = !agentMode();
+    document.body.classList.toggle("nxai-agent-mode", agentMode());
   }
   els.model.addEventListener("change", () => {
-    savedModel = validModel(els.model.value); savePrefs();
-    toast(savedModel ? `Nexus AI model: ${savedModel}` : "Nexus AI model: Default");
+    savedModel = validModel(els.model.value); savePrefs(); syncAgentBar();
+    toast(agentMode() ? "Nexus Agent mode on — plan · steps · tools · files"
+      : savedModel ? `Nexus AI model: ${savedModel}` : "Nexus AI model: Default");
   });
 
   /* ---------------- views ---------------- */
@@ -690,6 +725,25 @@
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
   });
   els.form.addEventListener("submit", (e) => { e.preventDefault(); send(); });
+  /* explicit @ button (phone keyboards hide the hint): insert @, open menu */
+  const atBtn = $("#nxaiAtBtn");
+  if (atBtn) atBtn.addEventListener("click", () => {
+    const pos = els.input.selectionStart ?? els.input.value.length;
+    const before = els.input.value.slice(0, pos);
+    const insert = before && !/\s$/.test(before) ? " @" : "@";
+    els.input.value = before + insert + els.input.value.slice(pos);
+    els.input.focus();
+    els.input.setSelectionRange(before.length + insert.length, before.length + insert.length);
+    autoGrow(); syncAtMenu();
+  });
+  /* iPhone keyboard: shrink app to visual viewport so composer stays visible */
+  if (window.visualViewport) {
+    const fitVv = () => document.documentElement.style.setProperty(
+      "--nx-vvh", window.visualViewport.height + "px");
+    window.visualViewport.addEventListener("resize", fitVv);
+    window.visualViewport.addEventListener("scroll", fitVv);
+    fitVv();
+  }
   els.stop.addEventListener("click", () => { if (abortCtrl) abortCtrl.abort(); });
 
   function setMode(next) {

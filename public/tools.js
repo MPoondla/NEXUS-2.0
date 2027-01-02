@@ -8,7 +8,7 @@ async function api(path, body, method = "POST") {
   return d;
 }
 const download = (name, text, type = "text/plain") => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); };
-$("#logout").onclick = async () => { await api("/api/logout"); location.href = "/signin"; };
+$("#logout").onclick = async () => { await api("/api/logout"); location.href = "/"; };
 
 /* tabs */
 const panels = [...document.querySelectorAll(".panel")];
@@ -656,9 +656,9 @@ async function loadLaunch() {
     const [a, f] = await Promise.all([api("/api/admin/analytics", null, "GET"), api("/api/admin/feedback", null, "GET")]);
     launchGuest = a.guestMode;
     const st = $("#launchGuestStatus");
-    if (st) st.textContent = `Guest mode: ${a.guestMode ? "ON — anyone can try Nexus without a password (owner tools locked)" : "OFF — site password required for everyone"} (source: ${a.guestModeSource}${a.guestModeSource === "env" ? " — host env NEXUS_GUEST_MODE overrides this toggle" : ""})`;
+    if (st) st.textContent = "Open entry: ON — guests enter Nexus directly, no site password (admin/companion locked)";
     const tg = $("#launchGuestToggle");
-    if (tg) tg.textContent = a.guestMode ? "Turn guest mode OFF" : "Turn guest mode ON";
+    if (tg) tg.textContent = "Open entry (always on)";
     const top = (a.topFeatures || []).map((x) => `${x.feature}: ${x.count}`).join("\n") || "(none yet)";
     const days = (a.days || []).map((d) => `${d.day}  visits ${d.visits || 0} · guest searches ${d.guestSearches || 0} · AI calls ${d.aiCalls || 0}`).join("\n");
     const el = $("#launchStats");
@@ -672,7 +672,7 @@ async function loadLaunch() {
 const launchToggleBtn = $("#launchGuestToggle");
 if (launchToggleBtn) launchToggleBtn.onclick = async () => {
   const next = !launchGuest;
-  if (!next && !confirm("Turn guest mode OFF? Visitors will need the site password again.")) return;
+  /* open entry cannot be turned off: no site-password gate */
   try {
     const d = await api("/api/admin/guest-mode", { enabled: next });
     $("#launchMsg").textContent = d.note || (d.guestMode ? "Guest mode ON." : "Guest mode OFF.");

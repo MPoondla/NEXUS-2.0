@@ -145,6 +145,7 @@
     }
     var app = { title: reg.title, sub: reg.sub, icon: reg.icon, iconSvg: reg.iconSvg,
       g: reg.g, w: 980, h: 760, mini: reg.id };
+    if (reg.id === "nexusagent" || reg.id === "throttle") { app.full = true; app.w = 1280; app.h = 840; }
     if (reg.kind.indexOf("frame:") === 0) { app.frame = reg.kind.slice(6); app.mini = null; app.full = true; }
     if (reg.kind.indexOf("section:") === 0) { app.section = reg.kind.slice(8); app.mini = null; app.full = true; }
     APPS[reg.id] = app;
@@ -343,25 +344,50 @@
       esc(app.title) + "</h2><p>" + esc(text) + "</p></div>";
   }
   function buildNews(body, app) {
-    body.innerHTML = '<div class="nx-app-pad">' + hero(app, "Headlines from around the web, refreshed when you open News.") +
-      '<form class="nx-route-field" style="margin-bottom:14px"><input id="nxNewsQ" type="search" placeholder="Search news…" aria-label="Search news"></form>' +
+    var saved=[]; try{saved=JSON.parse(localStorage.getItem("nexus-app-news-saved")||"[]")}catch(e){}
+    var cats=["Top","World","Business","Technology","Science","Sports","Entertainment","Health"];
+    body.innerHTML = '<div class="nx-app-pad">' + hero(app, "Headlines from around the web. Save stories to read later in this browser.") +
+      '<form class="nx-route-field" style="margin-bottom:10px"><input id="nxNewsQ" type="search" placeholder="Search news…" aria-label="Search news"></form>' +
+      '<div class="nx-pro-chips">'+cats.map(function(c,i){return '<button type="button" class="nx-pro-chip'+(i===0?' on':'')+'" data-cat="'+c+'">'+c+'</button>'}).join("")+
+      '<button type="button" class="nx-pro-chip" data-cat="__saved">Saved ('+saved.length+')</button></div>' +
       '<div class="nx-news-list" id="nxNewsList"><p class="nx-win-loading">Loading headlines…</p></div></div>';
     var list = body.querySelector("#nxNewsList");
+    function persist(){try{localStorage.setItem("nexus-app-news-saved",JSON.stringify(saved))}catch(e){}}
+    function render(rows, emptyMsg){
+      list.innerHTML = rows.length ? rows.map(function (r,i) {
+        var isSaved=saved.some(function(x){return x.url===r.url});
+        return '<div class="nx-news-card"><a href="' + esc(r.url) + '"><strong>' + esc(r.title) + "</strong><span>" +
+          esc([r.siteName || r.domain, r.date].filter(Boolean).join(" · ")) +
+          (r.snippet ? "<br>" + esc(r.snippet) : "") + '</span></a><div class="nx-pro-actions">' +
+          '<button type="button" data-save="'+i+'">'+(isSaved?"Saved ✓":"Save")+'</button>' +
+          '<button type="button" data-share="'+i+'">Share</button></div></div>';
+      }).join("") : '<p class="nx-win-loading">'+esc(emptyMsg||"No headlines came back. Try a search above.")+'</p>';
+      list.querySelectorAll("[data-save]").forEach(function(b){b.addEventListener("click",function(){
+        var r=rows[Number(b.dataset.save)]; var ix=saved.findIndex(function(x){return x.url===r.url});
+        if(ix>=0)saved.splice(ix,1); else saved.unshift({title:r.title,url:r.url,siteName:r.siteName||r.domain,date:r.date,snippet:r.snippet});
+        persist(); render(rows,emptyMsg);
+        var sc=body.querySelector('[data-cat="__saved"]'); if(sc)sc.textContent="Saved ("+saved.length+")";
+      })});
+      list.querySelectorAll("[data-share]").forEach(function(b){b.addEventListener("click",function(){
+        var r=rows[Number(b.dataset.share)];
+        if(navigator.share)navigator.share({title:r.title,url:r.url}).catch(function(){});
+        else if(navigator.clipboard){navigator.clipboard.writeText(r.url); b.textContent="Copied ✓";}
+      })});
+    }
     function load(q) {
       list.innerHTML = '<p class="nx-win-loading">Loading headlines…</p>';
       fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ q: q, type: "news" }) })
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          var rows = (d.results || []).slice(0, 16);
-          list.innerHTML = rows.length ? rows.map(function (r) {
-            return '<a class="nx-news-card" href="' + esc(r.url) + '"><strong>' + esc(r.title) + "</strong><span>" +
-              esc([r.siteName || r.domain, r.date].filter(Boolean).join(" · ")) +
-              (r.snippet ? "<br>" + esc(r.snippet) : "") + "</span></a>";
-          }).join("") : '<p class="nx-win-loading">No headlines came back. Try a search above.</p>';
-        })
-        .catch(function () { list.innerHTML = '<p class="nx-win-loading">News could not load right now.</p>'; });
+        .then(function (r) { return r.json().then(function(d){ if(!r.ok) throw new Error(d.error||("HTTP "+r.status)); return d; }); })
+        .then(function (d) { render((d.results || []).slice(0, 20)); })
+        .catch(function (err) { list.innerHTML = '<p class="nx-win-loading">News could not load ('+esc(err.message)+'). <button type="button" id="nxNewsRetry">Retry</button></p>';
+          var rb=list.querySelector("#nxNewsRetry"); if(rb)rb.addEventListener("click",function(){load(q)}); });
     }
+    body.querySelectorAll("[data-cat]").forEach(function(chip){chip.addEventListener("click",function(){
+      body.querySelectorAll("[data-cat]").forEach(function(c){c.classList.remove("on")}); chip.classList.add("on");
+      if(chip.dataset.cat==="__saved") render(saved,"No saved stories yet. Tap Save on a headline.");
+      else load(chip.dataset.cat==="Top"?"top news today":chip.dataset.cat+" news today");
+    })});
     body.querySelector("form").addEventListener("submit", function (e) {
       e.preventDefault();
       var q = body.querySelector("#nxNewsQ").value.trim();
@@ -370,45 +396,84 @@
     load("top news today");
   }
   function buildWeather(body, app) {
+    var unit="F", favs=[]; try{unit=localStorage.getItem("nexus-weather-unit")||"F"; favs=JSON.parse(localStorage.getItem("nexus-weather-favs")||"[]")}catch(e){}
+    var last=null, lastCity="";
     body.innerHTML = '<div class="nx-app-pad">' + hero(app, "Live conditions and forecast for any city.") +
       '<form class="nx-route-field"><input id="nxWxQ" type="search" placeholder="City — e.g. New York" aria-label="Weather city"></form>' +
+      '<div class="nx-pro-chips"><button type="button" class="nx-pro-chip" id="nxWxLoc">◎ My location</button>' +
+      '<button type="button" class="nx-pro-chip" id="nxWxUnit">°'+unit+' — tap for °'+(unit==="F"?"C":"F")+'</button>' +
+      '<button type="button" class="nx-pro-chip" id="nxWxFav">☆ Save city</button><span id="nxWxFavs"></span></div>' +
       '<div id="nxWxOut" style="margin-top:16px"><p class="nx-win-loading">Type a city, or allow location…</p></div></div>';
     var out = body.querySelector("#nxWxOut");
+    function conv(t){ if(t==null||!isFinite(t))return ""; var v=unit==="F"?t:(t-32)*5/9; return Math.round(v)+"°"+unit; }
+    function renderFavs(){
+      body.querySelector("#nxWxFavs").innerHTML=favs.map(function(c,i){return '<button type="button" class="nx-pro-chip" data-fav="'+i+'">'+esc(c)+' ×</button>'}).join("");
+      body.querySelectorAll("[data-fav]").forEach(function(b){b.addEventListener("click",function(e){
+        var c=favs[Number(b.dataset.fav)];
+        if(e.offsetX>b.clientWidth-24){favs.splice(Number(b.dataset.fav),1);try{localStorage.setItem("nexus-weather-favs",JSON.stringify(favs))}catch(err){}renderFavs();}
+        else {body.querySelector("#nxWxQ").value=c; show(c);}
+      })});
+    }
+    function render(){
+      var d=last; if(!d)return;
+      out.innerHTML = '<div class="nx-news-card"><strong style="font-size:34px">' +
+        esc(conv(d.temp)) + " " + esc(d.condition || "") + "</strong><span>" +
+        esc([d.place || lastCity, d.feelsLike!=null?"Feels "+conv(d.feelsLike):"", d.humidity != null ? "Humidity " + d.humidity + "%" : "",
+             d.wind != null ? "Wind " + d.wind : "", d.uv!=null?"UV "+d.uv:""].filter(Boolean).join(" · ")) + "</span></div>" +
+        (Array.isArray(d.hourly)&&d.hourly.length ? '<h3 class="nx-pro-h">Hourly</h3><div class="nx-pro-scroll">'+d.hourly.slice(0,12).map(function(h){
+          return '<div class="nx-news-card nx-pro-hour"><strong>'+esc(conv(h.temp))+'</strong><span>'+esc(h.time||h.hour||"")+'<br>'+esc(h.condition||"")+'</span></div>';}).join("")+'</div>' : "") +
+        (Array.isArray(d.dailyList) ? '<h3 class="nx-pro-h">7-day forecast</h3><div class="nx-news-list">' + d.dailyList.slice(0, 7).map(function (day) {
+          return '<div class="nx-news-card"><strong>' + esc(day.date || day.day || "") + "</strong><span>" +
+            esc([day.condition, day.high != null ? "High " + conv(day.high) : "",
+                 day.low != null ? "Low " + conv(day.low) : "", day.precip!=null?"Rain "+day.precip+"%":""].filter(Boolean).join(" · ")) + "</span></div>";
+        }).join("") + "</div>" : "");
+    }
     function show(city) {
+      lastCity=city;
       out.innerHTML = '<p class="nx-win-loading">Loading weather…</p>';
       fetch("/api/weather?q=" + encodeURIComponent(city)).then(function (r) { return r.json(); })
         .then(function (d) {
-          if (d.error) { out.innerHTML = '<p class="nx-win-loading">' + esc(d.error) + "</p>"; return; }
-          out.innerHTML = '<div class="nx-news-card"><strong style="font-size:34px">' +
-            esc(d.temp != null ? Math.round(d.temp) + "°" : "") + " " + esc(d.condition || "") + "</strong><span>" +
-            esc([d.place || city, d.humidity != null ? "Humidity " + d.humidity + "%" : "",
-                 d.wind != null ? "Wind " + d.wind : ""].filter(Boolean).join(" · ")) + "</span></div>" +
-            (Array.isArray(d.daily) ? '<div class="nx-news-list" style="margin-top:12px">' + d.daily.slice(0, 7).map(function (day) {
-              return '<div class="nx-news-card"><strong>' + esc(day.date || day.day || "") + "</strong><span>" +
-                esc([day.condition, day.high != null ? "High " + Math.round(day.high) + "°" : "",
-                     day.low != null ? "Low " + Math.round(day.low) + "°" : ""].filter(Boolean).join(" · ")) + "</span></div>";
-            }).join("") + "</div>" : "");
+          if (d.error) { out.innerHTML = '<p class="nx-win-loading">' + esc(d.error) + ' <button type="button" id="nxWxRetry">Retry</button></p>';
+            var rb=out.querySelector("#nxWxRetry"); if(rb)rb.addEventListener("click",function(){show(city)}); return; }
+          last=d; render();
         })
-        .catch(function () { out.innerHTML = '<p class="nx-win-loading">Weather could not load right now.</p>'; });
+        .catch(function () { out.innerHTML = '<p class="nx-win-loading">Weather could not load right now. <button type="button" id="nxWxRetry">Retry</button></p>';
+          var rb=out.querySelector("#nxWxRetry"); if(rb)rb.addEventListener("click",function(){show(city)}); });
+    }
+    function locate(){
+      if(!navigator.geolocation){show("New York");return;}
+      out.innerHTML='<p class="nx-win-loading">Finding your location…</p>';
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=" + pos.coords.latitude + "&lon=" + pos.coords.longitude)
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var city = d && d.address && (d.address.city || d.address.town || d.address.village || d.address.county);
+            if (city) { body.querySelector("#nxWxQ").value = city; show(city); } else show("New York");
+          }).catch(function () { show("New York"); });
+      }, function () { show("New York"); }, { timeout: 6000 });
     }
     body.querySelector("form").addEventListener("submit", function (e) {
       e.preventDefault();
       var q = body.querySelector("#nxWxQ").value.trim();
       if (q) show(q);
     });
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(function (pos) {
-        fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=" + pos.coords.latitude + "&lon=" + pos.coords.longitude)
-          .then(function (r) { return r.json(); })
-          .then(function (d) {
-            var city = d && d.address && (d.address.city || d.address.town || d.address.village || d.address.county);
-            if (city) { body.querySelector("#nxWxQ").value = city; show(city); }
-          }).catch(function () {});
-      }, function () { show("New York"); }, { timeout: 6000 });
-    } else show("New York");
+    body.querySelector("#nxWxLoc").addEventListener("click",locate);
+    body.querySelector("#nxWxUnit").addEventListener("click",function(){
+      unit=unit==="F"?"C":"F"; try{localStorage.setItem("nexus-weather-unit",unit)}catch(e){}
+      this.textContent="°"+unit+" — tap for °"+(unit==="F"?"C":"F"); render();
+    });
+    body.querySelector("#nxWxFav").addEventListener("click",function(){
+      var c=(last&&last.place)||body.querySelector("#nxWxQ").value.trim(); if(!c)return;
+      if(favs.indexOf(c)===-1)favs.unshift(c); favs=favs.slice(0,8);
+      try{localStorage.setItem("nexus-weather-favs",JSON.stringify(favs))}catch(e){} renderFavs();
+    });
+    renderFavs(); locate();
   }
   function buildCalendar(body, app) {
-    var now = new Date(), y = now.getFullYear(), m = now.getMonth();
+    var now = new Date(), y = now.getFullYear(), m = now.getMonth(), selected=null;
+    var events=[]; try{events=JSON.parse(localStorage.getItem("nexus-app-calendar")||"[]")}catch(e){}
+    function key(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+    function persist(){try{localStorage.setItem("nexus-app-calendar",JSON.stringify(events))}catch(e){}}
     function render() {
       var first = new Date(y, m, 1), start = first.getDay();
       var days = new Date(y, m + 1, 0).getDate(), prev = new Date(y, m, 0).getDate();
@@ -417,33 +482,76 @@
       }).join("");
       for (var i = start - 1; i >= 0; i--) cells += '<div class="dim">' + (prev - i) + "</div>";
       for (var d = 1; d <= days; d++) {
+        var date=new Date(y,m,d), k=key(date);
         var today = y === now.getFullYear() && m === now.getMonth() && d === now.getDate();
-        cells += '<div class="' + (today ? "today" : "") + '">' + d + "</div>";
+        var has=events.some(function(e){return e.date===k});
+        cells += '<button type="button" class="nx-cal-day ' + (today ? "today" : "") + (selected===k?" sel":"") + '" data-day="'+k+'">' + d + (has?'<i class="nx-cal-dot"></i>':"") + "</button>";
       }
+      var dayEvents=selected?events.filter(function(e){return e.date===selected}).sort(function(a,b){return (a.time||"").localeCompare(b.time||"")}):[];
+      var upcoming=events.filter(function(e){return e.date>=key(now)}).sort(function(a,b){return (a.date+a.time).localeCompare(b.date+b.time)}).slice(0,8);
       body.innerHTML = '<div class="nx-app-pad">' + hero(app, now.toLocaleDateString(undefined,
         { weekday: "long", month: "long", day: "numeric", year: "numeric" })) +
         '<div class="nx-maps-btns" style="margin-bottom:14px"><button type="button" class="nx-maps-btn ghost" id="nxCalPrev">‹ Prev</button>' +
+        '<button type="button" class="nx-maps-btn ghost" id="nxCalToday">Today</button>' +
         '<strong style="align-self:center;flex:1;text-align:center">' +
         first.toLocaleDateString(undefined, { month: "long", year: "numeric" }) + "</strong>" +
         '<button type="button" class="nx-maps-btn ghost" id="nxCalNext">Next ›</button></div>' +
-        '<div class="nx-cal-grid">' + cells + "</div></div>";
+        '<div class="nx-cal-grid">' + cells + "</div>" +
+        '<h3 class="nx-pro-h">'+(selected?esc(new Date(selected+"T12:00").toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"})):"Tap a day to add an event")+'</h3>' +
+        (selected?'<form id="nxCalForm" class="nx-pro-form"><input name="title" placeholder="Event title" required><input name="time" type="time"><input name="place" placeholder="Place (optional)"><button class="nx-maps-btn">Add event</button></form>':"") +
+        '<div class="nx-news-list" style="margin-top:10px">'+(dayEvents.length?dayEvents.map(function(e){
+          return '<div class="nx-news-card"><strong>'+esc(e.title)+'</strong><span>'+esc([e.time,e.place].filter(Boolean).join(" · "))+'</span><div class="nx-pro-actions"><button type="button" data-del-ev="'+e.id+'">Delete</button></div></div>';
+        }).join(""):(selected?'<p class="nx-win-loading">No events this day.</p>':""))+'</div>' +
+        '<h3 class="nx-pro-h">Upcoming</h3><div class="nx-news-list">'+(upcoming.length?upcoming.map(function(e){
+          return '<div class="nx-news-card"><strong>'+esc(e.title)+'</strong><span>'+esc(e.date+(e.time?" · "+e.time:"")+(e.place?" · "+e.place:""))+'</span></div>';
+        }).join(""):'<p class="nx-win-loading">Nothing upcoming. Events save in this browser.</p>')+'</div></div>';
       body.querySelector("#nxCalPrev").addEventListener("click", function () { m--; if (m < 0) { m = 11; y--; } render(); });
       body.querySelector("#nxCalNext").addEventListener("click", function () { m++; if (m > 11) { m = 0; y++; } render(); });
+      body.querySelector("#nxCalToday").addEventListener("click", function () { y=now.getFullYear(); m=now.getMonth(); selected=key(now); render(); });
+      body.querySelectorAll("[data-day]").forEach(function(b){b.addEventListener("click",function(){selected=b.dataset.day;render();})});
+      var form=body.querySelector("#nxCalForm");
+      if(form)form.addEventListener("submit",function(e){e.preventDefault();
+        var f=e.target.elements;
+        events.push({id:Date.now().toString(36),date:selected,title:f.title.value.trim(),time:f.time.value,place:f.place.value.trim()});
+        persist(); render();});
+      body.querySelectorAll("[data-del-ev]").forEach(function(b){b.addEventListener("click",function(){
+        events=events.filter(function(e){return e.id!==b.dataset.delEv}); persist(); render();})});
     }
     render();
   }
   function buildSearch(body, app) {
+    var recent=[]; try{recent=JSON.parse(localStorage.getItem("nexus-search-recent")||"[]")}catch(e){}
+    var trending=["Nexus AI","weather today","top news","stock market","near me","how to"];
     body.innerHTML = '<div class="nx-app-pad">' + hero(app, "Search the web with Nexus — results open on the homepage.") +
-      '<form class="nx-route-field"><input id="nxSearchQ" type="search" placeholder="Search the web" aria-label="Search the web"></form></div>';
-    var input = body.querySelector("#nxSearchQ");
-    setTimeout(function () { input.focus(); }, 150);
-    body.querySelector("form").addEventListener("submit", function (e) {
-      e.preventDefault();
-      var q = input.value.trim();
-      if (!q) return;
+      '<form class="nx-route-field"><input id="nxSearchQ" type="search" placeholder="Search the web" aria-label="Search the web" autocomplete="off"></form>' +
+      '<div id="nxSearchSug" class="nx-news-list" style="margin-top:10px"></div>' +
+      (recent.length?'<h3 class="nx-pro-h">Recent</h3><div class="nx-pro-chips">'+recent.map(function(q){return '<button type="button" class="nx-pro-chip" data-q="'+esc(q)+'">'+esc(q)+'</button>'}).join("")+'<button type="button" class="nx-pro-chip" id="nxSearchClear">Clear</button></div>':"") +
+      '<h3 class="nx-pro-h">Trending</h3><div class="nx-pro-chips">'+trending.map(function(q){return '<button type="button" class="nx-pro-chip" data-q="'+esc(q)+'">'+esc(q)+'</button>'}).join("")+'</div></div>';
+    var input = body.querySelector("#nxSearchQ"), sug=body.querySelector("#nxSearchSug"), timer=null;
+    function go(q){
+      q=(q||"").trim(); if(!q)return;
+      recent=[q].concat(recent.filter(function(x){return x!==q})).slice(0,8);
+      try{localStorage.setItem("nexus-search-recent",JSON.stringify(recent))}catch(e){}
       closeApp("search");
       var main = document.getElementById("q"), form = document.getElementById("searchForm");
       if (main && form) { main.value = q; form.requestSubmit(); }
+      else location.href="/?q="+encodeURIComponent(q);
+    }
+    setTimeout(function () { input.focus(); }, 150);
+    body.querySelector("form").addEventListener("submit", function (e) { e.preventDefault(); go(input.value); });
+    body.querySelectorAll("[data-q]").forEach(function(b){b.addEventListener("click",function(){go(b.dataset.q)})});
+    var clear=body.querySelector("#nxSearchClear");
+    if(clear)clear.addEventListener("click",function(){try{localStorage.removeItem("nexus-search-recent")}catch(e){} buildSearch(body,app);});
+    input.addEventListener("input",function(){
+      clearTimeout(timer); var q=input.value.trim();
+      if(q.length<2){sug.innerHTML="";return;}
+      timer=setTimeout(function(){
+        fetch("/api/suggest?q="+encodeURIComponent(q)).then(function(r){return r.json()}).then(function(d){
+          var rows=(d.suggestions||d.results||[]).slice(0,6);
+          sug.innerHTML=rows.map(function(s){var t=typeof s==="string"?s:(s.text||s.title||"");return t?'<button type="button" class="nx-news-card" data-sug="'+esc(t)+'"><strong>'+esc(t)+'</strong></button>':""}).join("");
+          sug.querySelectorAll("[data-sug]").forEach(function(b){b.addEventListener("click",function(){go(b.dataset.sug)})});
+        }).catch(function(){sug.innerHTML="";});
+      },220);
     });
   }
 

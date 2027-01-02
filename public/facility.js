@@ -323,6 +323,7 @@
       "</select></label>" +
       '<label class="nexus-facility-picker">☀️ Brightness <input type="range" class="nexus-facility-bright" min="40" max="160" step="5" aria-label="Facility brightness" title="Facility brightness — double-click to reset"> <span class="nexus-facility-bright-val"></span></label>' +
       '<button type="button" class="nexus-facility-talk">💬 Talk to someone</button>' +
+      '<button type="button" class="nexus-facility-fs" aria-label="Facility fullscreen">⛶ Fullscreen</button>' +
       "</span>" +
       '<button type="button" class="nexus-facility-toggle" aria-expanded="true"></button></div>' +
       '<div class="nexus-facility-stage">' +
@@ -353,7 +354,7 @@
       '<div class="nfp-space" hidden><div class="nfp-space-info"></div><div class="nfp-dash-btns">' +
       '<button type="button" data-act="launch">🚀 Launch</button><button type="button" data-act="moon">🌕 Moon</button><button type="button" data-act="mars">🔴 Mars</button>' +
       '<button type="button" data-act="land">🛬 Land</button><button type="button" data-act="surfaceToggle">🧑‍🚀 Spacewalk / Rover</button><button type="button" data-act="returnEarth">🌍 Return to Earth</button><button type="button" data-act="refuel">⛽ Refuel</button></div></div>' +
-      "</div></div>" +
+      "</div>" +
       '<div class="nfp-computer" hidden role="dialog" aria-label="Facility computer terminal">' +
       '<div class="nfpc-head"><span class="nfpc-title">🖥️ Facility Computer</span><span class="nfpc-sim">Simulated terminal · RAM/CPU stats are simulated, not your real device</span>' +
       '<button type="button" class="nfpc-close">✕ Esc</button></div>' +
@@ -366,7 +367,7 @@
       '<div class="nfpc-pane" data-pane="monitor" hidden><div class="nfpc-stats"></div><p class="nfpc-note">Live-looking simulated facility telemetry for role-play. It does not read your computer, RAM or files.</p></div>' +
       '<div class="nfpc-pane" data-pane="files" hidden><ul class="nfpc-files"><li>📁 facility-map.txt <span>(simulated)</span></li><li>📁 ram-rack-inventory.csv <span>(simulated)</span></li><li>📁 launch-checklist.md <span>(simulated)</span></li></ul>' +
       '<label>Your note (saved only in this browser)<textarea class="nfpc-note-text" rows="4" placeholder="Type a note…"></textarea></label><button type="button" class="nfpc-note-save">Save note</button> <span class="nfpc-note-status"></span></div>' +
-      "</div>" +
+      "</div></div>" +
       '<div class="nexus-facility-chat" hidden>' +
       '<div class="nfc-head"><div class="nfc-avatar" aria-hidden="true"></div>' +
       '<div class="nfc-who"><div class="nfc-name"></div><div class="nfc-role"></div></div>' +
@@ -407,12 +408,13 @@
       return {
         char: ch, name: ch.name, first: ch.name.split(" ")[0], role: ch.role, color: ch.color,
         x: 40 + Math.random() * (VW - 80), lane: lane, z: z, targetZ: z,
-        target: randDoor(), speed: 22 + Math.random() * 26,
+        target: randDoor(), speed: 22 + Math.random() * 26, baseSpeed: 0,
         phase: Math.random() * 6.28, pause: 0, scale: 0.85 + Math.random() * 0.35,
         talking: false, lineIdx: Math.floor(Math.random() * ch.lines.length),
         fpBubble: "", fpBubbleUntil: 0, greetCdUntil: 0
       };
     });
+    people.forEach(function (p) { p.baseSpeed = p.speed; });
     var carColors = ["#d9534f", "#4a90d9", "#e8b93e", "#5cb87a", "#b8c4d4"];
     var cars = [], i;
     for (i = 0; i < 5; i++) {
@@ -540,6 +542,7 @@
 
     /* ---- holiday overlays ---- */
     function drawFireworks(t) {
+      if (reduced) t = 1.2; /* frozen burst, no motion */
       bursts.forEach(function (b) {
         var period = 3.4, age = (t + b.off) % period;
         if (age < 0.55) { /* rocket rising */
@@ -561,6 +564,7 @@
       });
     }
     function drawSnowfall(t, alpha) {
+      if (reduced) t = 0;
       ctx.fillStyle = "rgba(255,255,255," + alpha + ")";
       flakes.forEach(function (f) {
         var y = (f.y + t * f.v) % (VH + 12) - 6;
@@ -809,7 +813,7 @@
     var fp = {
       active: false, person: null, x: 0, z: 120, angle: -Math.PI / 2, pitch: 0,
       horizon: 186, keys: {}, joyX: 0, joyY: 0, turnBtn: 0,
-      moving: false, bobPhase: 0, dragging: false, dragX: 0, dragY: 0,
+      moving: false, bobPhase: 0, dragging: false, dragId: null, dragX: 0, dragY: 0,
       mode: "walk", car: null, chase: true, camMode: "chase", camYaw: 0, prompt: null, computer: false,
       ix: 0, iz: 250, iangle: -Math.PI / 2, interiorZone: null, returnX: 0, returnZ: 60,
       floor: 1, lightsOn: true, sitting: null, swimming: false, doorAnim: 0, pendingZone: null,
@@ -961,7 +965,6 @@
       });
 
       /* holiday tint over the campus (particles/decor stay bright) */
-      drawGroundPads(t, lit);
       var tint = { halloween: "rgba(70,30,110,.16)", stpatrick: "rgba(30,160,70,.09)", valentine: "rgba(255,90,122,.08)" }[hol];
       if (!tint && (hol === "july4" || hol === "newyear") && !lit) tint = "rgba(10,16,50,.28)";
       if (tint) { ctx.fillStyle = tint; ctx.fillRect(0, 0, VW, VH); }
@@ -1082,7 +1085,8 @@
         }
         var dx = p.target - p.x;
         if (Math.abs(dx) < 4) { p.pause = 0.6 + Math.random() * 2.2; return; }
-        p.x += Math.sign(dx) * p.speed * (fp.active && reduced ? 0.45 : 1) * dt;
+        var rainRun = (typeof weatherState !== "undefined" && weatherState && (weatherState.kind === "rain" || weatherState.kind === "storm")) ? 1.9 : 1;
+        p.x += Math.sign(dx) * (p.baseSpeed || p.speed) * rainRun * (fp.active && reduced ? 0.45 : 1) * dt;
         if (fp.active) { /* wander in depth too, so the sidewalk feels alive in first-person */
           var dz = p.targetZ - p.z;
           if (Math.abs(dz) > 2) p.z += Math.sign(dz) * Math.min(Math.abs(dz), 9 * dt);
@@ -1098,13 +1102,24 @@
 
     /* ---- sizing / loop control ---- */
     function redrawStatic() { if (!running) draw(performance.now() / 1000); }
+    var view = { s: 1, ox: 0, oy: 0, w: 0, h: 0, dpr: 0 };
     function resize() {
-      var w = host.clientWidth || 960;
-      var h = Math.max(190, Math.min(400, Math.round(w * VH / VW)));
+      var stageEl = host.querySelector(".nexus-facility-stage");
+      var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      var w = (fsEl && stageEl && fsEl === stageEl ? stageEl.clientWidth : host.clientWidth) || 960;
+      var h = (fsEl && stageEl && fsEl === stageEl)
+        ? stageEl.clientHeight
+        : fp.active
+        ? Math.round(Math.min(560, Math.max(w * VH / VW, Math.min(440, w * 0.78))))
+        : Math.round(Math.min(400, w * VH / VW));
       var dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (view.w === w && view.h === h && view.dpr === dpr && canvas.width === Math.round(w * dpr)) return;
+      view.w = w; view.h = h; view.dpr = dpr;
+      view.s = Math.min(w / VW, h / VH);
+      view.ox = (w - VW * view.s) / 2; view.oy = (h - VH * view.s) / 2;
       canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
       canvas.style.height = h + "px";
-      ctx.setTransform(canvas.width / VW, 0, 0, canvas.height / VH, 0, 0);
+      ctx.setTransform(dpr * view.s, 0, 0, dpr * view.s, dpr * view.ox, dpr * view.oy);
       if (reduced || !running) draw(performance.now() / 1000);
     }
     var running = false, raf = 0, last = 0, onScreen = true;
@@ -1126,6 +1141,7 @@
       var h = 1 / 120, steps = 0;
       while (accumulator >= h && steps < 6) { step(h); accumulator -= h; steps++; }
       if (steps === 6) accumulator = 0;
+      if (fp.active) { updatePrompt(); updateWorldHud(); }
       draw(now / 1000);
     }
     function updateRunning() {
@@ -1230,6 +1246,22 @@
       if (choicePerson) hideChoice();
       else if (current) closeChat();
     });
+    var fsBtn = host.querySelector(".nexus-facility-fs");
+    if (fsBtn) fsBtn.addEventListener("click", function () {
+      var stage = host.querySelector(".nexus-facility-stage") || host;
+      var req = stage.requestFullscreen || stage.webkitRequestFullscreen;
+      if (!req) { /* iOS Safari: no element fullscreen — degrade gracefully */
+        fsBtn.textContent = "⛶ Fullscreen unavailable here";
+        fsBtn.title = "Fullscreen is not available in this browser — the facility still works inline.";
+        if (stage.scrollIntoView) stage.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+        return;
+      }
+      try {
+        var pr = req.call(stage);
+        if (pr && pr.catch) pr.catch(function () { fsBtn.textContent = "⛶ Fullscreen unavailable here"; });
+      } catch (e) { fsBtn.textContent = "⛶ Fullscreen unavailable here"; }
+    });
+    document.addEventListener("fullscreenchange", function () { setTimeout(resize, 60); });
     talkBtn.addEventListener("click", function () {
       hideChoice();
       if (fp.active) exitFirstPerson();
@@ -1384,10 +1416,14 @@
       if (choiceEl) {
         choiceName.textContent = p.name;
         choiceRole.textContent = p.role;
-        /* anchor near the person (percentages track canvas resizes) */
-        choiceEl.style.left = clamp(p.x / VW * 100, 17, 83) + "%";
-        choiceEl.style.top = clamp((p.lane - 46) / VH * 100, 26, 94) + "%";
         choiceEl.hidden = false;
+        /* anchor near the person, clamped fully inside the stage */
+        var stage = host.querySelector(".nexus-facility-stage");
+        var sw = stage ? stage.clientWidth : VW, sh = stage ? stage.clientHeight : VH;
+        var cw = choiceEl.offsetWidth || 260, chh = choiceEl.offsetHeight || 130;
+        var px = view.ox + p.x * view.s, py = view.oy + (p.lane - 46) * view.s;
+        choiceEl.style.left = clamp(px, cw / 2 + 4, Math.max(cw / 2 + 4, sw - cw / 2 - 4)) + "px";
+        choiceEl.style.top = clamp(py, chh + 10, Math.max(chh + 10, sh - 6)) + "px";
         var talkChoice = host.querySelector(".nch-talk");
         if (talkChoice && talkChoice.focus) talkChoice.focus({ preventScroll: true });
       }
@@ -1433,10 +1469,11 @@
         if (d < best) { best = d; doorX = z.doorX; }
       });
       fp.angle = Math.atan2(0 - fp.z, doorX - fp.x); /* face the nearest building */
-      fp.keys = {}; fp.joyX = 0; fp.joyY = 0; fp.turnBtn = 0; fp.moving = false; fp.dragging = false;
+      fp.keys = {}; fp.joyX = 0; fp.joyY = 0; fp.turnBtn = 0; fp.moving = false; fp.dragging = false; fp.dragId = null;
       fp.mode = "walk"; fp.car = null; fp.computer = false; fp.sitting = null; fp.swimming = false; fp.prompt = null;
+      fp.doorAnim = 0; fp.pendingZone = null; fp.interiorZone = null;
       space.phase = "pad"; space.body = "earth"; space.target = null; space.fuel = 100; space.alt = 0; space.speed = 0;
-      try { fp.questFlags = JSON.parse(localStorage.getItem("nexus2-facility-quests") || "{}"); } catch (e) { fp.questFlags = {}; }
+      fp.questFlags = loadQuestFlags();
       p.talking = false;
       hover = null; hoverPerson = null;
       if (fpHud) {
@@ -1454,7 +1491,8 @@
       canvas.addEventListener("pointermove", fpPointerMove);
       canvas.addEventListener("pointerup", fpPointerUp);
       canvas.addEventListener("pointercancel", fpPointerUp);
-      updateRunning();
+      resize(); updateRunning();
+      if (typeof updateWorldHud === "function") updateWorldHud(true);
       draw(performance.now() / 1000);
     }
 
@@ -1464,16 +1502,10 @@
       if (fp.mode === "car" && fp.car) { fp.x = fp.car.x + 34; fp.z = fp.car.z + 18; }
       if (fp.mode === "drone") { fp.x = drone.x + 34; fp.z = drone.z + 18; }
       if (fp.mode === "interior" && fp.interiorZone) { fp.x = fp.returnX; fp.z = fp.returnZ; }
-      if (fp.mode === "track") {
-        if (k === "c") { cycleTrackCam(); return; }
-        if (k === "j") { joinRace(); return; }
-        if (k === " " && track.phase !== "racing") { startRace(); return; }
-        if (k === "e" && track.playerDriving) { track.playerDriving = false; toast("👀 Spectating — E again / Exit Track to leave"); return; }
-      }
       if (fp.mode === "space") { fp.x = rocketPad.x + 44; fp.z = rocketPad.z + 16; }
-      if (fp.mode === "track") { fp.x = 1020; fp.z = 96; track.playerDriving = false; }
+      if (fp.mode === "track") { fp.x = 1020; fp.z = 96; }
+      if (typeof resetWorldState === "function") resetWorldState();
       fp.mode = "walk"; fp.car = null; fp.sitting = null; fp.swimming = false;
-      if (typeof updateWorldHud === "function") updateWorldHud();
       var p = fp.person;
       if (p) { /* hand the body back where you left it */
         p.x = clamp(fp.x, 24, VW - 24);
@@ -1482,7 +1514,8 @@
         p.target = randDoor(); p.pause = 0.4; p.talking = false;
       }
       fp.active = false; fp.person = null;
-      fp.keys = {}; fp.joyX = 0; fp.joyY = 0; fp.turnBtn = 0; fp.moving = false; fp.dragging = false;
+      fp.keys = {}; fp.joyX = 0; fp.joyY = 0; fp.turnBtn = 0; fp.moving = false; fp.dragging = false; fp.dragId = null;
+      if (host.dataset) delete host.dataset.fpMode;
       resetJoystick();
       if (fpHud) fpHud.hidden = true;
       host.classList.remove("is-fp");
@@ -1494,14 +1527,17 @@
       canvas.removeEventListener("pointermove", fpPointerMove);
       canvas.removeEventListener("pointerup", fpPointerUp);
       canvas.removeEventListener("pointercancel", fpPointerUp);
-      updateRunning();
+      resize(); updateRunning();
       redrawStatic(); /* back to the normal facility view, exactly as before */
     }
 
     function fpClearKeys() { fp.keys = {}; fp.turnBtn = 0; }
     function fpKeyDown(ev) {
       if (!fp.active) return;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return; /* never hijack browser/OS shortcuts */
       var tag = ev.target && ev.target.tagName;
+      if (ev.target && (ev.target.isContentEditable ||
+          (ev.target.closest && ev.target.closest("[contenteditable]")))) return;
       if (ev.key === "Escape") {
         ev.preventDefault();
         if (fp.computer) closeComputer();
@@ -1522,6 +1558,12 @@
       if (k === "h" && fp.mode === "car") { honk(); return; }
       if (k === "c" && fp.mode === "car") { cycleCarCamera(); return; }
       if (k === "m") { togglePanel(".nfp-map"); return; }
+      if (fp.mode === "track") {
+        if (k === "c") { cycleTrackCam(); return; }
+        if (k === "j") { joinRace(); return; }
+        if (k === " " && track.phase !== "racing" && track.phase !== "countdown") { startRace(); return; }
+        if (k === "e" && track.playerDriving) { track.playerDriving = false; toast("👀 Spectating — E again / Exit Track to leave"); updateWorldHud(true); return; }
+      }
       if (fp.mode === "space") {
         if (k === "1") travelTo("moon");
         else if (k === "2") travelTo("mars");
@@ -1536,13 +1578,13 @@
       fp.keys[String(ev.key || "").toLowerCase()] = false;
     }
     function fpPointerDown(ev) {
-      if (!fp.active) return;
-      fp.dragging = true; fp.dragX = ev.clientX; fp.dragY = ev.clientY;
+      if (!fp.active || fp.dragging) return;
+      fp.dragging = true; fp.dragId = ev.pointerId; fp.dragX = ev.clientX; fp.dragY = ev.clientY;
       canvas.style.cursor = "grabbing";
       try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
     }
     function fpPointerMove(ev) {
-      if (!fp.active || !fp.dragging) return;
+      if (!fp.active || !fp.dragging || ev.pointerId !== fp.dragId) return;
       var dAng = (ev.clientX - fp.dragX) * 0.0052;
       if (fp.mode === "interior") fp.iangle += dAng;
       else if (fp.mode === "drone") drone.angle += dAng;
@@ -1553,8 +1595,9 @@
       fp.dragX = ev.clientX; fp.dragY = ev.clientY;
       if (!running) draw(performance.now() / 1000);
     }
-    function fpPointerUp() {
-      fp.dragging = false;
+    function fpPointerUp(ev) {
+      if (ev && fp.dragId !== null && ev.pointerId !== fp.dragId) return;
+      fp.dragging = false; fp.dragId = null;
       if (fp.active) canvas.style.cursor = "grab";
     }
 
@@ -1601,11 +1644,11 @@
     }
 
     function fpStep(dt) {
-      if (fp.computer) { updateWorldHud(); return; }
+      if (fp.computer) return;
       if (fp.doorAnim > 0) {
         fp.doorAnim -= dt;
         if (fp.doorAnim <= 0 && fp.pendingZone) { var z = fp.pendingZone; fp.pendingZone = null; enterBuilding(z); }
-        updatePrompt(); updateWorldHud(); return;
+        return;
       }
       if (fp.mode === "car") carStep(dt);
       else if (fp.mode === "drone") droneStep(dt);
@@ -1615,7 +1658,6 @@
       else walkStep(dt);
       /* drone recharges on pad; parked cars stay put */
       if (fp.mode !== "drone" && drone.alt < 0.5) drone.battery = Math.min(100, drone.battery + dt * 2.4);
-      updatePrompt(); updateWorldHud();
     }
     function inputAxes() {
       var k = fp.keys;
@@ -1788,6 +1830,7 @@
       fpBand(128, 215, road);
       fpBand(72, 128, walk);
       fpBand(0, 72, ground);
+      drawGroundPads(t, lit); /* first-person only: uses fpProject/camera */
       for (var stripe = 0; stripe < VW; stripe += 100) { /* mowing stripes */
         if ((stripe / 100) % 2 === 0) continue;
         var s1 = fpProject(stripe, 2, 0), s2 = fpProject(stripe + 100, 2, 0);
@@ -1986,6 +2029,8 @@
         ctx.fillStyle = z.c;
         ctx.fillRect(mx + 6 + z.x / VW * (mw - 12), my + 7, Math.max(3, z.w / VW * (mw - 12)), 9);
       });
+      ctx.fillStyle = "#ffe9a8";
+      ZONES.forEach(function (z) { ctx.fillRect(mx + 6 + z.doorX / VW * (mw - 12) - 1.5, my + 15, 3, 4); });
       ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.moveTo(mx + 6, my + 14 + 172 / 230 * (mh - 20));
@@ -2056,13 +2101,54 @@
     var droneEl = host.querySelector(".nfp-drone"), spaceEl = host.querySelector(".nfp-space");
     var invEl = host.querySelector(".nfp-inventory"), toastEl = host.querySelector(".nfp-toast");
     var computerEl = host.querySelector(".nfp-computer");
+    var hudRefs = {
+      speed: dashEl ? dashEl.querySelector(".nfp-speed b") : null,
+      dashInfo: dashEl ? dashEl.querySelector(".nfp-dash-info") : null,
+      droneInfo: droneEl ? droneEl.querySelector(".nfp-drone-info") : null,
+      spaceInfo: spaceEl ? spaceEl.querySelector(".nfp-space-info") : null,
+      spaceBtns: spaceEl ? Array.prototype.slice.call(spaceEl.querySelectorAll("[data-act]")) : [],
+      hint: host.querySelector(".nfp-hint")
+    };
+    var lastHudAt = 0, lastHudMode = "";
     var transitionLock = 0, toastTimer = 0;
     var quality = { level: 2, fps: 60, slowFrames: 0 }; /* 2 high,1 med,0 low */
     var house = { x: 880, z: 272, doorX: 880, label: "🏠 Your House", id: "house", c: "#7a4a8a", roof: "#54335f" };
     var sim = { energy: 82, hunger: 76, fun: 70, social: 64, coins: 120, friendship: {}, job: null, shiftUntil: 0, eventAt: 0 };
-    try { Object.assign(sim, JSON.parse(localStorage.getItem("nexus2-facility-sim") || "{}")); } catch (e) {}
+    (function loadSim() {
+      var raw;
+      try { raw = JSON.parse(localStorage.getItem("nexus2-facility-sim") || "{}"); } catch (e) { return; }
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+      ["energy", "hunger", "fun", "social"].forEach(function (k) {
+        if (typeof raw[k] === "number" && isFinite(raw[k])) sim[k] = clamp(raw[k], 0, 100);
+      });
+      if (typeof raw.coins === "number" && isFinite(raw.coins)) sim.coins = clamp(Math.round(raw.coins), 0, 1000000);
+      if (raw.friendship && typeof raw.friendship === "object" && !Array.isArray(raw.friendship)) {
+        Object.keys(raw.friendship).slice(0, 64).forEach(function (k) {
+          var v = raw.friendship[k];
+          if (typeof v === "number" && isFinite(v)) sim.friendship[String(k).slice(0, 80)] = clamp(v, 0, 100000);
+        });
+      }
+      if (typeof raw.job === "string") sim.job = raw.job.slice(0, 80);
+      /* persisted timers are Date.now() epoch ms; legacy performance.now()
+         values are tiny by comparison and must be discarded, not honoured */
+      var nowMs = Date.now();
+      if (typeof raw.shiftUntil === "number" && raw.shiftUntil > 1e12 && raw.shiftUntil < nowMs + 60000) sim.shiftUntil = raw.shiftUntil;
+      if (typeof raw.eventAt === "number" && raw.eventAt > 1e12 && raw.eventAt < nowMs + 600000) sim.eventAt = raw.eventAt;
+    })();
     var furniture = { sofa: true, table: true, lamp: true, plant: false, tv: false, rug: true, bookshelf: false, bed: true };
-    try { Object.assign(furniture, JSON.parse(localStorage.getItem("nexus2-facility-house") || "{}")); } catch (e) {}
+    (function loadFurniture() {
+      var raw;
+      try { raw = JSON.parse(localStorage.getItem("nexus2-facility-house") || "{}"); } catch (e) { return; }
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+      Object.keys(furniture).forEach(function (k) { if (typeof raw[k] === "boolean") furniture[k] = raw[k]; });
+    })();
+    function loadQuestFlags() {
+      var raw, out = {};
+      try { raw = JSON.parse(localStorage.getItem("nexus2-facility-quests") || "{}"); } catch (e) { return out; }
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+      QUESTS.forEach(function (q) { if (raw[q[0]] === true) out[q[0]] = true; });
+      return out;
+    }
     var visitor = null; /* {person, stage: knock|enter|sit|chat|leave, until, x,z} */
     var weatherState = { kind: "clear", snowDepth: 0, wet: 0, wind: 0, footprints: [], tracks: [], puddles: [] };
     for (var pi2 = 0; pi2 < 26; pi2++) weatherState.puddles.push({ x: 40 + Math.random() * 1120, z: 60 + Math.random() * 230, r: 8 + Math.random() * 20, phase: Math.random() * 6.28 });
@@ -2138,17 +2224,32 @@
       }
       fp.horizon = 186 + fp.pitch + ((fp.moving && !reduced && (fp.mode === "walk" || fp.mode === "interior")) ? Math.sin(fp.bobPhase * 2) * 3.2 : 0);
     }
-    function respawn() {
-      if (!guardTransition()) return;
+    /* Clear every transient world state so respawn / fast-travel / exit
+       can never leave a door animation, pending zone, vehicle, computer
+       or track session running underneath the new position. */
+    function resetWorldState() {
+      if (fp.computer) closeComputer();
       fp.computer = false; if (computerEl) computerEl.hidden = true;
       if (fp.car) { fp.car.vx = 0; fp.car.vz = 0; fp.car.speed = 0; }
-      fp.mode = "walk"; fp.car = null; fp.sitting = null; fp.swimming = false; fp.doorAnim = 0; fp.pendingZone = null;
-      fp.x = ZONES[3].doorX; fp.z = 110; fp.angle = -Math.PI / 2; fp.pitch = 0;
-      drone.x = drone.homeX; drone.z = drone.homeZ; drone.alt = 0; drone.vx = 0; drone.vz = 0; drone.valt = 0; drone.battery = 100;
+      fp.car = null; fp.sitting = null; fp.swimming = false;
+      fp.doorAnim = 0; fp.pendingZone = null; fp.interiorZone = null; fp.floor = 1;
+      fp.keys = {}; touchState = {}; fp.joyX = 0; fp.joyY = 0; fp.turnBtn = 0;
+      fp.moving = false; fp.dragging = false; fp.dragId = null; fp.prompt = null; fp.pitch = 0;
+      resetJoystick();
+      visitor = null;
+      if (typeof track !== "undefined" && track) track.playerDriving = false;
       space.phase = "pad"; space.body = "earth"; space.target = null; space.fuel = 100; space.alt = 0; space.speed = 0;
-      visitor = null; fp.keys = {}; touchState = {};
+      drone.x = drone.homeX; drone.z = drone.homeZ; drone.alt = 0; drone.vx = 0; drone.vz = 0; drone.valt = 0;
+      host.querySelectorAll(".nfp-map,.nfp-quests,.nfp-decorate").forEach(function (x) { x.hidden = true; });
+    }
+    function respawn() {
+      if (!guardTransition()) return;
+      resetWorldState();
+      drone.battery = 100;
+      fp.mode = "walk";
+      fp.x = ZONES[3].doorX; fp.z = 110; fp.angle = -Math.PI / 2;
       toast("↺ Respawned at Nexus AI building — world reset, no glitch.");
-      updateWorldHud();
+      updatePrompt(); updateWorldHud(true);
     }
     /* ---- prompts / interact ---- */
     function dist2(ax, az, bx, bz) { var dx = ax - bx, dz = az - bz; return dx * dx + dz * dz; }
@@ -2182,8 +2283,15 @@
     function updatePrompt() {
       fp.prompt = computePrompt();
       if (!promptEl) return;
-      if (fp.prompt) { promptEl.textContent = fp.prompt.label; promptEl.hidden = false; }
-      else promptEl.hidden = true;
+      var label = fp.prompt ? fp.prompt.label : "";
+      if (promptEl._lastLabel !== label) {
+        promptEl._lastLabel = label;
+        promptEl.textContent = label;
+        promptEl.hidden = !label;
+      }
+    }
+    function setHudText(el, text) {
+      if (el && el._lastText !== text) { el._lastText = text; el.textContent = text; }
     }
     function interact() {
       if (!fp.active || fp.computer) return;
@@ -2267,6 +2375,7 @@
       if (fp.computer) closeComputer();
       fp.x = fp.returnX; fp.z = fp.returnZ; fp.angle = Math.PI / 2;
       fp.mode = "walk"; fp.sitting = null; fp.swimming = false; visitor = null;
+      fp.doorAnim = 0; fp.pendingZone = null; fp.interiorZone = null;
     }
     function enterRocket() {
       if (fp.mode !== "walk" || !guardTransition()) return;
@@ -2353,7 +2462,7 @@
       var ax = inputAxes();
       var throttle = ax.fwd + (touchState.gas ? 1 : 0) - (touchState.brake ? (car.speed > 4 ? 0 : 0.7) : 0);
       var steer = (fp.keys.a || fp.keys.arrowleft || touchState.left ? -1 : 0) +
-                  (fp.keys.d || fp.keys.arrowright || touchState.right ? 1 : 0) + fp.joyX * 0.7;
+                  (fp.keys.d || fp.keys.arrowright || touchState.right ? 1 : 0) + fp.joyX * 0.7 + fp.turnBtn;
       var wetGrip = weatherState.kind === "rain" || weatherState.kind === "storm" ? 0.82 : weatherState.kind === "snow" ? 0.68 : 1;
       simStepCar(car, { throttle: clamp(throttle, -1, 1), steer: clamp(steer, -1, 1) * wetGrip,
         brake: !!touchState.brake, handbrake: !!fp.keys.shift }, dt);
@@ -2469,7 +2578,7 @@
       return best;
     }
     function interiorStep(dt) {
-      simTick(dt);
+      /* simTick runs once in step() — not again here (double needs decay) */
       if (visitor) visitorStep(dt);
       if (fp.sitting || fp.swimming && false) { fp.moving = false; return; }
       var k = fp.keys, ax = inputAxes();
@@ -2559,16 +2668,18 @@
       if (kind === "invite") { inviteVisitor(); return; }
     }
     function workShift() {
-      var now = performance.now();
+      var now = Date.now(); /* persisted timer: epoch ms, survives reload */
       if (now < sim.shiftUntil) { toast("💼 Shift in progress…"); return; }
-      sim.shiftUntil = now + 5000;
+      sim.shiftUntil = now + 5000; saveSim();
       var zone = fp.interiorZone ? fp.interiorZone.label.replace(/^\S+\s/, "") : "Facility";
       toast("💼 Working a shift at " + zone + " (5s simulated)…");
       setTimeout(function () {
+        sim.shiftUntil = 0;
+        if (!fp.active) { saveSim(); return; } /* exited mid-shift: no payout */
         sim.coins += 60; sim.energy = Math.max(0, sim.energy - 14); sim.social = Math.min(100, sim.social + 10);
         saveSim(); questDone("workShift");
         toast("💼 Shift done! +60 sim coins (money-free economy). Balance " + sim.coins);
-        updateWorldHud();
+        updateWorldHud(true);
       }, 5000);
     }
     function inviteVisitor() {
@@ -2611,8 +2722,8 @@
       sim.fun = Math.max(0, sim.fun - dt * 0.18);
       sim.social = Math.max(0, sim.social - dt * 0.16);
       fp.energy = sim.energy;
-      var now = performance.now();
-      if (!sim.eventAt) sim.eventAt = now + 75000;
+      var now = Date.now(); /* persisted timer: epoch ms */
+      if (!sim.eventAt || sim.eventAt < 1e12) { sim.eventAt = now + 75000; saveSim(); }
       if (now > sim.eventAt) {
         sim.eventAt = now + 90000 + Math.random() * 60000;
         var events = ["🎉 Life event: facility picnic! +fun", "🌟 Life event: someone complimented your house! +social",
@@ -2671,11 +2782,14 @@
       grid.addEventListener("click", function (ev) {
         var b = ev.target.closest("[data-travel]"); if (!b) return;
         host.querySelector(".nfp-map").hidden = true;
-        if (b.dataset.travel === "house-in") { fp.mode = "walk"; enterBuilding(house); return; }
-        if (b.dataset.travel === "gym") { fp.mode = "walk"; enterBuilding(ZONES[3]); fp.floor = 2; toast("🏋️ Floor 2 — gym, pool, lab, café"); return; }
+        resetWorldState();
+        if (b.dataset.travel === "house-in") { fp.mode = "walk"; enterBuilding(house); updateWorldHud(true); return; }
+        if (b.dataset.travel === "gym") { fp.mode = "walk"; enterBuilding(ZONES[3]); fp.floor = 2; toast("🏋️ Floor 2 — gym, pool, lab, café"); updateWorldHud(true); return; }
         var t = FAST_TRAVEL[parseInt(b.dataset.travel, 10)];
-        fp.mode = "walk"; fp.car = null; fp.x = t[1]; fp.z = t[2]; fp.angle = -Math.PI / 2;
+        if (!t) return;
+        fp.mode = "walk"; fp.x = t[1]; fp.z = t[2]; fp.angle = -Math.PI / 2;
         toast("🗺️ Fast travel: " + t[0]);
+        updatePrompt(); updateWorldHud(true);
       });
     }
     function renderQuests() {
@@ -2685,26 +2799,30 @@
           (fp.questFlags[q[0]] ? "✅ " : "⬜ ") + q[1] + "</div>";
       }).join("") + '<p>Rewards: +25 free sim coins each. Needs: eat 🍔 sleep 🛏️ play 🏊 chat 💬.</p>';
     }
-    function updateWorldHud() {
+    function updateWorldHud(force) {
       if (!fpHud) return;
+      var nowMs = performance.now();
+      if (!force && fp.mode === lastHudMode && nowMs - lastHudAt < 100) return; /* 10 Hz */
+      lastHudAt = nowMs; lastHudMode = fp.mode;
       ensureSimHud();
       var mode = fp.mode;
+      if (host.dataset && host.dataset.fpMode !== mode) host.dataset.fpMode = mode;
       if (dashEl) dashEl.hidden = mode !== "car";
       if (pedalsEl) pedalsEl.hidden = !(mode === "car" || (mode === "track" && track.playerDriving));
       if (droneEl) droneEl.hidden = mode !== "drone";
       if (spaceEl) spaceEl.hidden = mode !== "space";
       if (mode === "car" && fp.car) {
         var mph = Math.round(Math.abs(fp.car.speed) * 0.85);
-        var spd = dashEl.querySelector(".nfp-speed b"); if (spd) spd.textContent = mph;
-        dashEl.querySelector(".nfp-dash-info").textContent =
+        setHudText(hudRefs.speed, String(mph));
+        setHudText(hudRefs.dashInfo,
           fp.car.model + " · " + (fp.car.speed < -2 ? "R" : mph === 0 ? "P" : "D") +
           " · lights " + (fp.car.lights ? "on" : "off") + " · " + fp.camMode + " cam (C)" +
-          (fp.car.drift > 18 ? " · DRIFT!" : "");
+          (fp.car.drift > 18 ? " · DRIFT!" : ""));
       }
       if (mode === "drone") {
-        droneEl.querySelector(".nfp-drone-info").textContent =
+        setHudText(hudRefs.droneInfo,
           "🛸 Alt " + Math.round(drone.alt) + "m · Battery " + Math.round(drone.battery) + "% · " +
-          effWeather() + (drone.battery < 20 ? " · ⚠️ land soon" : "");
+          effWeather() + (drone.battery < 20 ? " · ⚠️ land soon" : ""));
       }
       if (mode === "space") {
         var label = space.phase === "pad" ? "🚀 On pad — Launch!"
@@ -2715,10 +2833,10 @@
           : space.phase === "returnLanding" ? "🛬 Landing at Nexus Facility"
           : space.phase === "landed" ? (space.surface === "rover" ? "🚙 Rover on " : "🧑‍🚀 Spacewalk on ") + space.body + " · O₂ " + Math.round(space.oxygen) + "%"
           : "🛰️ Orbiting " + space.body;
-        spaceEl.querySelector(".nfp-space-info").textContent =
+        setHudText(hudRefs.spaceInfo,
           label + " · Alt " + Math.round(space.alt) + " km · " + Math.round(space.speed).toLocaleString() +
-          " km/h · Fuel " + Math.round(space.fuel) + "% · simulated";
-        spaceEl.querySelectorAll("[data-act]").forEach(function (b) {
+          " km/h · Fuel " + Math.round(space.fuel) + "% · simulated");
+        hudRefs.spaceBtns.forEach(function (b) {
           var a = b.dataset.act, show = true;
           if (a === "launch") show = space.phase === "pad";
           if (a === "moon") show = space.phase === "orbit" && space.body !== "moon";
@@ -2727,7 +2845,8 @@
           if (a === "surfaceToggle") show = space.phase === "landed";
           if (a === "returnEarth") show = space.phase !== "travel" && space.phase !== "launch" && space.phase !== "countdown";
           if (a === "refuel") show = space.fuel < 55;
-          b.style.display = show ? "" : "none";
+          var disp = show ? "" : "none";
+          if (b.style.display !== disp) b.style.display = disp;
         });
       }
       if (typeof updateTrackHud === "function") updateTrackHud();
@@ -2739,17 +2858,16 @@
       if (invEl) {
         if (fp.inventory.length) {
           invEl.hidden = false;
-          invEl.textContent = "🎒 " + fp.inventory.join(" · ") + "  (U use " + (fp.held || "") + ")";
+          setHudText(invEl, "🎒 " + fp.inventory.join(" · ") + "  (U use " + (fp.held || "") + ")");
         } else invEl.hidden = true;
       }
-      var hint = host.querySelector(".nfp-hint");
-      if (hint) hint.textContent =
+      setHudText(hudRefs.hint,
         mode === "car" ? "WASD drive · Shift drift · F lights · H horn · C camera · E exit"
         : mode === "drone" ? "WASD fly · Space up · Shift down · Q/drag turn · E land/exit"
         : mode === "interior" ? "WASD walk · E interact · U use item · Esc exit building"
         : mode === "space" ? "Space launch · 1 Moon · 2 Mars · L land · T rover/spacewalk · R return"
         : mode === "track" ? "J join race · Space start · C camera · WASD drive · E spectate/exit"
-        : "WASD walk · E car/drone/door/house/rocket · M map · Esc exit body";
+        : "WASD walk · E car/drone/door/house/rocket · M map · Esc exit body");
     }
     /* HUD buttons (touch + mouse) */
     if (fpHud) {
@@ -2834,13 +2952,16 @@
         applySearchToWorld(q);
         fetch("/api/ai", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ messages: [{ role: "system", content: "You are Nexus AI inside a facility computer terminal. Be brief and helpful." }, { role: "user", content: q }] }) })
-          .then(function (r) { return r.text(); })
+          .then(function (r) {
+            if (!r.ok) throw new Error("AI unavailable (" + r.status + ")");
+            return r.text();
+          })
           .then(function (raw) {
             var acc = "";
             raw.split("\n").forEach(function (line) {
               try { var o = JSON.parse(line); acc += o.content || (o.message && o.message.content) || ""; } catch (e) {}
             });
-            out.textContent = acc.trim() || raw.trim().slice(0, 1200) || "No reply — try again.";
+            out.textContent = acc.trim() || "No reply — try again. (Search tab still works.)";
             log.scrollTop = log.scrollHeight;
           })
           .catch(function () { out.textContent = "Nexus AI unavailable right now (guest limits/offline). Search tab still works."; });
@@ -2901,13 +3022,8 @@
         weatherState.footprints.push({ x: fp.x, z: fp.z, life: 1 });
         if (weatherState.footprints.length > 160) weatherState.footprints.shift();
       }
-      /* NPCs run for cover in rain/storm */
-      if ((kind === "rain" || kind === "storm") && fp.active) {
-        people.forEach(function (p) {
-          if (p === fp.person || p.talking) return;
-          p.speed = Math.min(58, p.speed + dt * 6);
-        });
-      }
+      /* NPCs run for cover in rain/storm via a speed multiplier in
+         step() (baseSpeed is never mutated, so they slow back down) */
     }
     /* ---- drawing: pads, vehicles, weather ---- */
     function groundQuad(x1, z1, x2, z2, fill) {
@@ -3142,6 +3258,7 @@
       ctx.fillText("🚪 Opening door…", VW / 2, VH * 0.12);
     }
     function drawWeatherFx(t) {
+      if (reduced) t = 0; /* static rain/snow/fog/wind under reduced motion */
       var kind = weatherState.kind;
       var density = quality.level === 2 ? 1 : quality.level === 1 ? 0.55 : 0.28;
       if (kind === "rain" || kind === "storm") {
@@ -3159,7 +3276,7 @@
             ctx.strokeStyle = "rgba(180,215,255,.62)";
           }
         }
-        if (kind === "storm" && Math.sin(t * 0.7) > 0.985) { ctx.fillStyle = "rgba(255,255,240,.35)"; ctx.fillRect(0, 0, VW, VH); }
+        if (!reduced && kind === "storm" && Math.sin(t * 0.7) > 0.985) { ctx.fillStyle = "rgba(255,255,240,.35)"; ctx.fillRect(0, 0, VW, VH); }
       } else if (kind === "snow") {
         drawSnowfall(t, 0.92);
       } else if (kind === "fog") {
@@ -3533,7 +3650,7 @@
         var lat = i % 2 ? 17 : -17;
         return { name: name, color: colors[i], silver: i === 0, isPlayer: i === 0,
           s: s, lat: lat, speed: 0, topSpeed: 0.0215 + (i === 0 ? 0.0012 : Math.random() * 0.0022),
-          lap: 1, progress: s, lastLap: null, bestLap: null, lapStart: 0, finished: false,
+          lap: 0, progress: s, /* lap 0 = on grid / first lap not yet started; display max(1,lap) */ lastLap: null, bestLap: null, lapStart: 0, finished: false,
           x: pt.x - Math.sin(pt.angle) * lat, z: pt.z + Math.cos(pt.angle) * lat,
           angle: pt.angle, vx: 0, vz: 0, model: name, lights: true, drift: 0 };
       });
@@ -3543,7 +3660,7 @@
     function enterTrack() {
       if (fp.mode !== "walk" || !guardTransition()) return;
       fp.mode = "track"; track.phase = "spectate"; track.camMode = "trackside";
-      if (!track.cars.length || track.cars[0].finished) resetTrackCars();
+      if (!track.cars.length || track.phase === "finished" || track.cars.some(function (c) { return c.finished; })) resetTrackCars();
       toast("🏁 Nexus Grand Circuit — spectating AI racers. Join Race to drive the Silver Coupe vs AI!");
       questDone("driveCar");
     }
@@ -3561,12 +3678,13 @@
     function joinRace() {
       if (fp.mode !== "track") return;
       track.playerDriving = true; track.camMode = "chase";
-      if (track.phase === "spectate") startRace();
+      if (track.phase === "spectate" || track.phase === "finished") startRace(); /* finished: restart fresh */
       toast("🏎️ You're in! Silver Coupe vs 7 AI — WASD drive, Shift drift, C camera, E spectate");
+      updateWorldHud(true);
     }
     function trackLeaderboard() {
       return track.cars.slice().sort(function (a, b) {
-        return ((b.lap - 1) + b.s) - ((a.lap - 1) + a.s);
+        return (b.lap + b.s) - (a.lap + a.s);
       });
     }
     function fmtTime(sec) {
@@ -3586,7 +3704,7 @@
           if (racing) {
             var ax = inputAxes();
             var steer = (fp.keys.a || fp.keys.arrowleft || touchState.left ? -1 : 0) +
-                        (fp.keys.d || fp.keys.arrowright || touchState.right ? 1 : 0) + fp.joyX * 0.7;
+                        (fp.keys.d || fp.keys.arrowright || touchState.right ? 1 : 0) + fp.joyX * 0.7 + fp.turnBtn;
             simStepCar(car, { throttle: clamp(ax.fwd + (touchState.gas ? 1 : 0), -1, 1),
               steer: clamp(steer, -1, 1), brake: !!touchState.brake, handbrake: !!fp.keys.shift }, dt * 2.1);
             /* find nearest spline progress approx via local search */
@@ -3626,22 +3744,24 @@
       if (racing) {
         var winner = track.cars.filter(function (c) { return c.lap > track.lapsToWin; })[0];
         if (winner) {
-          track.phase = "finished";
+          track.phase = "finished"; winner.finished = true;
           toast("🏁 " + winner.name + " wins the Nexus Grand Prix!");
           if (winner.isPlayer) { sim.coins += 150; sim.fun = 100; saveSim(); }
         }
       }
       fp.moving = track.playerDriving && Math.abs(track.cars[0].speed || 0) > 2;
-      updateTrackHud();
+      /* HUD refreshed once per frame via updateWorldHud (10 Hz), not per substep */
     }
     function completeLap(car) {
       var lapTime = track.raceTime - car.lapStart;
+      /* lap 0 crossing the line only starts lap 1 — no lap time yet */
       if (car.lap >= 1 && lapTime > 5) {
         car.lastLap = lapTime;
         if (!car.bestLap || lapTime < car.bestLap) car.bestLap = lapTime;
       }
       car.lap++; car.lapStart = track.raceTime;
-      if (car.isPlayer) toast("🏁 Lap " + Math.min(car.lap, track.lapsToWin) + "/" + track.lapsToWin + " · last " + fmtTime(car.lastLap) + " · best " + fmtTime(car.bestLap));
+      if (car.lap > track.lapsToWin) car.finished = true;
+      if (car.isPlayer) toast("🏁 Lap " + Math.min(Math.max(1, car.lap), track.lapsToWin) + "/" + track.lapsToWin + " · last " + fmtTime(car.lastLap) + " · best " + fmtTime(car.bestLap));
     }
     var trackEl = null;
     function ensureTrackHud() {
@@ -3670,8 +3790,14 @@
       else track.camMode = next;
       toast("🎥 Camera: " + next);
     }
+    var trackInfoEl = null, trackBoardEl = null, trackJoinBtn = null;
     function updateTrackHud() {
       ensureTrackHud();
+      if (!trackInfoEl) {
+        trackInfoEl = trackEl.querySelector(".nfp-track-info");
+        trackBoardEl = trackEl.querySelector(".nfp-leaderboard");
+        trackJoinBtn = trackEl.querySelector('[data-track="join"]');
+      }
       trackEl.hidden = fp.mode !== "track";
       if (fp.mode !== "track") return;
       var player = track.cars[0];
@@ -3679,13 +3805,15 @@
       var lights = track.phase === "countdown" ? "🔴".repeat(Math.max(1, Math.ceil(track.timer))) + " start lights"
         : track.phase === "racing" ? "🟢 Racing · " + fmtTime(track.raceTime)
         : track.phase === "finished" ? "🏁 Finished" : "👀 Spectating AI demo laps";
-      trackEl.querySelector(".nfp-track-info").textContent =
-        "🏁 Nexus Grand Circuit · " + lights + " · You P" + pos + " · Lap " + Math.min(player.lap, track.lapsToWin) + "/" + track.lapsToWin +
+      setHudText(trackInfoEl,
+        "🏁 Nexus Grand Circuit · " + lights + " · You P" + pos + " · Lap " + Math.min(Math.max(1, player.lap), track.lapsToWin) + "/" + track.lapsToWin +
         " · Last " + fmtTime(player.lastLap) + " · Best " + fmtTime(player.bestLap) +
-        " · " + Math.round(Math.abs(player.speed || 0) * 0.85) + " mph · cam " + (track.playerDriving ? fp.camMode : track.camMode);
-      trackEl.querySelector(".nfp-leaderboard").innerHTML = trackLeaderboard().map(function (c, i) {
-        return '<div class="' + (c.isPlayer ? "me" : "") + '">P' + (i + 1) + " " + c.name + " · Lap " + Math.min(c.lap, track.lapsToWin) + "</div>";
+        " · " + Math.round(Math.abs(player.speed || 0) * 0.85) + " mph · cam " + (track.playerDriving ? fp.camMode : track.camMode));
+      if (trackJoinBtn) setHudText(trackJoinBtn, track.phase === "finished" ? "🏎️ Restart Race" : "🏎️ Join Race");
+      var board = trackLeaderboard().map(function (c, i) {
+        return '<div class="' + (c.isPlayer ? "me" : "") + '">P' + (i + 1) + " " + c.name + " · Lap " + Math.min(Math.max(1, c.lap), track.lapsToWin) + "</div>";
       }).join("");
+      if (trackBoardEl._lastHtml !== board) { trackBoardEl._lastHtml = board; trackBoardEl.innerHTML = board; }
     }
     function setTrackCam() {
       var leader = trackLeaderboard()[0], player = track.cars[0];
@@ -3800,11 +3928,19 @@
     /* ---- clicking / hovering: people first, then buildings ---- */
     function toVirtual(ev) {
       var r = canvas.getBoundingClientRect();
+      var sx = r.width / (view.w || r.width), sy = r.height / (view.h || r.height);
       return {
-        x: (ev.clientX - r.left) / r.width * VW,
-        y: (ev.clientY - r.top) / r.height * VH
+        x: ((ev.clientX - r.left) / sx - view.ox) / view.s,
+        y: ((ev.clientY - r.top) / sy - view.oy) / view.s
       };
     }
+    canvas.addEventListener("keydown", function (ev) {
+      if (fp.active) return; /* fpKeyDown owns keys in first-person */
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        showChoice(hoverPerson || people[0]);
+      }
+    });
     function personAt(v) {
       var best = null, bestScore = 1;
       people.forEach(function (p) {
@@ -3854,6 +3990,22 @@
     paintToggle();
     resize();
     updateRunning();
+    /* Deep link: ?facility=car|rocket|house|track auto-enters first-person
+       at that destination. Unknown values are ignored. */
+    (function deepLink() {
+      var target = null;
+      try { target = new URLSearchParams(location.search).get("facility"); } catch (e) {}
+      if (["car", "rocket", "house", "track"].indexOf(target) < 0) return;
+      if (!shown) { shown = true; paintToggle(); resize(); }
+      enterFirstPerson(people[0]);
+      if (!fp.active) return;
+      if (target === "car") { fp.x = parkedCars[0].x + 44; fp.z = parkedCars[0].z + 20; enterCar(parkedCars[0]); }
+      else if (target === "rocket") { fp.x = rocketPad.x + 46; fp.z = rocketPad.z + 14; enterRocket(); }
+      else if (target === "house") { fp.x = house.doorX; fp.z = 226; enterBuilding(house); }
+      else if (target === "track") { fp.x = 1020; fp.z = 96; enterTrack(); }
+      updatePrompt(); updateWorldHud(true);
+      if (host.scrollIntoView) host.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
+    })();
     window.NexusFacility = {
       go: go,
       redraw: function () { draw(performance.now() / 1000); },

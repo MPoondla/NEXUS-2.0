@@ -271,3 +271,43 @@
 .nfp-leaderboard{font-size:12px;line-height:1.55;margin-bottom:8px}
 .nfp-leaderboard .me{color:#ffd94d;font-weight:800}
 @media (max-width:640px){.nfp-track{top:104px;right:8px;max-width:76%}}
+
+/* --- audit fixes: loading placeholder, fullscreen, mobile HUD --- */
+.nexus-facility-placeholder{padding:18px 14px;color:var(--muted,#9cabc0);font-size:14px}
+.nexus-facility.is-hidden{min-height:0}
+.nexus-facility-fs{border:1px solid var(--line,#22334a);background:var(--panel2,#121f31);color:var(--text,#f1f6ff);border-radius:999px;padding:6px 14px;cursor:pointer;font:inherit;font-size:13px;min-height:36px}
+.nexus-facility-fs:hover{border-color:var(--accent,#78b2ff)}
+.nexus-facility-stage{background:#0d1726}
+.nexus-facility-stage:fullscreen{background:#0d1726;display:flex;align-items:center}
+.nexus-facility-stage:fullscreen canvas{width:100%}
+.nexus-facility-stage:-webkit-full-screen{background:#0d1726}
+.nfp-computer{max-height:94%;box-sizing:border-box}
+.nfp-sim,.nfp-inventory{white-space:normal;overflow-wrap:anywhere}
+.nfp-dash,.nfp-drone,.nfp-space,.nfp-track{max-height:62%;overflow:auto;box-sizing:border-box}
+.nfp-top-btns{max-width:58%}
+@media (max-width:640px){
+  /* 16px inputs stop iOS focus zoom */
+  .nexus-facility input,.nexus-facility select,.nexus-facility textarea{font-size:16px}
+  .nexus-facility-picker select{font-size:16px;padding:8px}
+  .nfp-top{padding:6px;gap:6px}
+  .nfp-who{max-width:44%;padding:6px 9px}
+  .nfp-name{font-size:12px}
+  .nfp-top-btns{max-width:56%;gap:5px}
+  .nfp-map-btn,.nfp-quest-btn,.nfp-reset,.nfp-exit{min-height:40px;padding:8px 10px;font-size:12px}
+  .nfp-sim{top:96px;left:6px;max-width:calc(100% - 12px);font-size:11px}
+  .nfp-inventory{top:132px;left:6px;max-width:calc(100% - 12px)}
+  .nfp-toast{top:150px;max-width:calc(100% - 16px)}
+  .nfp-dash,.nfp-drone,.nfp-space,.nfp-track{top:150px;right:6px;max-width:min(84%,320px)}
+  .nfp-prompt{bottom:124px;max-width:calc(100% - 16px);white-space:normal;text-align:center}
+  /* pedals (car/track) sit bottom-right; lift turn buttons clear of them */
+  .nexus-facility[data-fp-mode="car"] .nfp-turn,
+  .nexus-facility[data-fp-mode="track"] .nfp-turn{bottom:96px}
+  .nexus-facility[data-fp-mode="car"] .nfp-prompt,
+  .nexus-facility[data-fp-mode="track"] .nfp-prompt{bottom:176px}
+  .nfp-pedals{max-width:calc(100% - 118px);flex-wrap:wrap;justify-content:flex-end}
+  .nexus-facility-choice{max-width:calc(100% - 12px)}
+  .nfpc-rack{grid-template-columns:104px 1fr 40px}
+}
+@media (prefers-reduced-motion:reduce){
+  .nexus-facility *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}

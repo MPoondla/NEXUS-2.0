@@ -1,0 +1,127 @@
+/* Nexus 2.0 responsive layer — phone, tablet, desktop (Jan 2, 2027).
+   Loaded last on key pages. Distinct Nexus identity, search-engine familiar. */
+:root{--nx-safe-t:env(safe-area-inset-top,0px);--nx-safe-b:env(safe-area-inset-bottom,0px);
+  --nx-safe-l:env(safe-area-inset-left,0px);--nx-safe-r:env(safe-area-inset-right,0px)}
+html{-webkit-text-size-adjust:100%}
+html,body{max-width:100%;overflow-x:clip}
+*,*::before,*::after{box-sizing:border-box}
+img,video,canvas,iframe,svg{max-width:100%}
+button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}
+@media(pointer:coarse){
+  button,a[href],input,select,textarea,[role="button"]{min-height:44px}
+  button,a[href],[role="button"]{min-width:44px}
+}
+/* ---------- homepage / search ---------- */
+body.clean-home .clean-topbar,body.clean-home header{
+  padding-left:max(12px,var(--nx-safe-l));padding-right:max(12px,var(--nx-safe-r));
+  padding-top:max(8px,var(--nx-safe-t))}
+body.clean-home .clean-search,body.clean-home .search-shell{max-width:min(720px,calc(100vw - 24px))}
+body.clean-home input[type="search"],body.clean-home input[type="text"]{font-size:16px} /* no iOS zoom */
+.results,.result,.nx-results{min-width:0;overflow-wrap:anywhere}
+@media(max-width:640px){
+  body.clean-home .clean-links a:not(.clean-keep){display:none}
+  body.clean-home h1,body.clean-home .clean-logo{font-size:clamp(38px,13vw,56px)}
+}
+/* ---------- Why / Comparison / Features ---------- */
+.promo-wrap{padding-left:max(16px,var(--nx-safe-l));padding-right:max(16px,var(--nx-safe-r));
+  padding-bottom:calc(56px + var(--nx-safe-b))}
+.promo-top{flex-wrap:wrap;gap:10px}
+.promo-top a{display:inline-flex;align-items:center;min-height:44px;padding:6px 10px}
+.promo-logo{margin-left:auto}
+.promo-counters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.promo-counter{min-width:0;padding:14px 8px}
+.promo-counter b{font-size:clamp(20px,4.5vw,34px);overflow-wrap:anywhere}
+.promo-reels{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
+.promo-reel canvas{width:100%;height:auto;display:block}
+.promo-try,.promo-play,.promo-cta{display:inline-flex;align-items:center;justify-content:center;
+  min-height:44px;padding:10px 18px}
+.promo-video-frame video{width:100%;height:auto;display:block}
+.promo-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+@media(max-width:760px){
+  .promo-counters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .promo-hero h1{font-size:clamp(30px,9vw,44px)}
+  .promo-cta{width:100%;max-width:420px;margin:6px auto}
+  .promo-final{display:grid;gap:10px;justify-items:center}
+  .promo-reel-row{display:flex;gap:10px;flex-wrap:wrap}
+  .promo-reel-row .promo-try,.promo-reel-row .promo-play{flex:1}
+}
+@media(min-width:761px) and (max-width:1024px){
+  .promo-reels{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+/* ---------- Nexus AI ---------- */
+.nxai{height:100dvh;height:var(--nx-vvh,100dvh)}
+.nxai-composer-wrap{padding-left:max(10px,var(--nx-safe-l));padding-right:max(10px,var(--nx-safe-r));
+  padding-bottom:max(8px,var(--nx-safe-b))}
+.nxai-composer{flex-wrap:wrap}
+.nxai-composer textarea{font-size:16px;min-width:min(180px,55vw)}
+.nxai-comp-btn,.nxai-send,.nxai-icon-btn,.nxai-at-btn{width:44px;height:44px;flex:0 0 44px}
+.nxai-at-btn{border:0;background:transparent;color:inherit;font-size:19px;font-weight:700;
+  border-radius:50%;cursor:pointer;display:grid;place-items:center}
+.nxai-at-btn:hover{background:rgba(120,130,200,.16)}
+.nxai-model-wrap{flex:0 1 auto;min-width:0}
+.nxai-model-wrap select{max-width:min(190px,38vw);min-height:44px;text-overflow:ellipsis}
+.nxai-nav-item,.nxai-install,.nxai-getapp,.nxai-home-link{min-height:44px}
+.nxai-suggestions button{min-height:44px;text-align:left}
+.nxai-page{padding-left:max(16px,var(--nx-safe-l));padding-right:max(16px,var(--nx-safe-r))}
+.nxai-image-form,.nxai-sched-form{flex-wrap:wrap}
+.nxai-image-form input,.nxai-sched-form input,.nxai-sched-form select{font-size:16px;min-width:0;flex:1 1 200px}
+.nxai-cards{grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr))}
+.nxai-image-grid{grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr))}
+.nxai-notebook-head{flex-wrap:wrap}
+.nxai-notebook-head input{min-width:0;flex:1 1 180px;font-size:18px}
+@media(max-width:860px){
+  .nxai-side{width:min(320px,88vw);flex-basis:min(320px,88vw);
+    padding-top:var(--nx-safe-t);padding-bottom:var(--nx-safe-b)}
+  .nxai-topbar{padding-top:var(--nx-safe-t);padding-left:max(8px,var(--nx-safe-l));
+    padding-right:max(8px,var(--nx-safe-r))}
+  .nxai-model-status{display:none}
+  .nxai-home-link{display:none}
+  .nxai-mode-hint{display:none}
+  .nxai-empty{margin-top:4vh}
+  .nxai-empty h1{font-size:clamp(26px,8vw,38px)}
+  .nxai-composer textarea{order:-1;flex:1 1 100%;padding:10px 6px 2px}
+  .nxai-model-wrap select{max-width:34vw}
+  .nxai-disclaimer{font-size:11px}
+}
+@media(min-width:861px) and (max-width:1180px){.nxai-side{width:248px;flex-basis:248px}}
+/* ---------- Messages ---------- */
+.nxmsg{height:100dvh;height:var(--nx-vvh,100dvh)}
+.nxmsg input,.nxmsg textarea{font-size:16px}
+.nxmsg-composer{padding-bottom:max(10px,var(--nx-safe-b))}
+@media(max-width:820px){
+  .nxmsg-call-grid{grid-template-columns:1fr 1fr}
+  .nxmsg-call-controls{flex-wrap:wrap;justify-content:center;
+    padding-bottom:max(12px,var(--nx-safe-b))}
+}
+/* ---------- Watch / Maps / Earth / windows / launcher ---------- */
+.nx-win{max-width:100dvw;max-height:100dvh}
+@media(max-width:820px){
+  .nx-win{inset:0!important;width:100dvw!important;height:100dvh!important;
+    border-radius:0!important}
+  .nx-maps{grid-template-columns:1fr;grid-template-rows:auto minmax(280px,1fr)}
+  .nx-watch-grid{grid-template-columns:1fr 1fr}
+  .nx-earth-bar,.nx-watch-top{flex-wrap:wrap}
+  .nx-earth-search,.nx-watch-search{min-width:0;flex:1 1 200px}
+}
+@media(max-width:430px){.nx-watch-grid{grid-template-columns:1fr}}
+/* ---------- Stocks / sign-in / download / search page ---------- */
+.tradingview-widget-container,.tv-widget{max-width:100%;overflow-x:auto}
+.card{max-width:calc(100vw - 32px)}
+input,select,textarea{font-size:max(16px,1em)}
+@media(max-width:640px){
+  table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .promo-table{display:table} /* inside its own scroll wrap */
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+}
+/* Preview in Nexus pill: always visible + tappable (phone & desktop) */
+.g-result-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.g-preview-btn{display:inline-flex!important;align-items:center;gap:6px;min-height:44px;
+  padding:10px 16px!important;border:1.5px solid #a5b4fc!important;border-radius:999px;
+  font-size:13.5px!important;font-weight:650;color:#a5b4fc!important;background:rgba(138,180,248,.10);
+  text-decoration:none!important;white-space:nowrap;cursor:pointer}
+.g-preview-btn::before{content:"◉";font-size:14px;line-height:1}
+.g-preview-btn:hover,.g-preview-btn:focus-visible{background:rgba(138,180,248,.22);outline:2px solid #a5b4fc;outline-offset:2px}
+body.clean-home .g-preview-btn,body.president-light .g-preview-btn{color:#1a56c4!important;
+  border-color:#1a56c4!important;background:rgba(26,86,196,.08)}
