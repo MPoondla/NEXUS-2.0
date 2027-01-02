@@ -12,20 +12,65 @@ async function api(path, body, signal) {
    embedding block can stop any site from working. Back returns to Nexus
    with the query, tab, results and scroll restored. /view is only the
    optional small "Preview in Nexus" button (YouTube embeds play there). */
-function previewUrl(url, title, q) {
+function previewUrl(url, title, q, meta) {
   const clean = window.NexusEmbed?.normalize ? NexusEmbed.normalize(url) : url;
-  return "/view?url=" + encodeURIComponent(clean || url) +
-    (title ? "&title=" + encodeURIComponent(title) : "") +
+  let out = "/view?url=" + encodeURIComponent(clean || url) +
+    (title ? "&title=" + encodeURIComponent(String(title).slice(0, 200)) : "") +
     (q ? "&q=" + encodeURIComponent(q) : "");
+  // Instant identity: carry what the search result already knows so
+  // Preview paints site/title/description/hero immediately, with no
+  // waiting on the target site or the reader fetch.
+  const m = meta || {};
+  if (m.desc) out += "&desc=" + encodeURIComponent(String(m.desc).slice(0, 300));
+  if (m.site) out += "&site=" + encodeURIComponent(String(m.site).slice(0, 80));
+  if (m.img && /^https:\/\//.test(m.img)) out += "&img=" + encodeURIComponent(String(m.img).slice(0, 500));
+  return out;
 }
+const previewPrefetched = new Set();
+function prefetchPreview(url) {
+  // Warm the reader cache on hover/focus/touch so the click is instant.
+  // One in-flight prefetch per URL; failures are silent (viewer retries).
+  try {
+    const clean = window.NexusEmbed?.normalize ? NexusEmbed.normalize(url) : url;
+    if (!clean || previewPrefetched.has(clean)) return;
+    previewPrefetched.add(clean);
+    const key = "nx-viewer:" + clean;
+    try {
+      const cached = JSON.parse(sessionStorage.getItem(key) || "null");
+      if (cached && Date.now() - cached.at < 10 * 60 * 1000) return;
+    } catch {}
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 4500);
+    fetch("/api/reader?url=" + encodeURIComponent(clean),
+      { credentials: "same-origin", signal: ctrl.signal })
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (data) try {
+        sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), data }));
+      } catch {} })
+      .catch(() => { previewPrefetched.delete(clean); })
+      .finally(() => clearTimeout(t));
+  } catch {}
+}
+document.addEventListener("pointerenter", (e) => {
+  const a = e.target.closest?.(".g-preview-btn");
+  if (a) { try { prefetchPreview(new URL(a.href).searchParams.get("url")); } catch {} }
+}, true);
+document.addEventListener("focusin", (e) => {
+  const a = e.target.closest?.(".g-preview-btn");
+  if (a) { try { prefetchPreview(new URL(a.href).searchParams.get("url")); } catch {} }
+});
+document.addEventListener("touchstart", (e) => {
+  const a = e.target.closest?.(".g-preview-btn");
+  if (a) { try { prefetchPreview(new URL(a.href).searchParams.get("url")); } catch {} }
+}, { passive: true, capture: true });
 const viewerUrl = previewUrl; // old name kept for optional-preview callers
 function directUrl(url) {
   return (window.NexusEmbed?.normalize ? NexusEmbed.normalize(url) : "") || url;
 }
 function openExternal(url) { saveSearchState(); location.href = directUrl(url); }
 function openPreview(url, title) { saveSearchState(); location.href = previewUrl(url, title || "", $("#q")?.value.trim() || ""); }
-function previewButton(url, title, q) {
-  return `<a class="g-preview-btn" href="${esc(previewUrl(url, title, q))}" title="Optional preview inside Nexus">Preview in Nexus</a>`;
+function previewButton(url, title, q, meta) {
+  return `<a class="g-preview-btn" href="${esc(previewUrl(url, title, q, meta))}" title="Optional preview inside Nexus">Preview in Nexus</a>`;
 }
 function siteNameOf(r) {
   if (r.siteName) return r.siteName;
@@ -96,7 +141,7 @@ function resultHtml(r, q, all) {
     <h3><a href="${esc(directUrl(r.url))}" data-page-url="${esc(r.url)}">${esc(r.title)}</a></h3>
     <p>${r.date ? `<span class="g-date">${esc(r.date)} — </span>` : ""}${esc(r.snippet || "")}</p>
     ${sitelinksHtml(r, all)}
-    <div class="g-result-actions">${r.indexed ? `<span class="g-indexed-badge" title="Ranked from the stored Nexus index (412-doc seed + crawler, cap 5000)">Nexus index</span>` : ""}${previewButton(r.url, r.title, q)}</div>
+    <div class="g-result-actions">${r.indexed ? `<span class="g-indexed-badge" title="Ranked from the stored Nexus index (412-doc seed + crawler, cap 5000)">Nexus index</span>` : ""}${previewButton(r.url, r.title, q, { desc: r.snippet, site: siteNameOf(r), img: r.image || r.thumbnail || r.heroImage })}</div>
   </div>`;
 }
 document.addEventListener("click", (e) => {
@@ -146,7 +191,7 @@ async function loadWikiPanel(q) {
     slot.innerHTML = `<div class="muted small">Wikipedia${d.description ? " · " + esc(d.description) : ""}</div>` +
       (thumb ? `<img class="wiki-thumb" src="${esc(thumb)}" alt="${esc(d.title || q)}" loading="lazy" referrerpolicy="no-referrer">` : "") +
       `<h3>${esc(d.title || q)}</h3><p>${esc(String(d.extract).slice(0, 700))}</p>` +
-      `<p><a href="${esc(directUrl(url))}">Read more on Wikipedia</a> ${previewButton(url, d.title || "Wikipedia", q)}</p>`;
+      `<p><a href="${esc(directUrl(url))}">Read more on Wikipedia</a> ${previewButton(url, d.title || "Wikipedia", q, { desc: d.extract, site: "Wikipedia", img: thumb })}</p>`;
     const img = slot.querySelector("img");
     if (img) img.addEventListener("error", () => img.remove());
   } catch {
@@ -304,7 +349,7 @@ $("#searchForm").addEventListener("submit", async (e) => {
     const tabsEl = $("#gTabs"); if (tabsEl) tabsEl.hidden = false;
     const mapsHtml = searchTab === "maps" ? `<div class="g-map-card" id="nexusMapCard"><div class="muted small">Maps · OpenStreetMap</div><p class="muted" id="nexusMapMsg">Finding “${esc(rawQ)}”…</p><div id="nexusMapSlot"></div><p><a href="https://www.openstreetmap.org/search?query=${enc}">Open in OpenStreetMap</a> · <a href="https://www.google.com/maps/search/${enc}">Google Maps</a></p></div>` : "";
     $("#results").innerHTML = calcHtml + mapsHtml + (type === "images"
-      ? `<div class="imgs">${d.results.map((r) => `<figure class="g-image-result"><a href="${esc(directUrl(r.url))}" data-page-url="${esc(r.url)}"><img src="${esc(r.image)}" alt="${esc(r.title)}" loading="lazy"></a><figcaption><a href="${esc(directUrl(r.url))}" data-page-url="${esc(r.url)}">${esc(r.title)}</a>${previewButton(r.url, r.title, rawQ)}</figcaption></figure>`).join("")}</div>`
+      ? `<div class="imgs">${d.results.map((r) => `<figure class="g-image-result"><a href="${esc(directUrl(r.url))}" data-page-url="${esc(r.url)}"><img src="${esc(r.image)}" alt="${esc(r.title)}" loading="lazy"></a><figcaption><a href="${esc(directUrl(r.url))}" data-page-url="${esc(r.url)}">${esc(r.title)}</a>${previewButton(r.url, r.title, rawQ, { desc: r.snippet, img: r.image })}</figcaption></figure>`).join("")}</div>`
       : (searchTab === "all" && d.results.length ? overviewHtml(rawQ, d.results) : "") +
         d.results.map((r) => resultHtml(r, rawQ, d.results)).join("") +
         (searchTab === "all" && d.results.length ? peopleAlsoAskHtml(rawQ) + relatedHtml(rawQ) : ""));

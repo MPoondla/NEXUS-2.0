@@ -9,7 +9,7 @@
 <link rel="manifest" href="/manifest.webmanifest?v=20261231-messages">
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-favicon2">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2">
-<link rel="stylesheet" href="/messages.css?v=20261231-messages-progress">
+<link rel="stylesheet" href="/messages.css?v=20270102-messages-restore">
 <style id="nxmsg-inline-css">
 /* Nexus Messages — clean white phone style: grey incoming bubbles,
    blue gradient outgoing bubbles, bottom Message bar.
@@ -261,7 +261,7 @@ body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c
 .nxmsg-bubble.nxmsg-queued{opacity:.82}
 .nxmsg-retry{display:block;margin-top:6px;border:1px solid #ffffff88;background:#ffffff2b;color:inherit;border-radius:999px;padding:4px 10px;font-weight:700;font-size:12px;cursor:pointer}
 </style>
-<link rel="stylesheet" href="/responsive.css?v=20270102-responsive"><link rel="stylesheet" href="/nexus-identity.css?v=20270102-identity"><link rel="stylesheet" href="/search-bars.css?v=20270102-search-bars"></head>
+<link rel="stylesheet" href="/responsive.css?v=20270102-responsive"><link rel="stylesheet" href="/nexus-identity.css?v=20270102-identity"><link rel="stylesheet" href="/search-bars.css?v=20270102-search-bars"><script src="/nexus-progress.js?v=20270102-progress"></script></head>
 <body>
 <div class="nxmsg" id="nxmsg">
   <aside class="nxmsg-side" id="nxmsgSide">
@@ -288,9 +288,15 @@ body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c
           <input type="checkbox" id="nxmsgDiscoverable" checked> Let people find me by username search</label>
         <button class="nxmsg-primary" type="submit" id="nxmsgAuthBtn">Sign in</button>
         <p class="nxmsg-note">Use a password just for Nexus Messages — do not reuse an important one.
-        Signing in goes straight to your Messages inbox. Progress autosaves on this device and to your account; free-host server storage can still reset, so export a backup in Settings for extra safety.</p>
+        Signing in brings your chats up right away, no extra tap. An encrypted copy of your account and chats is saved on this device (locked with your password — the password itself is never stored), so if the free server ever forgets your account, signing in restores the same username and chats from here.</p>
         <p class="nxmsg-error" id="nxmsgAuthError" role="alert"></p>
       </form>
+      <div class="nxmsg-panel" id="nxmsgRecovery">
+        <strong>Account not found on the server?</strong>
+        <p class="nxmsg-note">Just sign in above with your usual password — Nexus restores your account and chats from this device automatically. On a new device, import a backup file first, then sign in. No backup and no saved copy means creating the account again with the same username (old server chats cannot come back).</p>
+        <div class="nxmsg-row"><button type="button" id="nxmsgAuthImportBtn">⬆ Import backup</button></div>
+        <input type="file" id="nxmsgAuthImportFile" accept="application/json,.json" hidden aria-label="Import Nexus Messages backup">
+      </div>
       <div class="nxmsg-panel" id="nxmsgGuestBox">
         <strong>Join a room as a guest — no signup</strong>
         <p class="nxmsg-note">Got an invite code or link? Pick a display name and join the group chat. No password, no account.</p>
@@ -326,7 +332,7 @@ body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c
           <button type="button" id="nxmsgImportBtn">⬆ Import backup</button>
           <input type="file" id="nxmsgImportFile" accept="application/json,.json" hidden aria-label="Import Nexus Messages backup">
         </div>
-        <p class="nxmsg-note">Backup = your drafts, unsent queue, settings, pins, call history and cached chats (no password). Keep the file private. Server accounts/messages can reset if free-host storage resets; this device copy + backup survive that.</p>
+        <p class="nxmsg-note">Backup = your drafts, unsent queue, settings, pins, call history, cached chats and the encrypted device vault (no plain password — it only unlocks with your password). Keep the file private. If free-host server storage resets, this device copy restores your same username and chats; other devices need this backup file (or a persistent disk on the host).</p>
       </div>
       <label class="nxmsg-search">
         <input id="nxmsgSearch" type="search" placeholder="Search Nexus usernames…" autocomplete="off">
@@ -483,7 +489,7 @@ body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c
   </div>
 </section>
 <div class="nxmsg-toast" id="nxmsgToast" hidden role="status"></div>
-<script src="/messages.js?v=20261231-camera-on" defer></script>
+<script src="/messages.js?v=20270102-calls-preview-fast" defer></script>
 <script src="/holiday-theme.js?v=20270102-no-cursor" defer></script>
 </body>
 </html>

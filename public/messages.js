@@ -60,15 +60,19 @@
       }
     } catch {}
   }
-  async function api(path, body) {
+  async function api(path, body, timeoutMs = 25000) {
     let res;
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
     try { res = await fetch(path, body === undefined
-      ? { credentials: "same-origin", cache: "no-store" }
-      : { method: "POST", credentials: "same-origin",
+      ? { credentials: "same-origin", cache: "no-store", signal: ctrl?.signal }
+      : { method: "POST", credentials: "same-origin", signal: ctrl?.signal,
           headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     } catch { throw new Error("Could not reach Nexus (it may be waking up on the free host). Check your connection, wait a few seconds, and try again."); }
+    finally { if (timer) clearTimeout(timer); }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Nexus Messages request failed (HTTP ${res.status}). Try again.`);
+    if (!res.ok) { const err = new Error(data.error || `Nexus Messages request failed (HTTP ${res.status}). Try again.`);
+      err.code = data.code || ""; err.status = res.status; throw err; }
     return data;
   }
   const initial = (u) => (u?.displayName || u?.username || "N").trim().charAt(0).toUpperCase() || "N";
@@ -509,7 +513,7 @@
     applyProgressToUi();
     const target = opts.target || safeMessagesTarget();
     try { history.replaceState(null, "", target); } catch {}
-    await showInbox({ target });
+    await showInbox({ target, inbox: opts.inbox || null });
     persistProgress(true);
     flushQueue().catch(() => {});
     flushMediaQueue().catch(() => {});
@@ -522,6 +526,8 @@
         account: { username: me.username, displayName: me.displayName, guest: !!me.guest },
         progress: { ...progress, queue: progress.queue },
         cache: progressCache, server: serverExport || null,
+        vault: (() => { try { return JSON.parse(
+          localStorage.getItem(VAULT_PREFIX + me.username) || "null"); } catch { return null; } })(),
         note: "Contains your drafts/unsent queue/settings and cached conversations. No password. Keep it private." };
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
@@ -589,12 +595,17 @@
       persistProgress();
     });
   }
-  window.addEventListener("pagehide", () => {
-    saveDraftForCurrent(); saveScrollForCurrent(); persistProgress(true, false);
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted && me) { loadConversations(); checkSession().catch(() => {}); }
   });
+  window.addEventListener("pagehide", () => {
+    saveDraftForCurrent(); saveScrollForCurrent(); persistProgress(true, false); saveVault();
+  });
+  setInterval(() => { if (me && !me.guest) saveVault(); }, 60000);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { saveDraftForCurrent(); saveScrollForCurrent(); persistProgress(true, false); }
-    else { flushQueue().catch(() => {}); flushMediaQueue().catch(() => {}); }
+    else { flushQueue().catch(() => {}); flushMediaQueue().catch(() => {});
+      if (me) { loadConversations(); checkSession().catch(() => {}); } }
   });
   window.addEventListener("online", () => {
     toast("Back online — sending anything queued…");
@@ -611,8 +622,8 @@
     const d = await api("/api/messages/me");
     if (d.user) {
       if (offlineCachedMode || !me || scopeFor(d.user) !== progressScope)
-        await enterMessages(d.user, d.progress);
-      else offlineCachedMode = false;
+        await enterMessages(d.user, d.progress, { inbox: d.inbox || null });
+      else { offlineCachedMode = false; if (d.inbox) applyInbox(d.inbox); }
     } else if (offlineCachedMode) {
       offlineCachedMode = false; me = null; stopRealtime(); clearPrivateUi(); showAuth();
       toast("Your Nexus Messages session ended. Sign in again — saved progress will restore.");
@@ -620,6 +631,98 @@
     return d;
   }
 
+
+
+  /* ---- device vault: account survives a server reset on this device ----
+     Encrypted with a key derived from the Messages password (PBKDF2 +
+     AES-GCM). The password itself is never stored. If Render Free storage
+     resets and the server forgets the account, sign-in unlocks the vault,
+     recreates the SAME username, and restores chats/drafts/progress. */
+  const VAULT_PREFIX = "nexus2-messages-vault-v1:";
+  const PENDING_RESTORE_KEY = "nexus2-messages-pending-restore";
+  let vaultKey = null, vaultSalt = null, vaultTimer = null;
+  const b64 = (buf) => { let t = ""; const u = new Uint8Array(buf);
+    for (let i = 0; i < u.length; i += 32768) t += String.fromCharCode(...u.subarray(i, i + 32768));
+    return btoa(t); };
+  const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+  async function deriveVaultKey(pw, salt) {
+    const base = await crypto.subtle.importKey("raw",
+      new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt, iterations: 210000, hash: "SHA-256" },
+      base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  function vaultSnapshot() {
+    return { version: 1, savedAt: Date.now(),
+      account: { username: me.username, displayName: me.displayName || me.username,
+        discoverable: me.discoverable !== false },
+      progress: progress ? { ...progress } : null,
+      cache: progressCache || null,
+      inbox: { conversations, groups: groupList } };
+  }
+  async function saveVault() {
+    if (!me || me.guest || !vaultKey || !vaultSalt || !crypto?.subtle) return;
+    try {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, vaultKey,
+        new TextEncoder().encode(JSON.stringify(vaultSnapshot())));
+      localStorage.setItem(VAULT_PREFIX + me.username, JSON.stringify(
+        { v: 1, salt: b64(vaultSalt), iv: b64(iv), data: b64(data), savedAt: Date.now() }));
+    } catch {}
+  }
+  async function unlockVault(username, pw) {
+    let blob = null;
+    try { blob = JSON.parse(localStorage.getItem(VAULT_PREFIX + username) || "null"); } catch {}
+    if (!blob?.data || !crypto?.subtle) return null;
+    const salt = unb64(blob.salt);
+    const key = await deriveVaultKey(pw, salt);
+    const plain = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: unb64(blob.iv) }, key, unb64(blob.data));
+    const snap = JSON.parse(new TextDecoder().decode(plain));
+    if (snap?.account?.username !== username) return null;
+    vaultKey = key; vaultSalt = salt;
+    return snap;
+  }
+  async function armVault(pw) {
+    if (!crypto?.subtle || !me) return;
+    try {
+      let blob = null;
+      try { blob = JSON.parse(localStorage.getItem(VAULT_PREFIX + me.username) || "null"); } catch {}
+      vaultSalt = blob?.salt ? unb64(blob.salt) : crypto.getRandomValues(new Uint8Array(16));
+      vaultKey = await deriveVaultKey(pw, vaultSalt);
+      await saveVault();
+    } catch {}
+  }
+  function seedRestoredLocal(user, snap) {
+    const scope = scopeFor(user);
+    const prog = snap.progress && typeof snap.progress === "object" ? { ...snap.progress } : {};
+    prog.account = { id: user.id, username: user.username,
+      displayName: user.displayName || user.username, guest: false };
+    try {
+      localStorage.setItem(PROGRESS_PREFIX + scope, JSON.stringify(prog));
+      if (snap.cache) localStorage.setItem(CACHE_PREFIX + scope, JSON.stringify(snap.cache));
+      localStorage.setItem(LAST_SCOPE_KEY, scope);
+    } catch {}
+    const inbox = snap.inbox || { conversations: snap.cache?.conversations || [],
+      groups: snap.cache?.groups || [] };
+    for (const c of inbox.conversations || []) c.localOnly = true;
+    for (const c of inbox.groups || []) c.localOnly = true;
+    return inbox;
+  }
+  async function restoreAccountFromDevice(username, pw, btn) {
+    const snap = await unlockVault(username, pw).catch(() => null);
+    if (!snap) return null;
+    btn.textContent = "Restoring your account from this device…";
+    const data = await api("/api/messages/register", { username,
+      displayName: snap.account.displayName || username, password: pw,
+      discoverable: snap.account.discoverable !== false });
+    const user = data.user;
+    const inbox = seedRestoredLocal(user, snap);
+    await enterMessages(user, null, { inbox });
+    scheduleProgressSync(true); saveVault();
+    toast("Account restored from this device ✓ Same username, chats and drafts are back.");
+    return user;
+  }
 
   /* ---------------- auth ---------------- */
   function setAuthMode(mode) {
@@ -647,26 +750,76 @@
       if (authMode === "register" && password.length < 8)
         throw new Error("Password must be at least 8 characters for a new account.");
       btn.textContent = authMode === "register" ? "Creating account…" : "Signing in…";
-      const data = await api("/api/messages/" + authMode, {
-        username,
-        displayName: $("#nxmsgDisplay").value.trim(),
-        password: $("#nxmsgPassword").value,
-        discoverable: $("#nxmsgDiscoverable").checked,
-      });
+      let data;
+      try {
+        data = await api("/api/messages/" + authMode, {
+          username,
+          displayName: $("#nxmsgDisplay").value.trim(),
+          password: password,
+          discoverable: $("#nxmsgDiscoverable").checked,
+        });
+      } catch (err) {
+        if (authMode === "login" && err.code === "account_not_found") {
+          const restored = await restoreAccountFromDevice(username, password, btn)
+            .catch(() => null);
+          if (restored) return;
+          errEl.textContent = "We could not find @" + username + " on the server, and no saved copy on this device unlocked with that password. Check the password, import a backup below, or create the account again with the same username.";
+          $("#nxmsgRecovery")?.removeAttribute("hidden");
+          return;
+        }
+        throw err;
+      }
       /* Verify the session cookie stuck before showing the inbox, so a
          cookie-blocking browser gets a clear message, not a silent
          bounce back to sign-in on reload. */
-      const check = await api("/api/messages/me").catch(() => ({}));
-      if (!check.user) throw new Error("Signed in, but your browser did not keep the Nexus cookie. Allow cookies for this site (or turn off private/incognito), then sign in again.");
+      btn.textContent = "Loading your chats…";
+      let check = await api("/api/messages/me").catch(() => ({}));
+      if (!check.user) { await new Promise((r) => setTimeout(r, 700));
+        check = await api("/api/messages/me").catch(() => ({})); }
       const signedInUser = check.user || data.user;
+      if (!signedInUser) throw new Error("Sign-in did not return an account. Try again.");
       try { localStorage.setItem("nexus2-messages-username", signedInUser.username); } catch {}
       /* Straight to the Messages inbox (restoring saved progress), never
          back to the homepage/auth screen. Safe /messages return targets
          (with/group/join) are preserved; anything else is ignored. */
-      await enterMessages(signedInUser, check.progress || data.progress);
-      toast("Signed in as @" + signedInUser.username + " — progress restored ✓");
+      await enterMessages(signedInUser, check.progress || data.progress,
+        { inbox: check.inbox || data.inbox || null });
+      await armVault(password);
+      try {
+        const pending = JSON.parse(localStorage.getItem(PENDING_RESTORE_KEY) || "null");
+        if (pending?.progress) {
+          localStorage.removeItem(PENDING_RESTORE_KEY);
+          mergeProgressClient(pending.progress);
+          if (pending.cache) { progressCache = pending.cache; persistCache(); }
+          applyProgressToUi(); persistProgress(true); await loadConversations();
+          toast("Backup restored ✓");
+        }
+      } catch {}
+      toast(check.user ? "Signed in as @" + signedInUser.username + " — chats loaded ✓"
+        : "Signed in — chats loaded. If reload asks again, allow cookies for Nexus (not private/incognito).");
     } catch (err) { errEl.textContent = err.message; }
     finally { btn.disabled = false; setAuthMode(authMode); }
+  });
+  $("#nxmsgAuthImportBtn")?.addEventListener("click", () => $("#nxmsgAuthImportFile")?.click());
+  $("#nxmsgAuthImportFile")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0]; e.target.value = "";
+    if (!file) return;
+    try {
+      const backup = JSON.parse(await file.text());
+      const username = backup.account?.username;
+      if (backup.vault?.data && username) {
+        localStorage.setItem(VAULT_PREFIX + username, JSON.stringify(backup.vault));
+        $("#nxmsgUsername").value = username;
+        $("#nxmsgAuthError").textContent = "";
+        toast("Backup loaded ✓ Enter your password and tap Sign in — your account and chats will restore.");
+        $("#nxmsgPassword").focus();
+      } else if (backup.progress) {
+        localStorage.setItem(PENDING_RESTORE_KEY, JSON.stringify(
+          { progress: backup.progress, cache: backup.cache || null }));
+        if (username) $("#nxmsgUsername").value = username;
+        toast("Backup loaded ✓ Sign in (or create the same username) and it will restore.");
+      } else throw new Error("That file is not a Nexus Messages backup.");
+    } catch (err) { $("#nxmsgAuthError").textContent = err.message; }
   });
   $("#nxmsgLogoutBtn").addEventListener("click", async () => {
     endCall(false); endGroupCall(false);
@@ -677,7 +830,7 @@
       new Promise((r) => setTimeout(r, 1500))]);
     await api("/api/messages/logout", {}).catch(() => {});
     try { localStorage.removeItem(LAST_SCOPE_KEY); } catch {}
-    me = null; offlineCachedMode = false; stopRealtime(); clearPrivateUi(); showAuth();
+    me = null; vaultKey = null; offlineCachedMode = false; stopRealtime(); clearPrivateUi(); showAuth();
     toast("Signed out. Your saved progress will restore when you sign back in.");
   });
   $("#nxmsgSettingsBtn").addEventListener("click", () => {
@@ -699,6 +852,20 @@
     els.thread.hidden = true; els.empty.hidden = false;
     els.root.classList.remove("thread-open");
   }
+  function applyInbox(d) {
+    if (!d || typeof d !== "object") return false;
+    const serverConvs = Array.isArray(d.conversations) ? d.conversations : [];
+    const serverGroups = Array.isArray(d.groups) ? d.groups : [];
+    const haveU = new Set(serverConvs.map((c) => c.user.username));
+    const haveG = new Set(serverGroups.map((c) => c.group.id));
+    conversations = [...serverConvs,
+      ...conversations.filter((c) => c.localOnly && !haveU.has(c.user.username))];
+    groupList = [...serverGroups,
+      ...groupList.filter((c) => c.localOnly && !haveG.has(c.group.id))];
+    offlineCachedMode = false;
+    cacheConversations(); renderConversations();
+    return true;
+  }
   async function showInbox(opts = {}) {
     els.auth.hidden = true; els.inbox.hidden = false;
     $("#nxmsgBottomNav").hidden = false;
@@ -706,8 +873,15 @@
     $("#nxmsgMyName").textContent = me.displayName || me.username;
     $("#nxmsgMyHandle").textContent = me.guest ? "guest" : "@" + me.username;
     if (progress) setNavView(progress.navView || "contacts", false);
-    startRealtime();
-    await loadConversations();
+    /* Chats NOW: snapshot from sign-in/session, else this device's cached
+       inbox for this account — never a blank/stuck sign-in screen. */
+    if (!applyInbox(opts.inbox)) {
+      conversations = progressCache?.conversations || conversations;
+      groupList = progressCache?.groups || groupList;
+      renderConversations();
+    }
+    startRealtime(); warmCallSetup();
+    const refresh = loadConversations(); // background refresh, deduped
     const target = opts.target || safeMessagesTarget();
     const params = new URLSearchParams(target.split("?")[1] || "");
     if (params.get("group")) await openGroup(params.get("group"));
@@ -717,26 +891,30 @@
       /* Restore the exact conversation/room/group left open. */
       if (progress.selected.type === "group") await openGroup(progress.selected.id);
       else await openConversation(progress.selected.username);
-    } else renderConversations();
+    }
+    await refresh.catch(() => {});
+    renderConversations();
   }
 
   /* ---------------- conversations ---------------- */
-  async function loadConversations() {
-    if (!me) return;
-    try {
-      const d = await api("/api/messages/conversations");
-      conversations = d.conversations || [];
-      groupList = d.groups || [];
-      offlineCachedMode = false;
-      cacheConversations();
-      renderConversations();
-    } catch (err) {
-      if (/sign in/i.test(err.message) && !offlineCachedMode) { showAuth(); return; }
-      /* Offline / host waking: restore the cached inbox for this account. */
-      conversations = progressCache?.conversations || conversations;
-      groupList = progressCache?.groups || groupList;
-      renderConversations();
-    }
+  let inboxLoadPromise = null;
+  function loadConversations() {
+    if (!me) return Promise.resolve();
+    if (inboxLoadPromise) return inboxLoadPromise;
+    inboxLoadPromise = (async () => {
+      try {
+        const d = await api("/api/messages/conversations");
+        applyInbox(d);
+      } catch (err) {
+        if (/sign in/i.test(err.message) && !offlineCachedMode &&
+            !conversations.length && !groupList.length) { showAuth(); return; }
+        /* Offline / host waking / session hiccup: keep cached chats visible. */
+        conversations = progressCache?.conversations || conversations;
+        groupList = progressCache?.groups || groupList;
+        renderConversations();
+      } finally { inboxLoadPromise = null; }
+    })();
+    return inboxLoadPromise;
   }
   function renderConversations() {
     els.convs.innerHTML = (conversations.length || groupList.length) ? "" :
@@ -760,7 +938,7 @@
         <span class="nxmsg-conv-meta"><strong>${progress?.pins?.includes(key) ? "📌 " : ""}${esc(c.group.name)}</strong>
         <small>${esc(queuedNote(key) || draftNote(key)) ||
           (c.typingUsers?.length ? esc(c.typingUsers.join(", ")) + " typing…" :
-          esc((c.lastMessage?.fromMe ? "You: " : "") + (c.lastMessage?.text ||
+          esc((c.localOnly ? "Saved on this device · " : "") + (c.lastMessage?.fromMe ? "You: " : "") + (c.lastMessage?.text ||
             c.group.memberCount + " people")))}</small></span>
         ${c.unread ? `<span class="nxmsg-badge">${c.unread}</span>` : ""}`;
       b.addEventListener("click", () => openGroup(c.group.id));
@@ -774,12 +952,15 @@
       b.innerHTML = `<span class="nxmsg-avatar">${esc(initial(c.user))}</span>
         <span class="nxmsg-conv-meta"><strong>${progress?.pins?.includes(key) ? "📌 " : ""}${esc(c.user.displayName || c.user.username)}</strong>
         <small>${esc(queuedNote(key) || draftNote(key)) ||
-          (c.typing ? "typing…" : esc((c.lastMessage?.fromMe ? "You: " : "") + (c.lastMessage?.text || "@" + c.user.username)))}</small></span>
+          (c.typing ? "typing…" : esc((c.localOnly ? "Saved on this device · " : "") + (c.lastMessage?.fromMe ? "You: " : "") + (c.lastMessage?.text || "@" + c.user.username)))}</small></span>
         <span class="nxmsg-dot${c.user.online ? " on" : ""}" title="${c.user.online ? "Online" : "Offline"}"></span>
         ${c.unread ? `<span class="nxmsg-badge">${c.unread}</span>` : ""}`;
       b.addEventListener("click", () => openConversation(c.user.username));
       els.convs.appendChild(b);
     }
+    const unreadTotal = conversations.reduce((n, c) => n + (c.unread || 0), 0) +
+      groupList.reduce((n, c) => n + (c.unread || 0), 0);
+    document.title = (unreadTotal ? "(" + unreadTotal + ") " : "") + "Nexus Messages";
   }
   let searchSeq = 0;
   els.search.addEventListener("input", () => {
@@ -1427,8 +1608,8 @@
     connectWebSocket();
     // If WS cannot connect quickly (blocked network), SSE takes over;
     // polling below covers both failing.
-    setTimeout(() => { if (realtimeOn && !(socket && socket.readyState === 1)) startSseFallback(); }, 4000);
-    pollTimer = setInterval(poll, 5000);
+    setTimeout(() => { if (realtimeOn && !(socket && socket.readyState === 1)) startSseFallback(); }, 1500);
+    pollTimer = setInterval(poll, 2000); // call signals must not wait 5s on fallback
   }
   function stopRealtime() {
     realtimeOn = false;
@@ -1467,10 +1648,12 @@
   // connection exists, so the first offer can trickle immediately.
   const RTC_CONFIG = {
     iceServers: [
-      { urls: ["stun:stun.l.google.com:19302",
-        "stun:stun.cloudflare.com:3478",
-        "stun:global.stun.twilio.com:3478"] },
-    ],
+      { urls: ["stun:stun.l.google.com:19302"] },
+      { urls: ["stun:stun1.l.google.com:19302"] },
+      { urls: ["stun:stun.cloudflare.com:3478"] },
+      { urls: ["stun:global.stun.twilio.com:3478"] },
+      { urls: ["stun:stun.nextcloud.com:443"] },
+    ], // separate entries: browsers gather these in parallel
     iceCandidatePoolSize: 4,
     bundlePolicy: "max-bundle",
     rtcpMuxPolicy: "require",
@@ -1483,7 +1666,7 @@
     if (rtcConfigPromise) return rtcConfigPromise;
     rtcConfigPromise = (async () => {
       try {
-        const d = await api("/api/messages/rtc-config");
+        const d = await api("/api/messages/rtc-config", undefined, 3000);
         if (Array.isArray(d.iceServers) && d.iceServers.length) {
           RTC_CONFIG.iceServers = d.iceServers; // may include env-configured TURN
           rtcConfigAt = Date.now();
@@ -1497,6 +1680,12 @@
   // of time so tapping Call does not wait on it. No mic/camera, no peer
   // connection, nothing sent to the other person.
   function warmCallSetup() { loadRtcConfig().catch(() => {}); }
+  // Never let ICE-config fetch (free host waking) stall a call: built-in
+  // STUN applies if the config has not arrived within ~1.2s.
+  function rtcConfigSoon() {
+    return Promise.race([loadRtcConfig(),
+      new Promise((r) => setTimeout(r, 1200))]).catch(() => {});
+  }
 
   /* Long-distance efficiency: start lean, then adapt to real stats.
      Audio always wins over video when bandwidth is tight. */
@@ -1600,7 +1789,26 @@
   let callVideo = false, incoming = null, pendingIce = [], callTimer = null, callStarted = 0;
   let noAnswerTimer = null, incomingTimer = null, iceRestartAttempts = 0;
   let lastRestartAskAt = 0;
-  let connectTimer = null, connectNudgeTimer = null, connectNudge2Timer = null;
+  let connectTimer = null, connectNudgeTimer = null, connectNudge2Timer = null, connectNudge3Timer = null;
+  let connectStartedAt = 0, connectStage = "", localCand = { host: 0, srflx: 0, relay: 0 }, remoteCandCount = 0;
+  function trackLocalCandidate(cand) {
+    try {
+      const s = String(cand?.candidate || cand || "");
+      if (/ typ host/.test(s)) localCand.host++;
+      else if (/ typ srflx/.test(s)) localCand.srflx++;
+      else if (/ typ relay/.test(s)) localCand.relay++;
+      else if (!cand) connectStage = localCand.srflx || localCand.relay
+        ? "route found, checking it" : "direct route blocked, retrying";
+    } catch {}
+  }
+  function connectingStatus() {
+    if (!pc || callStarted || pc.connectionState === "connected") return;
+    const secs = Math.max(0, Math.round((Date.now() - connectStartedAt) / 1000));
+    callStatus("Connecting\u2026 " + secs + "s" +
+      (connectStage ? " \u00b7 " + connectStage : " \u00b7 checking the fastest route") +
+      (remoteCandCount ? " \u00b7 other side found" : ""));
+    if (secs >= 10) callEls.retry.hidden = !lastCall;
+  }
   let disconnectTimer = null;
   let qualityTimer = null, qualityTier = 2, qualityGoodStreak = 0;
   let callQualityLabel = "";
@@ -1617,6 +1825,10 @@
     const body = { to: username, type, callId: opts.callId || callId,
       video: opts.video ?? callVideo, payload: payload || {} };
     if (socket && socket.readyState === 1) {
+      if (opts.noAck) { // ICE candidates: fire-and-forget, no ack queue
+        try { socket.send(JSON.stringify({ kind: "call-signal", ackId: "", ...body }));
+          return { ok: true, online: true, transport: "websocket" }; } catch {}
+      }
       const ackId = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
       try {
         return await new Promise((resolve, reject) => {
@@ -1625,7 +1837,7 @@
             // No ack: the signal may still have been relayed, so do NOT
             // resend over HTTP (a duplicate ring/offer would look busy).
             resolve({ ok: true, online: true, transport: "websocket", ackTimeout: true });
-          }, 4000);
+          }, 1500);
           signalAcks.set(ackId, { resolve, reject, timer });
           socket.send(JSON.stringify({ kind: "call-signal", ackId, ...body }));
         });
@@ -1650,9 +1862,11 @@
     callStatus(status);
   }
   function clearConnectTimers() {
+    clearInterval(connectTimer?._tick);
     clearTimeout(connectTimer); connectTimer = null;
     clearTimeout(connectNudgeTimer); connectNudgeTimer = null;
     clearTimeout(connectNudge2Timer); connectNudge2Timer = null;
+    clearTimeout(connectNudge3Timer); connectNudge3Timer = null;
     clearTimeout(disconnectTimer); disconnectTimer = null;
   }
   function stopQualityMonitor() {
@@ -1707,14 +1921,18 @@
     if (callRole === "callee") {
       if (Date.now() - lastRestartAskAt < 5000) return false;
       lastRestartAskAt = Date.now();
-      callStatus("Still connecting… asking the other side to retry the route");
+      connectStage = "asking other side to retry"; connectingStatus();
       signal("accept", { iceRestart: true }).catch(() => {});
       return true;
     }
-    if (iceRestartAttempts >= 3) return false;
+    if (iceRestartAttempts >= 4) return false;
+    if (pc.signalingState !== "stable") {
+      setTimeout(() => { if (pc && !callStarted) iceRestart(reason); }, 700);
+      return true;
+    }
     iceRestartAttempts++;
     try {
-      callStatus(reason || "Still connecting… retrying the route");
+      connectStage = "retrying route " + iceRestartAttempts; connectingStatus();
       preferCodecs(pc);
       const offer = tuneOpusSdp(await pc.createOffer({ iceRestart: true }));
       await pc.setLocalDescription(offer);
@@ -1727,16 +1945,22 @@
   // restarts at 8s and 20s (long routes get time), fail honestly at 35s.
   function armConnectTimeout() {
     clearConnectTimers();
+    connectStartedAt = Date.now(); connectStage = "";
+    connectingStatus();
+    const tick = setInterval(connectingStatus, 1000);
     const nudge = () => {
       if (pc && pc.connectionState !== "connected" && !callStarted) iceRestart();
     };
-    connectNudgeTimer = setTimeout(nudge, 8000);
-    connectNudge2Timer = setTimeout(nudge, 20000);
+    connectNudgeTimer = setTimeout(nudge, 5000);
+    connectNudge2Timer = setTimeout(nudge, 12000);
+    connectNudge3Timer = setTimeout(nudge, 18000);
     connectTimer = setTimeout(() => {
+      clearInterval(tick);
       if (pc && pc.connectionState !== "connected" && !callStarted)
         failCall("Could not connect. One network may block peer-to-peer calls " +
           "(STUN only unless a TURN relay is configured). Tap Retry, try Wi-Fi, or text instead.");
-    }, 35000);
+    }, 25000);
+    connectTimer._tick = tick;
   }
   function teardownCall(notify, keepBox) {
     if (notify && callPeer && callId) signal("end", {}).catch(() => {});
@@ -1974,10 +2198,14 @@
     }
   }
   function newPeerConnection() {
+    connectStartedAt = Date.now(); connectStage = "";
     pc = new RTCPeerConnection(RTC_CONFIG);
     pc.onicecandidate = (e) => {
-      if (e.candidate) signal("ice", { candidate: e.candidate }).catch(() => {});
-      else signal("ice", { candidate: null, end: true }).catch(() => {}); // end-of-candidates
+      trackLocalCandidate(e.candidate);
+      if (!callPeer) return;
+      signalTo(callPeer.username, "ice",
+        { candidate: e.candidate || null, ...(e.candidate ? {} : { end: true }) },
+        { noAck: true }).catch(() => {});
     };
     pc.ontrack = (e) => {
       const stream = e.streams[0] || callEls.remote.srcObject || new MediaStream();
@@ -2008,7 +2236,7 @@
         }, 1000);
         callStatus("Connected");
       } else if (pc.connectionState === "connecting") {
-        if (!callStarted) callStatus("Connecting… finding a route");
+        if (!callStarted) connectingStatus();
       } else if (pc.connectionState === "disconnected") {
         callStatus("Connection interrupted — trying to reconnect…");
         clearTimeout(disconnectTimer);
@@ -2016,8 +2244,8 @@
           if (pc && pc.connectionState === "disconnected") iceRestart();
         }, 4000);
       } else if (pc.connectionState === "failed") {
-        if (iceRestartAttempts < 3)
-          iceRestart("Connection failed — retrying the route…");
+        if (iceRestartAttempts < 4)
+          iceRestart("retrying");
         else failCall("Could not connect directly. One network may block peer-to-peer calls " +
           "(STUN only unless a TURN relay is configured). Tap Retry, try Wi-Fi, or text instead.");
       }
@@ -2025,7 +2253,7 @@
     pc.oniceconnectionstatechange = () => {
       if (!pc) return;
       if (pc.iceConnectionState === "checking" && !callStarted)
-        callStatus("Connecting… finding a route");
+        connectingStatus();
       else if (["connected", "completed"].includes(pc.iceConnectionState)) clearConnectTimers();
       else if (pc.iceConnectionState === "failed") iceRestart();
     };
@@ -2041,11 +2269,11 @@
     logCall({ name: target.displayName || target.username, username: target.username,
       video, dir: "outgoing", at: Date.now() });
     callId = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
-    incoming = null; pendingIce = []; iceRestartAttempts = 0;
+    incoming = null; pendingIce = []; iceRestartAttempts = 0; localCand = { host: 0, srflx: 0, relay: 0 }; remoteCandCount = 0;
     callEls.accept.hidden = true;
     showCall(callPeer, video ? "Starting video call…" : "Starting voice call…");
     try {
-      const configReady = loadRtcConfig(); // parallel with mic/camera
+      const configReady = rtcConfigSoon(); // parallel, capped wait
       localStream = await getMedia(video);
       await configReady;
       video = callVideo; // getMedia may have fallen back to voice-only
@@ -2098,7 +2326,7 @@
       if (!incoming?.offer)
         throw new Error("Call details never arrived. Ask them to call again.");
       const offer = incoming.offer;
-      const configReady = loadRtcConfig(); // parallel with mic/camera
+      const configReady = rtcConfigSoon(); // parallel, capped wait
       localStream = await getMedia(callVideo);
       await configReady;
       callEls.local.srcObject = localStream;
@@ -2117,7 +2345,7 @@
       await pc.setLocalDescription(answer);
       await signal("answer", { sdp: answer }); // ICE trickles right behind it
       incoming = null;
-      callStatus("Connecting… finding a route");
+      connectingStatus();
       armConnectTimeout(); // never hang on Connecting… forever
     } catch (err) {
       toast(err.message);
@@ -2186,6 +2414,7 @@
     }
 
     if (sig.type === "ice" && (sig.payload?.candidate || sig.payload?.end)) {
+      if (sig.payload.candidate) { remoteCandCount++; if (pc && !callStarted) connectingStatus(); }
       if (sameCall || (callPeer && from.id === callPeer.id)) {
         if (pc && pc.remoteDescription) await pc.addIceCandidate(sig.payload.candidate).catch(() => {});
         else pendingIce.push(sig.payload.candidate);
@@ -2200,10 +2429,12 @@
     if (callId && sig.callId && sig.callId !== callId) return; // stale call
     if (sig.type === "answer" && pc && sig.payload?.sdp) {
       clearTimeout(noAnswerTimer); noAnswerTimer = null;
-      await pc.setRemoteDescription(sig.payload.sdp).catch(() => {});
+      try { await pc.setRemoteDescription(sig.payload.sdp); }
+      catch { connectStage = "call details mismatch, retrying"; connectingStatus();
+        signal("accept", { iceRestart: true }).catch(() => {}); return; }
       for (const c of pendingIce) await pc.addIceCandidate(c).catch(() => {});
       pendingIce = [];
-      callStatus("Connecting… finding a route");
+      connectingStatus();
       armConnectTimeout();
     } else if (sig.type === "accept" && sig.payload?.iceRestart) { iceRestart(); }
     else if (sig.type === "reject") { toast("Call declined"); endCall(false); }
@@ -2650,7 +2881,7 @@
   }, 5000);
 
   /* ---------------- group call (mesh WebRTC, up to 6) ---------------- */
-  let gc = null, gcIncoming = null;
+  let gc = null, gcIncoming = null, gcQualityTimer = null, gcQualityLabel = "";
   const GC_MAX = 6;
   function gcPayload(extra = {}) {
     return { groupCall: true, groupId: gc?.groupId || gcIncoming?.groupId,
@@ -2679,7 +2910,8 @@
           Math.max(1, n - 1)).catch(() => {});
     }
     callStatus(n <= 1 ? "Ringing the group…" :
-      "Group call · " + n + " people" + (gc.video ? " · video" : " · voice"));
+      "Group call · " + n + " people" + (gc.video ? " · video" : " · voice") +
+      (gcQualityLabel ? " · " + gcQualityLabel : ""));
     callEls.name.textContent = "👥 " + gc.name;
   }
   async function gcEnsurePeer(user) {
@@ -2696,7 +2928,7 @@
       Math.max(1, gc.roster.size - 1)).catch(() => {});
     entry.pc.onicecandidate = (e) => {
       if (e.candidate) signalTo(user.username, "ice",
-        gcPayload({ candidate: e.candidate }), { callId: gc.id, video: gc.video }).catch(() => {});
+        gcPayload({ candidate: e.candidate }), { callId: gc.id, video: gc.video, noAck: true }).catch(() => {});
     };
     entry.pc.ontrack = (e) => {
       const tile = gcTile(user.username, user);
@@ -2708,8 +2940,26 @@
       if (e.track?.kind === "video")
         e.track.onunmute = () => video.play?.().catch(() => {});
     };
+    entry.restarts = 0;
     entry.pc.onconnectionstatechange = () => {
-      if (["failed", "closed"].includes(entry.pc.connectionState)) gcStatus();
+      const st = entry.pc.connectionState;
+      if (st === "disconnected") {
+        clearTimeout(entry._discT);
+        entry._discT = setTimeout(() => gcIceRestart(user), 4000);
+      } else if (st === "failed") gcIceRestart(user);
+      else if (st === "connected") { entry.restarts = 0; clearTimeout(entry._watchT); gcStatus(); }
+      else if (st === "connecting" || st === "new") {
+        clearTimeout(entry._watchT);
+        entry._watchT = setTimeout(() => {
+          if (gc && entry.pc.connectionState !== "connected") gcIceRestart(user);
+        }, 8000);
+        callStatus("Group call \u00b7 connecting to " +
+          (user.displayName || user.username) + "\u2026");
+      }
+      else if (st === "closed") gcStatus();
+    };
+    entry.pc.oniceconnectionstatechange = () => {
+      if (entry.pc.iceConnectionState === "failed") gcIceRestart(user);
     };
     // Deterministic offerer (lower username) avoids glare in the mesh.
     if (me.username < user.username) {
@@ -2718,6 +2968,64 @@
       await signalTo(user.username, "offer",
         gcPayload({ sdp: offer }), { callId: gc.id, video: gc.video }).catch(() => {});
     }
+  }
+  async function gcIceRestart(user) {
+    const entry = gc?.peers.get(user.username);
+    if (!entry || entry.restarts >= 3 ||
+        entry.pc.connectionState === "connected" ||
+        entry.pc.connectionState === "closed") return;
+    entry.restarts++;
+    callStatus("Reconnecting to " + (user.displayName || user.username) + "…");
+    if (me.username < user.username) {
+      try {
+        preferCodecs(entry.pc);
+        const offer = tuneOpusSdp(await entry.pc.createOffer({ iceRestart: true }));
+        await entry.pc.setLocalDescription(offer);
+        await signalTo(user.username, "offer",
+          gcPayload({ sdp: offer, iceRestart: true }),
+          { callId: gc.id, video: gc.video });
+      } catch {}
+    } else {
+      signalTo(user.username, "accept", gcPayload({ iceRestart: true }),
+        { callId: gc.id, video: gc.video }).catch(() => {});
+    }
+  }
+  function startGcQualityMonitor() {
+    clearInterval(gcQualityTimer);
+    let tier = Math.min(startTier(), 1), good = 0;
+    gcQualityTimer = setInterval(async () => {
+      if (!gc || !gc.peers.size) return;
+      let worst = 3, worstRtt = 0, any = false;
+      for (const entry of gc.peers.values()) {
+        if (entry.pc.connectionState !== "connected") continue;
+        any = true;
+        try {
+          const report = await entry.pc.getStats();
+          let rttMs = 0, loss = 0, availBps = 0;
+          report.forEach((st) => {
+            if (st.type === "candidate-pair" && (st.nominated || st.state === "succeeded")) {
+              if (st.currentRoundTripTime) rttMs = st.currentRoundTripTime * 1000;
+              if (st.availableOutgoingBitrate) availBps = st.availableOutgoingBitrate;
+            } else if (st.type === "remote-inbound-rtp") {
+              if (typeof st.fractionLost === "number") loss = Math.max(loss, st.fractionLost);
+              if (!rttMs && st.roundTripTime) rttMs = st.roundTripTime * 1000;
+            }
+          });
+          worst = Math.min(worst, desiredTier({ rttMs, loss, availBps }));
+          worstRtt = Math.max(worstRtt, rttMs);
+        } catch {}
+      }
+      if (!any) return;
+      const want = Math.min(worst, 2);
+      if (want < tier) { tier = want; good = 0; }
+      else if (want > tier && ++good >= 2) { tier++; good = 0; }
+      else if (want === tier) good = 0;
+      for (const entry of gc.peers.values())
+        tuneSenders(entry.pc, tier, Math.max(1, gc.roster.size - 1)).catch(() => {});
+      gcQualityLabel = CALL_TIERS[tier].label +
+        (worstRtt ? " · " + Math.round(worstRtt) + " ms" : "");
+      gcStatus();
+    }, 2500);
   }
   async function gcBroadcastRoster() {
     if (!gc || gc.host !== me.username) return;
@@ -2731,7 +3039,7 @@
     }
   }
   async function gcJoin(groupId, name, video, hostUsername, callIdValue) {
-    const configReady = loadRtcConfig(); // parallel with mic/camera
+    const configReady = rtcConfigSoon(); // parallel, capped wait
     const stream = await getMedia(video);
     await configReady;
     gc = { id: callIdValue, groupId, name, video, host: hostUsername,
@@ -2750,7 +3058,7 @@
     callEls.local.hidden = true;
     callEls.avatar.textContent = "👥";
     cameraOn = !!stream.getVideoTracks().length; setCameraButton();
-    gcStatus();
+    gcStatus(); startGcQualityMonitor();
   }
   async function startGroupCall(video) {
     if (!activeGroup) return;
@@ -2799,7 +3107,8 @@
       signalTo(username, "end", gcPayload(), { callId: gc.id, video: gc.video }).catch(() => {});
     if (notify && gc.host !== me.username)
       signalTo(gc.host, "end", gcPayload(), { callId: gc.id, video: gc.video }).catch(() => {});
-    for (const entry of gc.peers.values()) entry.pc.close();
+    clearInterval(gcQualityTimer); gcQualityTimer = null; gcQualityLabel = "";
+    for (const entry of gc.peers.values()) { clearTimeout(entry._discT); entry.pc.close(); }
     gc.stream?.getTracks().forEach((t) => t.stop());
     gc = null;
     $("#nxmsgCallGrid").hidden = true;
@@ -2807,7 +3116,7 @@
     callEls.remote.hidden = false;
     callEls.box.classList.remove("is-group", "is-connected");
     callEls.box.hidden = true;
-    callEls.accept.hidden = true; callEls.retry.hidden = true;
+    callEls.accept.hidden = true; callEls.retry.hidden = true; connectStage = "";
     callEls.mute.textContent = "Mute"; cameraOn = false; cameraBusy = false; setCameraButton();
   }
   async function onGroupCallSignal(sig) {
@@ -2836,6 +3145,9 @@
       return;
     }
     if (!gc || sig.callId !== gc.id) return;
+    if (sig.type === "accept" && payload.iceRestart) {
+      gcIceRestart(from); return;
+    }
     if (sig.type === "accept") {
       if (gc.roster.size >= GC_MAX) {
         signalTo(from.username, "busy", gcPayload(), { callId: gc.id, video: gc.video }).catch(() => {});
@@ -3023,9 +3335,17 @@
       if (!me) $("#nxmsgGuestName").focus();
     }).catch((err) => { $("#nxmsgGuestError").textContent = err.message; });
   }
+  /* Reload/PWA: show this device's saved chats immediately while the
+     session check runs, then replace with the live inbox. */
+  try {
+    const scope = localStorage.getItem(LAST_SCOPE_KEY);
+    const saved = scope && readJsonStorage(PROGRESS_PREFIX + scope);
+    if (saved?.account && !joinCode)
+      enterMessages(saved.account, null, { offlineCached: true }).catch(() => {});
+  } catch {}
   api("/api/messages/me").then(async (d) => {
     if (d.user) {
-      await enterMessages(d.user, d.progress);
+      await enterMessages(d.user, d.progress, { inbox: d.inbox || null });
       if (joinCode) { try { await joinByCode(joinCode); } catch (e) { toast(e.message); } }
     } else {
       /* Session ended: keep scoped progress locked, show sign-in only. */
