@@ -2354,31 +2354,88 @@ function extractReader(html, baseUrl) {
   const body = clean
     .replace(/<(header|footer|nav|aside|form|button|select|textarea)[\s\S]*?<\/\1>/gi, " ");
   const main = (body.match(/<(?:article|main)[^>]*>([\s\S]*?)<\/(?:article|main)>/i) || [])[1] || body;
+  /* identity: favicon + theme + byline so Preview depicts the real site */
+  const iconHref = (() => {
+    const tags = [...clean.matchAll(/<link[^>]+rel=["'][^"']*(?:apple-touch-icon|icon)[^"']*["'][^>]*>/gi)]
+      .map((m) => m[0]);
+    const hrefs = tags.map((t) => (t.match(/href=["']([^"']+)["']/i) || [])[1]).filter(Boolean);
+    const best = hrefs.find((h) => /apple-touch|192|180|144|96/.test(h)) || hrefs[0] || "/favicon.ico";
+    try { const u = new URL(decodeHtml(best), baseUrl);
+      return /^https?:$/.test(u.protocol) ? u.toString() : ""; } catch { return ""; }
+  })();
+  const themeColor = metaContent(clean, ["theme-color"]);
+  const author = metaContent(clean, ["author", "article:author", "twitter:creator"]);
+  const published = metaContent(clean, ["article:published_time", "datePublished", "og:updated_time"]);
+  const absUrl = (raw) => { try { const u = new URL(decodeHtml(String(raw || "")), baseUrl);
+    return /^https?:$/.test(u.protocol) ? u.toString() : ""; } catch { return ""; } };
+  const imgSrc = (tag) => {
+    const srcset = (tag.match(/srcset=["']([^"']+)["']/i) || [])[1];
+    if (srcset) {
+      const parts = srcset.split(",").map((x) => x.trim().split(/\s+/))
+        .filter((x) => x[0]).sort((a, b) => (parseInt(b[1]) || 0) - (parseInt(a[1]) || 0));
+      if (parts[0]) return absUrl(parts[0][0]);
+    }
+    return absUrl((tag.match(/(?:data-src|data-lazy-src|src)=["']([^"']+)["']/i) || [])[1] || "");
+  };
+  const segmentsOf = (inner) => {
+    const segs = [];
+    const re = /<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let last = 0, m;
+    const pushText = (raw) => { const t = stripTags(raw); if (t) segs.push({ text: t }); };
+    while ((m = re.exec(inner))) {
+      pushText(inner.slice(last, m.index));
+      const href = absUrl(m[1]), text = stripTags(m[2]);
+      if (text) segs.push(href ? { text, href } : { text });
+      last = m.index + m[0].length;
+    }
+    pushText(inner.slice(last));
+    return segs.slice(0, 24);
+  };
   const blocks = [];
   const seenText = new Set([title.toLowerCase(), description.toLowerCase()].filter(Boolean));
-  for (const m of main.matchAll(/<(h1|h2|h3|p|li|blockquote)[^>]*>([\s\S]*?)<\/\1>/gi)) {
-    const kind = m[1].toLowerCase();
-    const text = stripTags(m[2]);
-    if (text.length < (kind.startsWith("h") ? 3 : kind === "li" ? 60 : 40)) continue;
+  const seenImg = new Set(heroImage ? [heroImage] : []);
+  const images = [];
+  const tokenRe = /<(h1|h2|h3|h4|p|li|blockquote|pre|figure)[^>]*>([\s\S]*?)<\/\1>|<img[^>]+>/gi;
+  for (const m of main.matchAll(tokenRe)) {
+    if (blocks.length >= 80) break;
+    if (!m[1]) {
+      const src = imgSrc(m[0]);
+      if (!src || seenImg.has(src)) continue;
+      if (/(sprite|pixel|tracking|badge|button|spacer|1x1)/i.test(src)) continue;
+      const alt = decodeHtml((m[0].match(/alt=["']([^"']*)["']/i) || [])[1] || "");
+      seenImg.add(src);
+      const img = { src, alt: clip(alt, 160) };
+      if (images.length < 12) images.push(img);
+      blocks.push({ kind: "image", ...img });
+      continue;
+    }
+    const kind = m[1].toLowerCase(), inner = m[2] || "";
+    if (kind === "figure") {
+      const imgTag = (inner.match(/<img[^>]+>/i) || [])[0] || "";
+      const src = imgTag && imgSrc(imgTag);
+      const cap = stripTags((inner.match(/<figcaption[^>]*>([\s\S]*?)<\/figcaption>/i) || [])[1] || "");
+      if (src && !seenImg.has(src)) {
+        seenImg.add(src);
+        const alt = decodeHtml((imgTag.match(/alt=["']([^"']*)["']/i) || [])[1] || "");
+        const img = { src, alt: clip(alt, 160), caption: clip(cap, 240) };
+        if (images.length < 12) images.push(img);
+        blocks.push({ kind: "image", ...img });
+      } else if (cap && cap.length >= 12) blocks.push({ kind: "p", text: clip(cap, 400) });
+      continue;
+    }
+    if (kind === "pre") {
+      const text = decodeHtml(inner.replace(/<[^>]+>/g, "")).trim();
+      if (text.length >= 8) blocks.push({ kind: "pre", text: clip(text, 2000) });
+      continue;
+    }
+    const text = stripTags(inner);
+    if (text.length < (kind.startsWith("h") ? 3 : kind === "li" ? 24 : 40)) continue;
     if (READER_SPAM.test(text)) continue;
     if (/^(cookie|we use cookies|accept all|subscribe to|sign in to|log in to|enable javascript|please enable|advertisement)\b/i.test(text)) continue;
     const key = text.toLowerCase();
     if (seenText.has(key)) continue;
     seenText.add(key);
-    blocks.push({ kind, text: clip(text, 1200) });
-    if (blocks.length >= 60) break;
-  }
-  const images = [];
-  for (const m of main.matchAll(/<img[^>]+src=["']([^"']+)["'][^>]*>/gi)) {
-    try {
-      const src = new URL(decodeHtml(m[1]), baseUrl);
-      if (!/^https?:$/.test(src.protocol)) continue;
-      if (src.toString() === heroImage) continue;
-      if (/(sprite|icon|logo|pixel|tracking|avatar|badge|button)/i.test(src.pathname)) continue;
-      const alt = decodeHtml((m[0].match(/alt=["']([^"']*)["']/i) || [])[1] || "");
-      if (!images.some((i) => i.src === src.toString())) images.push({ src: src.toString(), alt: clip(alt, 160) });
-      if (images.length >= 8) break;
-    } catch {}
+    blocks.push({ kind, text: clip(text, 1200), segments: segmentsOf(inner) });
   }
   const links = [];
   for (const m of main.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
@@ -2395,7 +2452,7 @@ function extractReader(html, baseUrl) {
       if (links.length >= 12) break;
     } catch {}
   }
-  return { title, description, siteName, heroImage, videoEmbed, blocks, images, links };
+  return { title, description, siteName, heroImage, favicon: iconHref, themeColor, author, published, videoEmbed, blocks, images, links };
 }
 const readerInflight = new Map();
 /* Tokenised / signed / credential-bearing URLs are never reader-cached
@@ -4449,7 +4506,7 @@ function serveFile(res, file, req) {
 function serve404(res, req) {
   headers(res, "text/html; charset=utf-8", { status: 404, cache: "no-store" });
   if (req && req.method === "HEAD") return res.end();
-  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found — Nexus</title><link rel="icon" type="image/png" sizes="96x96" href="/favicon.png?v=20261230-favicon2"><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#202124;color:#e8eaed;font-family:system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}a{color:#8ab4f8}h1{font-size:64px;margin:0}p{color:#bdc1c6}</style></head><body><main><h1>404</h1><p>That page is not in Nexus.</p><p><a href="/">← Back to Nexus search</a> · <a href="/why">Why Nexus</a></p></main></body></html>`);
+  res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found — Nexus</title><link rel="icon" type="image/png" sizes="96x96" href="/favicon.png?v=20261230-favicon2"><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#10182e;color:#eef2ff;font-family:system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}a{color:#a5b4fc}h1{font-size:64px;margin:0}p{color:#b9c4e4}</style></head><body><main><h1>404</h1><p>That page is not in Nexus.</p><p><a href="/">← Back to Nexus search</a> · <a href="/why">Why Nexus</a></p></main></body></html>`);
 }
 /* Optional custom promo video: drop public/promo.mp4 in and it serves with
    range support; absent = clean 404 and the page shows animated reels. */
@@ -4533,7 +4590,7 @@ const server = http.createServer(async (req, res) => {
       headers(res, "application/opensearchdescription+xml; charset=utf-8", { cache: "no-cache", headers: { "Content-Length": Buffer.byteLength(xml) } });
       return res.end(req.method === "HEAD" ? undefined : xml);
     }
-    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/games-hub.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js", "/fox-assistant.js", "/fun-restored.js", "/fun-restored.css", "/clean-home.css", "/clean-home.js", "/widget-apps.css", "/widget-apps.js", "/app-windows.css", "/app-windows.js", "/earth.css", "/earth.js", "/ai-app.css", "/ai-app.js", "/messages.css", "/messages.js", "/pwa.js", "/cursor-fx.js", "/nexus-apps.js", "/nexus-apps.css"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
+    if (["/styles.css", "/app.js", "/tools.js", "/tools.css", "/game.js", "/games-hub.js", "/mega.css", "/mega-core.js", "/mega-search.js", "/mega-ai.js", "/mega-apps.js", "/mega-fun.js", "/ultra.css", "/ultra.js", "/galaxy.css", "/galaxy.js", "/city.css", "/city.js", "/facility.css", "/facility.js", "/president.js", "/edge.css", "/edge.js", "/chameleon.css", "/chameleon.js", "/thoughtmap.css", "/thoughtmap.js", "/quantum.css", "/quantum.js", "/quantum-1.js", "/quantum-2.js", "/quantum-3.js", "/quantum-his1.js", "/quantum-his2.js", "/quantum-his3.js", "/quantum-e1.js", "/quantum-e2.js", "/quantum-e3.js", "/quantum-e4.js", "/quantum-e5.js", "/quantum-e6.js", "/quantum-m1.js", "/quantum-m2.js", "/quantum-m3.js", "/quantum-m4.js", "/quantum-s1.js", "/quantum-s2.js", "/quantum-s3.js", "/quantum-s4.js", "/quantum-s5.js", "/quantum-s6.js", "/quantum-s7.js", "/quantum-s8.js", "/quantum-s9.js", "/secrets.css", "/secrets.js", "/launch.js", "/launch.css", "/promo.js", "/promo.css", "/embed.js", "/fox-assistant.js", "/fun-restored.js", "/fun-restored.css", "/clean-home.css", "/clean-home.js", "/widget-apps.css", "/widget-apps.js", "/app-windows.css", "/app-windows.js", "/earth.css", "/earth.js", "/ai-app.css", "/ai-app.js", "/messages.css", "/messages.js", "/pwa.js", "/holiday-theme.js", "/nexus-apps.js", "/nexus-apps.css", "/nexus-pro-productivity.js", "/nexus-pro-media.js", "/nexus-pro-business.js", "/nexus-agent-app.js", "/nexus-throttle.js", "/responsive.css", "/tryit.js", "/nexus-identity.css"].includes(p)) return serveFile(res, path.join(PUBLIC, p.slice(1)), req);
     if (/^\/flagship(-[a-z]+)?\.(js|css)$/.test(p) || /^\/playground(-[a-z]+)?\.(js|css)$/.test(p)
         || /^\/(reality\/)?reality(-[a-z]+)?\.(js|css)$/.test(p) || /^\/store\.(js|css)$/.test(p)
         || p === "/quantum-flagship.js" || p === "/quantum-reality.js" || p === "/quantum-facility.js" || p === "/quantum-stocks.js" || p === "/quantum-search.js" || p === "/quantum-story.js" || p === "/tilt.js" || p === "/tilt.css")
@@ -5034,13 +5091,40 @@ const server = http.createServer(async (req, res) => {
           if (!hit) return json(res, 404, { error: "City not found." });
           lat = hit.latitude; lon = hit.longitude; place = [hit.name, hit.admin1, hit.country].filter(Boolean).join(", ");
         }
-        const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=5`, { signal: AbortSignal.timeout(12000) })).json();
-        if (!w.error && w.current) return json(res, 200, { place: place || `${lat},${lon}`, current: w.current, daily: w.daily });
+        const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max&timezone=auto&forecast_days=7`, { signal: AbortSignal.timeout(12000) })).json();
+        if (!w.error && w.current) {
+          const WCODE = {0:"Clear sky",1:"Mainly clear",2:"Partly cloudy",3:"Overcast",45:"Fog",48:"Fog",51:"Light drizzle",53:"Drizzle",55:"Drizzle",61:"Light rain",63:"Rain",65:"Heavy rain",71:"Light snow",73:"Snow",75:"Heavy snow",80:"Rain showers",81:"Rain showers",82:"Violent showers",95:"Thunderstorm",96:"Thunderstorm with hail",99:"Thunderstorm with hail"};
+          const toF = (c) => c == null || !Number.isFinite(Number(c)) ? null : Number(c) * 9 / 5 + 32;
+          const nowIdx = Math.max(0, (w.hourly?.time || []).findIndex((t) => t >= (w.current.time || "")));
+          return json(res, 200, {
+            place: place || `${lat},${lon}`, current: w.current, daily: w.daily,
+            temp: toF(w.current.temperature_2m), feelsLike: toF(w.current.apparent_temperature),
+            condition: WCODE[w.current.weather_code] || "Weather",
+            humidity: w.current.relative_humidity_2m,
+            wind: w.current.wind_speed_10m != null ? Math.round(w.current.wind_speed_10m * 0.621) + " mph" : null,
+            uv: w.daily?.uv_index_max?.[0] != null ? Math.round(w.daily.uv_index_max[0]) : null,
+            hourly: (w.hourly?.time || []).slice(nowIdx, nowIdx + 12).map((t, i) => ({
+              time: String(t).slice(11, 16), temp: toF(w.hourly.temperature_2m[nowIdx + i]),
+              condition: WCODE[w.hourly.weather_code[nowIdx + i]] || "", precip: w.hourly.precipitation_probability?.[nowIdx + i]
+            })),
+            dailyList: (w.daily?.time || []).map((t, i) => ({
+              date: t, condition: WCODE[w.daily.weather_code?.[i]] || "",
+              high: toF(w.daily.temperature_2m_max[i]), low: toF(w.daily.temperature_2m_min[i]),
+              precip: w.daily.precipitation_probability_max?.[i]
+            }))
+          });
+        }
         const t = await (await fetch(`https://wttr.in/${encodeURIComponent(place || lat + "," + lon)}?format=j1`, { signal: AbortSignal.timeout(12000), headers: { "User-Agent": "Nexus/2.0" } })).json();
         const cur = t.current_condition?.[0];
         if (!cur) return json(res, 502, { error: "Weather service limit reached. Try again later." });
         const area = t.nearest_area?.[0];
         return json(res, 200, {
+          temp: Number(cur.temp_F), feelsLike: Number(cur.FeelsLikeF),
+          condition: cur.weatherDesc?.[0]?.value || "Weather", humidity: Number(cur.humidity),
+          wind: cur.windspeedMiles ? cur.windspeedMiles + " mph" : null, hourly: [],
+          dailyList: (t.weather || []).map((d) => ({ date: d.date, condition: d.hourly?.[4]?.weatherDesc?.[0]?.value || "",
+            high: Number(d.maxtempF), low: Number(d.mintempF),
+            precip: Math.max(...(d.hourly || []).map((h) => Number(h.chanceofrain) || 0), 0) })),
           place: area ? [area.areaName?.[0]?.value, area.region?.[0]?.value, area.country?.[0]?.value].filter(Boolean).join(", ") : place,
           current: { temperature_2m: Number(cur.temp_C), relative_humidity_2m: Number(cur.humidity), weather_code: 0, wind_speed_10m: Number(cur.windspeedKmph) },
           daily: {
