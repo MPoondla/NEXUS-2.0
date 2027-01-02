@@ -131,6 +131,8 @@
       if (o.intelligence) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), intelligence: o.intelligence, models: o.models };
       if (o.notice) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), notice: o.notice };
       if (o.fallbackFrom) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), fallbackFrom: o.fallbackFrom };
+      if (o.fallbackCode) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), fallbackCode: o.fallbackCode };
+      if (o.fallbackNotice) window.__nexusAiMeta = { ...(window.__nexusAiMeta || {}), fallbackNotice: o.fallbackNotice };
       const tok = extract(o);
       if (tok) { acc += tok; if (onToken) onToken(tok, acc); }
     };
@@ -146,6 +148,7 @@
   }
   async function streamChat({ messages, persona, model, signal, onToken }) {
     const local = localAi();
+    const agentMode = model === "nexus-agent";
     const selectedModel = /^(gemini|openai|muse|groq):.+/.test(String(model || "")) ? String(model) : "";
     if (local.enabled && !selectedModel) {
       const base = String(local.url || "http://localhost:11434").replace(/\/+$/, "");
@@ -176,9 +179,10 @@
     const res = await fetch("/api/ai", {
       method: "POST", headers: { "Content-Type": "application/json" }, signal,
       body: JSON.stringify({ messages, persona, ...(selectedModel ? { model: selectedModel } : {}),
+        ...(agentMode ? { instructions: "Nexus Agent mode: act as an agent. Start with a short numbered plan, work through the steps in order, show file/code changes as clear diffs or snippets, ask approval before destructive changes, and end with a checklist (done / needs approval / left for user). Never claim you controlled the user's PC or accounts." } : {}),
         live_search: (() => { try { return localStorage.getItem("nexus2-live-search") === "1"; } catch { return false; } })(),
         memory: Mega.incognito ? [] : memoryFacts(),
-        intelligence: (() => { try { return localStorage.getItem("nexus2-intelligence") || "auto"; } catch { return "auto"; } })() }),
+        intelligence: agentMode ? "super" : (() => { try { return localStorage.getItem("nexus2-intelligence") || "auto"; } catch { return "auto"; } })() }),
     });
     if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || `AI failed (HTTP ${res.status}).`); }
     return readNdjson(res, (o) => o.content || "", onToken);
@@ -244,11 +248,24 @@
   if (REVEAL_CPS[prefs.reveal]) revealSel.value = prefs.reveal;
   const paintRate = () => { q("#megaAiTtsRateVal", bar).textContent = clampRate(ttsRateEl.value).toFixed(2) + "×"; };
   paintRate();
-  const validModel = (v) => /^(gemini|openai|muse|groq):.+/.test(String(v || "")) ? String(v) : "";
+  const AGENT_MODEL = "nexus-agent";
+  const validModel = (v) => v === AGENT_MODEL || /^(gemini|openai|muse|groq):.+/.test(String(v || "")) ? String(v) : "";
+  const PROVIDER_LABELS = { gemini: "Gemini", openai: "OpenAI", muse: "Muse", groq: "Groq" };
+  const modelLabel = (v) => !v ? "Default" : v === AGENT_MODEL ? "Nexus Agent"
+    : `${PROVIDER_LABELS[v.slice(0, v.indexOf(":"))] || v.slice(0, v.indexOf(":"))} · ${v.slice(v.indexOf(":") + 1)}`;
   let savedModel = validModel(prefs.model);
+  /* Saving unrelated prefs must never wipe the saved model while the
+     catalog is still loading or this is a guest session. Only an explicit
+     picker change (which sets savedModel first) rewrites it. */
   const savePrefs = () => Mega.setStore("nexus2-ai-prefs",
-    { persona: personaSel.value, model: validModel(modelSel.value), ttsRate: clampRate(ttsRateEl.value), reveal: revealSel.value });
-  savePrefs();
+    { persona: personaSel.value, model: validModel(modelSel.value) || savedModel, ttsRate: clampRate(ttsRateEl.value), reveal: revealSel.value });
+  if (savedModel && ![...modelSel.options].some((o) => o.value === savedModel)) {
+    const opt = document.createElement("option");
+    opt.value = savedModel; opt.textContent = modelLabel(savedModel);
+    modelSel.appendChild(opt);
+  }
+  if (savedModel) modelSel.value = savedModel;
+  modelStatus.textContent = "AI: " + modelLabel(savedModel) + " · loading models from your API keys…";
 
   /* Dynamic model catalog: /api/ai/models returns Default only for guests;
      signed-in users get every accessible Gemini/OpenAI/Muse model (non-chat ones
@@ -258,20 +275,34 @@
   function renderModelCatalog(data) {
     const groups = Array.isArray(data?.groups) ? data.groups : [];
     modelSel.innerHTML = "";
+    const agentGroup = document.createElement("optgroup");
+    agentGroup.label = "Nexus Agent — agent mode";
+    const agentOpt = document.createElement("option");
+    agentOpt.value = AGENT_MODEL;
+    agentOpt.textContent = data?.canSelect
+      ? "Nexus Agent — plan · steps · tools · files"
+      : "Nexus Agent — guest limited (plan · steps)";
+    agentGroup.appendChild(agentOpt);
+    let agentInserted = false;
     for (const group of groups) {
       const models = Array.isArray(group.models) ? group.models : [];
       if (group.id === "default") {
         const opt = document.createElement("option");
         opt.value = "";
-        opt.textContent = models[0]?.label || "Default — Nexus AI auto";
+        opt.textContent = "Default — Nexus AI auto";
         modelSel.appendChild(opt);
+        if (!agentInserted) { modelSel.appendChild(agentGroup); agentInserted = true; }
         continue;
       }
       const og = document.createElement("optgroup");
       const chatCount = models.filter((m) => m.chat).length;
-      og.label = models.length
-        ? `${group.label} — ${chatCount} chat / ${models.length} total`
-        : `${group.label} — unavailable`;
+      og.label = !group.configured
+        ? `${group.label} — not configured (add API key in Render)`
+        : models.length
+          ? `${group.label} — ${chatCount} chat / ${models.length} total · key added ✓` +
+            (data?.canSelect ? "" : " · sign in to pick") +
+            (group.error ? " · list issue, tap ↻ Models" : "")
+          : `${group.label} — key added, no models returned · tap ↻ Models`;
       if (!models.length) {
         const opt = document.createElement("option");
         opt.value = ""; opt.disabled = true;
@@ -282,29 +313,33 @@
         const opt = document.createElement("option");
         opt.value = m.id;
         opt.textContent = m.label || m.id;
-        opt.disabled = !m.chat;
-        if (!m.chat) opt.title = "Visible from your key, but not a chat model in Nexus";
+        opt.disabled = !m.chat || !data?.canSelect;
+        opt.title = !m.chat ? (m.disabledReason || "From your key, but not a chat model in Nexus")
+          : m.agent ? "Google managed agent — runs through the Interactions API"
+          : !data?.canSelect ? "From the owner's Render API key — sign in to pick this model"
+          : modelLabel(m.id);
         og.appendChild(opt);
       }
       modelSel.appendChild(og);
     }
+    if (!agentInserted) modelSel.insertBefore(agentGroup, modelSel.firstChild ? modelSel.firstChild.nextSibling : null);
     if (!modelSel.options.length) {
       const opt = document.createElement("option");
       opt.value = ""; opt.textContent = "Default — Nexus AI auto";
       modelSel.appendChild(opt);
     }
-    const wanted = validModel(modelSel.value) || savedModel;
-    const available = [...modelSel.options].some((o) => o.value === wanted && !o.disabled);
-    modelSel.value = available ? wanted : "";
-    savedModel = modelSel.value;
-    modelSel.disabled = !data?.canSelect;
-    const counts = Object.fromEntries(groups.filter((g) => g.id !== "default")
-      .map((g) => [g.id, `${g.label} ${(g.models || []).filter((m) => m.chat).length}/${(g.models || []).length}`]));
-    modelStatus.textContent = data?.canSelect
-      ? [counts.gemini, counts.openai, counts.muse, counts.groq].filter(Boolean).join(" · ") +
-        (modelSel.value ? ` · Using ${modelSel.value}` : " · Using Default")
-      : "Guest: Default only — sign in to choose models";
-    savePrefs();
+    /* Restore saved choice if selectable; guest/unavailable falls back to
+       Default for sending without wiping the saved preference. */
+    const available = [...modelSel.options].some((o) => o.value === savedModel && !o.disabled);
+    modelSel.value = available ? savedModel : "";
+    modelSel.disabled = false; /* guests can open it: Default + Agent work, provider models show disabled */
+    const counts = groups.filter((g) => g.id !== "default")
+      .map((g) => g.configured
+        ? `${g.label} ${(g.models || []).filter((m) => m.chat).length}/${(g.models || []).length}`
+        : `${g.label} not configured`).join(" · ");
+    modelStatus.textContent = "AI: " + modelLabel(modelSel.value) +
+      (data?.canSelect ? "" : " · sign in to pick GPT / Gemini / Muse / Groq") +
+      (counts ? " · " + counts : "");
   }
   async function loadModelCatalog(force = false) {
     if (modelCatalogLoading) return modelCatalogLoading;
@@ -317,11 +352,13 @@
         if (!res.ok) throw new Error(data.error || `Model list failed (HTTP ${res.status})`);
         modelCatalogAt = Date.now();
         renderModelCatalog(data);
+        if (force) Mega.toast(`Models refreshed from your API keys: ${data.counts?.chat ?? "?"} chat / ${data.counts?.total ?? "?"} total`);
         return data;
       } catch (e) {
         renderModelCatalog({ canSelect: false, groups: [{ id: "default", label: "Default",
           models: [{ id: "", label: "Default — Nexus AI auto", chat: true }] }] });
-        modelStatus.textContent = "Models unavailable — using Default. " + (e.message || "");
+        modelStatus.textContent = "AI: " + modelLabel(modelSel.value) +
+          " · model list unavailable — tap ↻ Models. " + (e.message || "");
         return null;
       } finally { modelCatalogLoading = null; }
     })();
@@ -330,8 +367,9 @@
   modelSel.onchange = () => {
     savedModel = validModel(modelSel.value);
     savePrefs();
-    modelStatus.textContent = savedModel ? `Using ${savedModel}` : "Using Default — Nexus AI auto";
-    Mega.toast(savedModel ? `Nexus AI model: ${savedModel}` : "Nexus AI model: Default");
+    modelStatus.textContent = "AI: " + modelLabel(savedModel) + " — applies to your next message";
+    Mega.toast(savedModel === AGENT_MODEL ? "Nexus Agent mode on — plan · steps · tools · files"
+      : `AI changed: ${modelLabel(savedModel)} — applies to your next message`);
   };
   q("#megaAiModelsRefresh", bar).onclick = () => loadModelCatalog(true);
   modelSel.addEventListener("focus", () => {
@@ -557,8 +595,18 @@
         out.innerHTML = renderMd(reveal.acc);
         history.push({ role: "assistant", content: reveal.acc });
         const meta = window.__nexusAiMeta || {};
-        const metaLabel = [meta.intelligence && meta.intelligence !== "normal" ? (meta.intelligence === "super" ? "Super Intelligence" : "Mega Intelligence") + (meta.models?.length ? ` (${meta.models.length} models)` : "") : "",
-          meta.model ? "" + meta.model : "",
+        /* Repair a saved selection Google will not run for chat —
+           except Antigravity, which stays in the picker and stays
+           selected; its fallback is labelled, never silent. */
+        if (meta.fallbackFrom && meta.fallbackCode === "model_unavailable" &&
+            !/antigravity/i.test(meta.fallbackFrom) && savedModel === meta.fallbackFrom) {
+          savedModel = ""; modelSel.value = ""; savePrefs();
+          modelStatus.textContent = "AI: Default";
+        }
+        const metaLabel = [meta.notice || meta.fallbackNotice ||
+            (meta.fallbackFrom ? "That model could not answer, so Nexus AI used Default." : ""),
+          meta.intelligence && meta.intelligence !== "normal" ? (meta.intelligence === "super" ? "Super Intelligence" : "Mega Intelligence") + (meta.models?.length ? ` (${meta.models.length} models)` : "") : "",
+          meta.model ? (/^(gemini|openai|muse|groq):/.test(meta.model) ? modelLabel(meta.model) : meta.model) : "",
           meta.sources?.length ? "" + meta.sources.map((x) => x.domain).filter(Boolean).slice(0, 4).join(", ") : ""]
           .filter(Boolean).join(" · ");
         statsLine(out, reveal.acc, streamMs || performance.now() - t0,

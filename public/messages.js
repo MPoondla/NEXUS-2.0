@@ -17,6 +17,7 @@
   let me = null, peer = null, blocked = false, authMode = "login";
   let activeGroup = null, groupList = [];
   let conversations = [], messages = [], events = null, pollTimer = null;
+  let webUsers = [], webUsersLoadedAt = 0, webUsersPromise = null;
   let socket = null, wsReconnectTimer = null, wsBackoffMs = 1000, realtimeOn = false;
   const signalAcks = new Map(); // ackId -> {resolve, timer}
   let lastPoll = Date.now(), lastSignal = Date.now(), typingTimer = null, peerTypingTimer = null;
@@ -101,6 +102,99 @@
   const CACHE_PREFIX = "nexus2-messages-cache-v2:";
   const LAST_SCOPE_KEY = "nexus2-messages-last-scope";
   const convKeyOf = (type, ref) => type === "group" ? "g:" + ref : "u:" + String(ref || "").toLowerCase();
+  /* ---- View web users toggle ----
+     On: Users list = people on the Nexus website right now (presence
+     heartbeat from any Nexus page, findable accounts only) + people
+     in the chat list + username search. Off: web users are hidden
+     completely (no Users list, no 1:1 people in the chat list, no
+     username search results); group chats stay. Persisted in account
+     settings (server), in account-scoped progress, and locally, so it
+     survives reloads, the installed app, and a free-host reset. */
+  function viewWebUsersOn() {
+    if (progress?.settings?.viewWebUsers !== undefined)
+      return progress.settings.viewWebUsers !== false;
+    if (me && me.viewWebUsers !== undefined) return me.viewWebUsers !== false;
+    try { return localStorage.getItem("nexus2-messages-view-web-users") !== "off"; }
+    catch { return true; }
+  }
+  function applyViewWebUsers() {
+    const on = viewWebUsersOn();
+    for (const sel of ["#nxmsgViewWebUsersToggle", "#nxmsgViewWebUsersToggleMain"]) {
+      const el = $(sel); if (el) el.checked = on;
+    }
+    const state = $("#nxmsgWebUsersState");
+    if (state) state.textContent = on ? "Showing people on Nexus now" : "Users list is off — web users hidden";
+    const wrap = $("#nxmsgWebUsersWrap");
+    if (wrap) wrap.hidden = !on || !me || !!me.guest;
+    const searchWrap = $("#nxmsgSearchWrap");
+    if (searchWrap) searchWrap.hidden = !on;
+    if (!on) els.results.innerHTML = "";
+    renderWebUsers();
+    renderConversations();
+  }
+  async function setViewWebUsers(on) {
+    on = !!on;
+    if (me) me.viewWebUsers = on;
+    if (progress) progress.settings.viewWebUsers = on;
+    try { localStorage.setItem("nexus2-messages-view-web-users", on ? "on" : "off"); } catch {}
+    if (!on) webUsers = [];
+    applyViewWebUsers();
+    persistProgress();
+    toast(on ? "View web users on — people on Nexus now shown" : "View web users off — web users hidden");
+    if (on) loadWebUsers(true).catch(() => {});
+    if (!me || me.guest || offlineCachedMode) return;
+    try {
+      const d = await api("/api/messages/settings", { viewWebUsers: on });
+      if (d.user) me = d.user;
+      applyViewWebUsers();
+    } catch { /* saved on this device + in progress; syncs next sign-in */ }
+  }
+  function renderWebUsers() {
+    const box = $("#nxmsgWebUsers"); if (!box) return;
+    const wrap = $("#nxmsgWebUsersWrap");
+    const show = viewWebUsersOn() && me && !me.guest;
+    if (wrap) wrap.hidden = !show;
+    const heading = $("#nxmsgWebUsersHeading");
+    if (!show) { box.innerHTML = ""; if (heading) heading.textContent = "Users — on Nexus now"; return; }
+    /* Everyone currently on the website shows here, even if you
+       already have a conversation with them (e.g. monkey is on Nexus
+       -> "Users" shows monkey). Tap to text. */
+    const list = webUsers.filter((u) => u.username !== me.username);
+    if (heading) heading.textContent = "Users — on Nexus now" + (list.length ? " (" + list.length + ")" : "");
+    box.innerHTML = list.length ? "" :
+      '<p class="nxmsg-note">No one else is on Nexus right now. When someone signed in to Nexus Messages opens the website, they appear here.</p>';
+    for (const u of list) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "nxmsg-result";
+      b.innerHTML = `<span class="nxmsg-avatar">${esc(initial(u))}</span>
+        <span class="nxmsg-conv-meta"><strong>${esc(u.displayName || u.username)}</strong>
+        <small>@${esc(u.username)} · on Nexus now</small></span>
+        <span class="nxmsg-dot on" title="On Nexus now"></span>`;
+      b.addEventListener("click", () => openConversation(u.username));
+      box.appendChild(b);
+    }
+  }
+  function loadWebUsers(force = false) {
+    if (!me || me.guest || !viewWebUsersOn()) { webUsers = []; renderWebUsers(); return Promise.resolve(); }
+    if (webUsersPromise) return webUsersPromise;
+    if (!force && Date.now() - webUsersLoadedAt < 10000) return Promise.resolve();
+    webUsersPromise = (async () => {
+      try {
+        const d = await api("/api/messages/web-users");
+        webUsersLoadedAt = Date.now();
+        if (d.viewWebUsers === false) {
+          /* Turned off on another device/session: follow the account. */
+          if (me) me.viewWebUsers = false;
+          if (progress) { progress.settings.viewWebUsers = false; persistProgress(); }
+          webUsers = []; applyViewWebUsers(); return;
+        }
+        webUsers = Array.isArray(d.users) ? d.users : [];
+        renderWebUsers();
+      } catch { /* keep last list; offline/host waking */ }
+      finally { webUsersPromise = null; }
+    })();
+    return webUsersPromise;
+  }
   function currentConvKey() {
     return activeGroup ? convKeyOf("group", activeGroup.id)
       : peer ? convKeyOf("dm", peer.username) : "";
@@ -481,7 +575,7 @@
   }
   function clearPrivateUi() {
     peer = null; activeGroup = null; blocked = false;
-    conversations = []; groupList = []; messages = []; replyToMsg = null;
+    conversations = []; groupList = []; messages = []; replyToMsg = null; webUsers = [];
     els.input.value = ""; els.search.value = ""; els.results.innerHTML = "";
     els.convs.innerHTML = ""; els.messages.innerHTML = "";
     els.thread.hidden = true; els.empty.hidden = false;
@@ -510,6 +604,13 @@
     me = user; offlineCachedMode = !!opts.offlineCached;
     loadProgressFor(user);
     if (serverProgress) mergeProgressClient(serverProgress);
+    if (progress && progress.settings.viewWebUsers === undefined && me.viewWebUsers !== undefined)
+      progress.settings.viewWebUsers = me.viewWebUsers !== false;
+    else if (progress && me && !me.guest && !offlineCachedMode &&
+        progress.settings.viewWebUsers !== undefined &&
+        (progress.settings.viewWebUsers !== false) !== (me.viewWebUsers !== false))
+      api("/api/messages/settings", { viewWebUsers: progress.settings.viewWebUsers !== false })
+        .then((d) => { if (d.user) me = d.user; }).catch(() => {});
     applyProgressToUi();
     const target = opts.target || safeMessagesTarget();
     try { history.replaceState(null, "", target); } catch {}
@@ -655,7 +756,7 @@
   function vaultSnapshot() {
     return { version: 1, savedAt: Date.now(),
       account: { username: me.username, displayName: me.displayName || me.username,
-        discoverable: me.discoverable !== false },
+        discoverable: me.discoverable !== false, viewWebUsers: viewWebUsersOn() },
       progress: progress ? { ...progress } : null,
       cache: progressCache || null,
       inbox: { conversations, groups: groupList } };
@@ -715,7 +816,8 @@
     btn.textContent = "Restoring your account from this device…";
     const data = await api("/api/messages/register", { username,
       displayName: snap.account.displayName || username, password: pw,
-      discoverable: snap.account.discoverable !== false });
+      discoverable: snap.account.discoverable !== false,
+      viewWebUsers: snap.account.viewWebUsers !== false });
     const user = data.user;
     const inbox = seedRestoredLocal(user, snap);
     await enterMessages(user, null, { inbox });
@@ -880,6 +982,8 @@
       groupList = progressCache?.groups || groupList;
       renderConversations();
     }
+    applyViewWebUsers();
+    if (viewWebUsersOn()) loadWebUsers().catch(() => {});
     startRealtime(); warmCallSetup();
     const refresh = loadConversations(); // background refresh, deduped
     const target = opts.target || safeMessagesTarget();
@@ -905,6 +1009,7 @@
       try {
         const d = await api("/api/messages/conversations");
         applyInbox(d);
+        loadWebUsers().catch(() => {});
       } catch (err) {
         if (/sign in/i.test(err.message) && !offlineCachedMode &&
             !conversations.length && !groupList.length) { showAuth(); return; }
@@ -917,8 +1022,11 @@
     return inboxLoadPromise;
   }
   function renderConversations() {
-    els.convs.innerHTML = (conversations.length || groupList.length) ? "" :
-      '<p class="nxmsg-note">No conversations yet. Search a Nexus username, or create a group chat.</p>';
+    const showPeople = viewWebUsersOn();
+    els.convs.innerHTML = ((showPeople && conversations.length) || groupList.length) ? "" :
+      (showPeople
+        ? '<p class="nxmsg-note">No conversations yet. Search a Nexus username, or create a group chat.</p>'
+        : '<p class="nxmsg-note">Web users are hidden. Turn on “View web users” above to see people. Group chats still show here.</p>');
     const pinRank = (key) => { const i = (progress?.pins || []).indexOf(key);
       return i < 0 ? 9999 : i; };
     const draftNote = (key) => progress?.drafts?.[key]?.text
@@ -927,7 +1035,7 @@
       ? "🕐 " + queuedFor(key).length + " unsent saved" : "";
     const sortedGroups = [...groupList].sort((a, b) =>
       pinRank(convKeyOf("group", a.group.id)) - pinRank(convKeyOf("group", b.group.id)));
-    const sortedConvs = [...conversations].sort((a, b) =>
+    const sortedConvs = (showPeople ? [...conversations] : []).sort((a, b) =>
       pinRank(convKeyOf("dm", a.user.username)) - pinRank(convKeyOf("dm", b.user.username)));
     for (const c of sortedGroups) {
       const key = convKeyOf("group", c.group.id);
@@ -958,12 +1066,14 @@
       b.addEventListener("click", () => openConversation(c.user.username));
       els.convs.appendChild(b);
     }
+    renderWebUsers();
     const unreadTotal = conversations.reduce((n, c) => n + (c.unread || 0), 0) +
       groupList.reduce((n, c) => n + (c.unread || 0), 0);
     document.title = (unreadTotal ? "(" + unreadTotal + ") " : "") + "Nexus Messages";
   }
   let searchSeq = 0;
   els.search.addEventListener("input", () => {
+    if (!viewWebUsersOn()) { els.results.innerHTML = ""; return; }
     const q = els.search.value.trim();
     const seq = ++searchSeq;
     if (q.length < 2) { els.results.innerHTML = ""; return; }
@@ -2907,10 +3017,13 @@
       progress?.settings?.typingPreview === true ||
       (() => { try { return localStorage.getItem("nexus2-messages-typing-preview") === "on"; } catch { return false; } })();
     if (me) $("#nxmsgDiscoverToggle").checked = me.discoverable !== false;
+    applyViewWebUsers();
     if ("Notification" in window && Notification.permission === "granted")
       $("#nxmsgPushToggle").checked = true;
   }
   $("#nxmsgSettingsBtn").addEventListener("click", syncSettingsToggles);
+  for (const sel of ["#nxmsgViewWebUsersToggle", "#nxmsgViewWebUsersToggleMain"])
+    $(sel)?.addEventListener("change", (e) => setViewWebUsers(e.target.checked));
   $("#nxmsgSoundToggle").addEventListener("change", (e) => {
     try { localStorage.setItem("nexus2-messages-sound", e.target.checked ? "on" : "off"); } catch {}
     if (progress) { progress.settings.sound = e.target.checked; persistProgress(); }
@@ -2968,6 +3081,13 @@
   window.addEventListener("orientationchange", () => setTimeout(fitViewport, 250));
   els.input.addEventListener("focus", () => setTimeout(fitViewport, 300));
   fitViewport();
+
+  /* ---- Users presence refresh: people appear/disappear as they
+     come and go from the website ---- */
+  setInterval(() => {
+    if (me && !me.guest && viewWebUsersOn() && !document.hidden)
+      loadWebUsers(true).catch(() => {});
+  }, 20000);
 
   /* ---- burn countdown: remove expired locally ---- */
   setInterval(() => {

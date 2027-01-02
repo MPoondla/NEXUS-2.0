@@ -9,7 +9,7 @@
 <link rel="manifest" href="/manifest.webmanifest?v=20261231-messages">
 <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192.png?v=20261230-favicon2">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261230-favicon2">
-<link rel="stylesheet" href="/messages.css?v=20270102-messages-restore">
+<link rel="stylesheet" href="/messages.css?v=20270102-presence">
 <style id="nxmsg-inline-css">
 /* Nexus Messages — clean white phone style: grey incoming bubbles,
    blue gradient outgoing bubbles, bottom Message bar.
@@ -259,6 +259,10 @@ body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c
 }
 @media(prefers-reduced-motion:reduce){.nxmsg-nav-slider{transition:none}}
 .nxmsg-bubble.nxmsg-queued{opacity:.82}
+.nxmsg-webusers-toggle{display:flex;align-items:center;gap:10px;min-height:48px;padding:10px 12px;margin:12px 0 2px;border:1px solid rgba(255,255,255,.7);border-radius:14px;background:rgba(255,255,255,.45);color:#111827;font-weight:700;cursor:pointer}
+.nxmsg-webusers-toggle small{display:block;color:#6b7280;font-weight:500;font-size:12.5px;margin-top:2px}
+.nxmsg-webusers-toggle input{margin-left:auto;width:46px;height:26px;flex:0 0 auto;accent-color:#2563eb;cursor:pointer}
+.nxmsg-settings .nxmsg-check{min-height:44px;align-items:center}
 .nxmsg-retry{display:block;margin-top:6px;border:1px solid #ffffff88;background:#ffffff2b;color:inherit;border-radius:999px;padding:4px 10px;font-weight:700;font-size:12px;cursor:pointer}
 </style>
 <link rel="stylesheet" href="/responsive.css?v=20270102-responsive"><link rel="stylesheet" href="/nexus-identity.css?v=20270102-identity"><link rel="stylesheet" href="/search-bars.css?v=20270102-search-bars"><script src="/nexus-progress.js?v=20270102-progress"></script></head>
@@ -316,6 +320,9 @@ body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c
         <button type="button" id="nxmsgLogoutBtn">Sign out</button>
       </div>
       <div class="nxmsg-settings" id="nxmsgSettings" hidden>
+        <label class="nxmsg-check"><input type="checkbox" id="nxmsgViewWebUsersToggle" checked>
+          View web users</label>
+        <p class="nxmsg-note">On shows people who are on the Nexus website right now. Off hides web users completely — no Users list, no people in your chat list, no username search results. Group chats stay.</p>
         <label class="nxmsg-check"><input type="checkbox" id="nxmsgDiscoverToggle">
           Findable by username search</label>
         <label class="nxmsg-check"><input type="checkbox" id="nxmsgSoundToggle" checked>
@@ -335,7 +342,11 @@ body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c
         </div>
         <p class="nxmsg-note">Backup = your drafts, unsent queue, settings, pins, call history, cached chats and the encrypted device vault (no plain password — it only unlocks with your password). Keep the file private. If free-host server storage resets, this device copy restores your same username and chats; other devices need this backup file (or a persistent disk on the host).</p>
       </div>
-      <label class="nxmsg-search">
+      <label class="nxmsg-webusers-toggle" for="nxmsgViewWebUsersToggleMain">
+        <span>View web users<small id="nxmsgWebUsersState">Showing people on Nexus now</small></span>
+        <input type="checkbox" id="nxmsgViewWebUsersToggleMain" checked aria-label="View web users">
+      </label>
+      <label class="nxmsg-search" id="nxmsgSearchWrap">
         <input id="nxmsgSearch" type="search" placeholder="Search Nexus usernames…" autocomplete="off">
       </label>
       <div class="nxmsg-results" id="nxmsgResults"></div>
@@ -353,6 +364,11 @@ body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c
         <div class="nxmsg-row"><button type="button" id="nxmsgJoinGroup">Join group</button></div>
       </div>
       <div id="nxmsgViewContacts">
+        <div id="nxmsgWebUsersWrap">
+          <h2 id="nxmsgWebUsersHeading">Users — on Nexus now</h2>
+          <div class="nxmsg-convs" id="nxmsgWebUsers"></div>
+          <p class="nxmsg-note">People signed in to Nexus Messages who are on the Nexus website right now (and findable). Tap a name to text them.</p>
+        </div>
         <h2>Conversations</h2>
         <div class="nxmsg-convs" id="nxmsgConvs"></div>
       </div>
@@ -490,7 +506,7 @@ body{background:linear-gradient(140deg,#dbeafe 0%,#ede9fe 38%,#cffafe 72%,#fef3c
   </div>
 </section>
 <div class="nxmsg-toast" id="nxmsgToast" hidden role="status"></div>
-<script src="/messages.js?v=20270102-call-answer" defer></script>
+<script src="/messages.js?v=20270102-presence" defer></script>
 <script src="/holiday-theme.js?v=20270102-no-cursor" defer></script>
 </body>
 </html>

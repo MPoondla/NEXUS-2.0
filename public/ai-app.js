@@ -18,7 +18,8 @@
     userName: $("#nxaiUserName"), userSub: $("#nxaiUserSub"), avatar: $("#nxaiAvatar"),
     scroll: $("#nxaiScroll"), empty: $("#nxaiEmpty"), messages: $("#nxaiMessages"),
     suggestions: $("#nxaiSuggestions"), form: $("#nxaiForm"), input: $("#nxaiInput"),
-    model: $("#nxaiModel"), mic: $("#nxaiMicBtn"), send: $("#nxaiSendBtn"), stop: $("#nxaiStopBtn"),
+    model: $("#nxaiModel"), currentModel: $("#nxaiCurrentModel"),
+    modelsRefresh: $("#nxaiModelsRefresh"), mic: $("#nxaiMicBtn"), send: $("#nxaiSendBtn"), stop: $("#nxaiStopBtn"),
     plusBtn: $("#nxaiPlusBtn"), plusMenu: $("#nxaiPlusMenu"), atMenu: $("#nxaiAtMenu"),
     file: $("#nxaiFile"), chips: $("#nxaiFileChips"),
     modeChat: $("#nxaiModeChat"), modeTask: $("#nxaiModeTask"), modeHint: $("#nxaiModeHint"),
@@ -55,6 +56,43 @@
     setStore("nexus2-ai-prefs", { persona, model: validModel(els.model.value), ttsRate,
       reveal: prefs.reveal || "normal" });
   }
+
+  /* Model picker: the saved choice must apply from the first message and
+     survive guest/unavailable states — loading the catalog never wipes it.
+     Only an explicit user change rewrites the saved model. */
+  const PROVIDER_LABELS = { gemini: "Gemini", openai: "OpenAI", muse: "Muse", groq: "Groq" };
+  function modelLabel(v) {
+    if (!v) return "Default";
+    if (v === AGENT_MODEL) return "Nexus Agent";
+    const i = v.indexOf(":");
+    return i > 0 ? `${PROVIDER_LABELS[v.slice(0, i)] || v.slice(0, i)} · ${v.slice(i + 1)}` : v;
+  }
+  let catalogState = null; /* last /api/ai/models payload */
+  function updateCurrentModel() {
+    const v = validModel(els.model.value);
+    const guest = catalogState && !catalogState.canSelect;
+    let text = "AI: " + modelLabel(v);
+    if (guest && !v) text += " · sign in to pick GPT / Gemini / Muse / Groq";
+    else if (guest && v === AGENT_MODEL) text += " (guest limited)";
+    else if (!v && savedModel && savedModel !== AGENT_MODEL)
+      text += ` · saved ${modelLabel(savedModel)} unavailable — tap ↻ Models`;
+    if (els.currentModel) els.currentModel.textContent = text;
+    const counts = catalogState ? (catalogState.groups || []).filter((g) => g.id !== "default")
+      .map((g) => g.configured
+        ? `${g.label} ${(g.models || []).filter((m) => m.chat).length}/${(g.models || []).length}`
+        : `${g.label} not configured`).join(" · ") : "";
+    els.modelStatus.textContent = ("Using " + modelLabel(v) + (counts ? " · " + counts : "")).trim();
+    els.model.title = guest
+      ? "Guests: Default or guest-limited Nexus Agent. Models listed come from the owner's Render API keys — sign in to pick one."
+      : "Change AI: Default, Nexus Agent, or any Gemini, OpenAI GPT, Muse or Groq model your Render API keys can access";
+  }
+  /* Apply the saved model before the catalog arrives (deep-link sends too). */
+  if (savedModel && ![...els.model.options].some((o) => o.value === savedModel)) {
+    const opt = document.createElement("option");
+    opt.value = savedModel; opt.textContent = modelLabel(savedModel);
+    els.model.appendChild(opt);
+  }
+  if (savedModel) els.model.value = savedModel;
 
   /* ---------------- memory ---------------- */
   function memoryFacts() {
@@ -234,6 +272,8 @@
       if (o.intelligence) { meta.intelligence = o.intelligence; meta.models = o.models; }
       if (o.notice) meta.notice = o.notice;
       if (o.fallbackFrom) meta.fallbackFrom = o.fallbackFrom;
+      if (o.fallbackCode) meta.fallbackCode = o.fallbackCode;
+      if (o.fallbackNotice) meta.fallbackNotice = o.fallbackNotice;
       if (o.content) { acc += o.content; onToken(acc); }
     };
     for (;;) {
@@ -322,7 +362,17 @@
       if (gen !== chatGen) return;
       out.innerHTML = renderMd(acc);
       history.push({ role: "assistant", content: acc });
-      const metaBits = [r.meta.notice, r.meta.model,
+      /* Repair a saved selection Google will not run for chat so it
+         does not fail every message — except Antigravity, which stays
+         in the picker and stays selected (Murali: "i want that model
+         to be there"); its fallback is labelled, never silent. */
+      if (r.meta.fallbackFrom && r.meta.fallbackCode === "model_unavailable" &&
+          !/antigravity/i.test(r.meta.fallbackFrom) && savedModel === r.meta.fallbackFrom) {
+        savedModel = ""; els.model.value = ""; savePrefs(); updateCurrentModel();
+      }
+      const metaBits = [r.meta.notice || r.meta.fallbackNotice ||
+          (r.meta.fallbackFrom ? "That model could not answer, so Nexus AI used Default." : ""),
+        r.meta.model ? (/^(gemini|openai|muse|groq):/.test(r.meta.model) ? modelLabel(r.meta.model) : r.meta.model) : "",
         r.meta.intelligence && r.meta.intelligence !== "normal" ? r.meta.intelligence + " intelligence" : "",
         r.meta.sources?.length ? r.meta.sources.map((x) => x.domain).filter(Boolean).slice(0, 4).join(", ") : "",
         Math.max(1, Math.round((performance.now() - t0) / 100) / 10) + "s"].filter(Boolean);
@@ -350,13 +400,21 @@
     }
   }
 
-  /* ---------------- model catalog ---------------- */
+  /* ---------------- model catalog ----------------
+     Every option comes from /api/ai/models discovery against the owner's
+     Render API keys (Gemini/OpenAI/Muse/Groq). No fake models; keys are
+     never sent to the browser. Guests see the same list disabled. */
+  let modelsLoading = null;
   async function loadModels(force) {
+    if (modelsLoading) return modelsLoading;
+    if (els.modelsRefresh) els.modelsRefresh.disabled = true;
+    modelsLoading = (async () => {
     try {
       const res = await fetch("/api/ai/models" + (force ? "?refresh=1" : ""),
         { credentials: "same-origin", cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Model list failed");
+      catalogState = data;
       const groups = Array.isArray(data.groups) ? data.groups : [];
       els.model.innerHTML = "";
       const agentGroup = document.createElement("optgroup");
@@ -373,7 +431,7 @@
         const models = Array.isArray(group.models) ? group.models : [];
         if (group.id === "default") {
           const opt = document.createElement("option");
-          opt.value = ""; opt.textContent = "Default";
+          opt.value = ""; opt.textContent = "Default — Nexus AI auto";
           opt.title = models[0]?.label || "Default — Nexus AI auto";
           els.model.appendChild(opt);
           if (!agentInserted) { els.model.appendChild(agentGroup); agentInserted = true; }
@@ -381,8 +439,13 @@
         }
         const og = document.createElement("optgroup");
         const chatCount = models.filter((m) => m.chat).length;
-        og.label = models.length ? `${group.label} — ${chatCount} chat / ${models.length} total`
-          : `${group.label} — unavailable`;
+        og.label = !group.configured
+          ? `${group.label} — not configured (add API key in Render)`
+          : models.length
+            ? `${group.label} — ${chatCount} chat / ${models.length} total · key added ✓` +
+              (data.canSelect ? "" : " · sign in to pick") +
+              (group.error ? " · list issue, tap ↻" : "")
+            : `${group.label} — key added, no models returned · tap ↻`;
         if (!models.length) {
           const opt = document.createElement("option");
           opt.value = ""; opt.disabled = true;
@@ -391,33 +454,42 @@
         }
         for (const m of models) {
           const opt = document.createElement("option");
-          opt.value = m.id; opt.textContent = m.label || m.id; opt.disabled = !m.chat || !data.canSelect;
-          if (!m.chat) opt.title = "Visible from your key, but not a chat model in Nexus";
+          opt.value = m.id; opt.textContent = m.label || m.id;
+          opt.disabled = !m.chat || !data.canSelect;
+          opt.title = !m.chat ? (m.disabledReason || "From your key, but not a chat model in Nexus")
+            : m.agent ? "Google managed agent — runs through the Interactions API"
+            : !data.canSelect ? "From the owner's Render API key — sign in to pick this model"
+            : modelLabel(m.id);
           og.appendChild(opt);
         }
         els.model.appendChild(og);
       }
       if (!agentInserted) els.model.insertBefore(agentGroup, els.model.firstChild ? els.model.firstChild.nextSibling : null);
-      if (!els.model.options.length) els.model.innerHTML = '<option value="">Default</option>';
+      if (!els.model.options.length) els.model.innerHTML = '<option value="">Default — Nexus AI auto</option>';
+      /* Restore the saved choice if it is selectable now; if it is a
+         provider model and this is a guest/unavailable state, fall back to
+         Default for sending WITHOUT wiping the saved preference. */
       const available = [...els.model.options].some((o) => o.value === savedModel && !o.disabled);
       els.model.value = available ? savedModel : "";
       els.model.disabled = false;
-      els.model.title = data.canSelect
-        ? "Pick Nexus Agent, or any Gemini, OpenAI, Muse or Groq model your keys can access"
-        : "Guests: Default or guest-limited Nexus Agent — sign in to pick a provider model";
-      const counts = Object.fromEntries(groups.filter((g) => g.id !== "default")
-        .map((g) => [g.id, `${g.label} ${(g.models || []).filter((m) => m.chat).length}/${(g.models || []).length}`]));
-      els.modelStatus.textContent = data.canSelect
-        ? ["Nexus Agent", counts.gemini, counts.openai, counts.muse, counts.groq].filter(Boolean).join(" · ")
-        : "Guest: Default · Nexus Agent (limited)";
-      savePrefs();
+      if (force) {
+        const c = data.counts || {};
+        toast(`Models refreshed from your API keys: ${c.chat ?? "?"} chat / ${c.total ?? "?"} total`);
+      }
     } catch (e) {
-      els.model.innerHTML = '<option value="">Default</option>' +
+      catalogState = null;
+      els.model.innerHTML = '<option value="">Default — Nexus AI auto</option>' +
         '<optgroup label="Nexus Agent — agent mode"><option value="' + AGENT_MODEL + '">Nexus Agent — plan · steps · tools · files</option></optgroup>';
       if (savedModel === AGENT_MODEL) els.model.value = AGENT_MODEL;
-      els.modelStatus.textContent = "Models unavailable — Default · Nexus Agent";
+      els.modelStatus.textContent = "Models unavailable — Default · Nexus Agent (tap ↻ Models)";
+      if (force) toast("Model refresh failed: " + (e.message || "try again"));
+    } finally {
+      modelsLoading = null;
+      if (els.modelsRefresh) els.modelsRefresh.disabled = false;
     }
-    syncAgentBar();
+    updateCurrentModel(); syncAgentBar();
+    })();
+    return modelsLoading;
   }
   function syncAgentBar() {
     let bar = document.getElementById("nxaiAgentBar");
@@ -432,10 +504,13 @@
     document.body.classList.toggle("nxai-agent-mode", agentMode());
   }
   els.model.addEventListener("change", () => {
-    savedModel = validModel(els.model.value); savePrefs(); syncAgentBar();
+    savedModel = validModel(els.model.value); savePrefs(); syncAgentBar(); updateCurrentModel();
     toast(agentMode() ? "Nexus Agent mode on — plan · steps · tools · files"
-      : savedModel ? `Nexus AI model: ${savedModel}` : "Nexus AI model: Default");
+      : savedModel ? `AI changed: ${modelLabel(savedModel)} — applies to your next message`
+      : "AI changed: Default — applies to your next message");
   });
+  if (els.modelsRefresh) els.modelsRefresh.addEventListener("click", () => loadModels(true));
+  updateCurrentModel();
 
   /* ---------------- views ---------------- */
   const TITLES = { chat: "Nexus AI", library: "Library", images: "Images",
@@ -703,9 +778,18 @@
 
   /* ---------------- composer wiring ---------------- */
   function autoGrow() {
+    /* Grow with wrapped text to a cap, then scroll inside the box.
+       Never wider than the composer, never clipped. */
+    const cap = Math.max(72, Math.min(180, Math.round(window.innerHeight * 0.38)));
     els.input.style.height = "auto";
-    els.input.style.height = Math.min(180, els.input.scrollHeight) + "px";
+    const needed = els.input.scrollHeight;
+    els.input.style.height = Math.min(cap, needed) + "px";
+    els.input.style.overflowY = needed > cap ? "auto" : "hidden";
+    if (needed > cap && els.input.selectionStart >= els.input.value.length)
+      els.input.scrollTop = els.input.scrollHeight;
   }
+  window.addEventListener("resize", autoGrow);
+  window.addEventListener("orientationchange", () => setTimeout(autoGrow, 60));
   els.input.addEventListener("input", () => { autoGrow(); syncAtMenu(); });
   els.input.addEventListener("keydown", (e) => {
     if (!els.atMenu.hidden && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
@@ -977,7 +1061,7 @@
   renderChatList(); renderNotebooks(); renderImages(); renderScheduled(); checkDue();
   setInterval(checkDue, 60000);
   loadModels(false);
-  renderMessages();
+  renderMessages(); autoGrow();
 
   /* deep links: /ai?q=... runs it, /ai?view=images|library|scheduled|settings */
   try {
